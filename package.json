@@ -12,7 +12,12 @@
     "test:watch": "vitest",
     "test:ui": "vitest --ui",
     "test:report": "vitest run --reporter=html --reporter=default",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "db:start": "npx --yes supabase@2.122.1 start",
+    "db:stop": "npx --yes supabase@2.122.1 stop",
+    "db:reset": "npx --yes supabase@2.122.1 db reset",
+    "db:lint": "npx --yes supabase@2.122.1 db lint --local --schema public,private --level warning --fail-on error",
+    "db:test": "npx --yes supabase@2.122.1 test db --local"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.2.7",
