@@ -53,17 +53,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      # The Supabase CLI is installed only in this workflow, not as an npm
+      # dependency, so other builds don't download it.
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
         with:
-          node-version: 22
-          cache: npm
-
-      # Installs the Supabase CLI at the exact version pinned in package.json.
-      - name: Install dependencies
-        run: npm ci
+          version: 2.122.1
 
       - name: Show the CLI version
-        run: npx supabase --version
+        run: supabase --version
 
       # The URL is passed through the environment and never echoed. GitHub
       # also masks secret values in logs. No --debug: it can print connection
@@ -84,4 +81,4 @@ jobs:
             args+=(--dry-run)
             echo "Dry run: listing pending migrations only."
           fi
-          npx supabase "${args[@]}"
+          supabase "${args[@]}"

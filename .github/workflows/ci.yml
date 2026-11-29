@@ -55,28 +55,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      # The Supabase CLI is installed only in this job, not as an npm
+      # dependency, so other builds don't download it.
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
         with:
-          node-version: 22
-          cache: npm
-
-      # Installs the Supabase CLI at the exact version pinned in package.json.
-      - name: Install dependencies
-        run: npm ci
+          version: 2.122.1
 
       # Only Postgres (plus Auth, which owns the auth schema the migrations
       # build on) is needed. `start` creates a fresh database and applies every
       # migration in order, as `db push` will on a new project.
       - name: Start local Supabase
-        run: npx supabase start -x realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+        run: supabase start -x realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 
       # plpgsql_check over the function bodies.
       - name: Lint database functions
-        run: npx supabase db lint --local --schema public,private --level warning --fail-on error
+        run: supabase db lint --local --schema public,private --level warning --fail-on error
 
       - name: Run pgTAP tests
-        run: npx supabase test db --local
+        run: supabase test db --local
 
       - name: Stop local Supabase
         if: always()
-        run: npx supabase stop --no-backup
+        run: supabase stop --no-backup
