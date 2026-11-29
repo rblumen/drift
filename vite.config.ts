@@ -31,7 +31,8 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    // api/ tests run here too (Node environment, same as the functions' runtime).
+    include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'api/**/*.test.ts'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html'],

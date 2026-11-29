@@ -231,7 +231,7 @@ wait for **Valid Configuration** and the certificate. Leave the existing
 ### 5.3 Functions region
 **Project → Settings → Functions → Function Region:** **Washington, D.C., USA
 (iad1)**, matching Supabase East US. The M3 PR may also pin it in
-`vercel.json`. Either place is fine, as long as they agree.
+`vercel.ts` (it does: `regions: ["iad1"]`). Either place is fine, as long as they agree.
 
 ### 5.4 Deployment Protection (16b)
 **Project → Settings → Deployment Protection → Vercel Authentication:** on, for

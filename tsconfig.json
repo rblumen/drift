@@ -1,7 +1,18 @@
 {
+  // Solution file: `tsc -b` checks the three projects below. Vercel compiles
+  // api/ with THIS file's compilerOptions (it ignores references), so pin a
+  // modern target here: with TypeScript's ES5 default, `class X extends Error`
+  // breaks `instanceof`, which the API's error handling relies on.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "skipLibCheck": true
+  },
   "files": [],
   "references": [
     { "path": "./tsconfig.app.json" },
-    { "path": "./tsconfig.node.json" }
+    { "path": "./tsconfig.node.json" },
+    { "path": "./tsconfig.api.json" }
   ]
 }
