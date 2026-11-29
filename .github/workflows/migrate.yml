@@ -81,4 +81,14 @@ jobs:
             args+=(--dry-run)
             echo "Dry run: listing pending migrations only."
           fi
-          supabase "${args[@]}"
+          set -o pipefail
+          supabase "${args[@]}" 2>&1 | tee push.log
+          # Run summary page: only the lines that name migrations or the
+          # outcome. Error output (which can echo connection details) stays
+          # in the step log, where GitHub masks the secret.
+          {
+            echo "### ${{ inputs.environment }}${{ inputs.dry_run && ' (dry run)' || '' }}"
+            echo '```'
+            grep -E '^(Would push|Applying migration|Remote database is up to date|Finished supabase db push| • )' push.log || echo "(no migration lines; see the step log)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

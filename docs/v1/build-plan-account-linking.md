@@ -224,6 +224,7 @@ and the demand gate, Gate 3 (spec D24).
 |---|---|
 | 🤖 | `src/sync/` (client, remote store, merge wiring, API client) |
 | 🤖 | Landing page: **"Continue as guest — no signup, your data stays in this browser"** and **Sign in** |
+| 🤖 | Scope every "stays in your browser" claim to guest mode, in the same release that shows **Sign in**: the workflow rail ("Private by default — nothing leaves your browser"), the Overview panel's privacy note, the footer ("All computation is local"), and the `index.html` description and social tags. Add a test that fails if those phrases appear outside guest-mode copy |
 | 🤖 | Sign-in page with the alpha (invite-only) message, password, magic link, forgot password; set-password page; TOTP enrollment in Profile |
 | 🤖 | "Tell me when the beta opens" waitlist form (`interest = beta`, unchecked "Email me Drift news") and `POST /api/v1/waitlist` |
 | 🤖 | URL scrubbing; analytics `beforeSend` |
@@ -235,6 +236,7 @@ and the demand gate, Gate 3 (spec D24).
 - 🤖 a forced conflict merges disjoint edits and asks on overlapping ones
   (automated test);
 - 🤖 guest mode unchanged (existing app tests pass);
+- 🤖 no screen a signed-in user can see says their data never leaves the browser;
 - 👤 a waitlist entry arrives.
 
 Useful on its own: cross-device Drift with CSV import.
