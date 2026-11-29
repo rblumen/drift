@@ -871,7 +871,7 @@ and real responses (§6.3).
   otherwise).
 - Sync time budget 45 s, checked between accounts. Confirm the Vercel plan's
   function duration limit in M3 and keep the budget under it.
-- The SPA rewrite (`vercel.ts`, which replaced `vercel.json` in M3) must exclude `api/`:
+- The SPA rewrite (`vercel.json`) must exclude `api/`:
   `"source": "/((?!api/).*)"`.
 
 ### 6.3 SnapTrade coverage (M0 results)

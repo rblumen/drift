@@ -49,7 +49,7 @@ function specifiers(src: string): string[] {
 
 const apiFiles = walk(join(ROOT, 'api'));
 const srcFiles = walk(join(ROOT, 'src'));
-const repoFiles = [...apiFiles, ...srcFiles, join(ROOT, 'vercel.ts'), join(ROOT, 'vite.config.ts')];
+const repoFiles = [...apiFiles, ...srcFiles, join(ROOT, 'build', 'supabaseCsp.ts'), join(ROOT, 'vite.config.ts')];
 
 describe('API guardrails', () => {
   it('only allowlisted files import supabaseAdmin', () => {

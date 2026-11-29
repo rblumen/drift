@@ -4,6 +4,7 @@ import { execSync } from 'child_process'
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import pkg from './package.json'
+import { connectSrcPolicy } from './build/supabaseCsp'
 
 function gitSha(): string {
   try { return execSync('git rev-parse --short HEAD').toString().trim(); }
@@ -22,8 +23,21 @@ function isReleaseBuild(): boolean {
   return process.env.VERCEL_GIT_COMMIT_REF === 'stable';
 }
 
+// Narrows the vercel.json CSP header's connect-src to this build's Supabase
+// host with a second, <meta> policy (see build/supabaseCsp.ts). Computed once
+// at config load so a malformed VITE_SUPABASE_URL fails the build up front.
+const metaCsp = connectSrcPolicy(process.env.VITE_SUPABASE_URL);
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'drift-connect-src-csp',
+      transformIndexHtml: () => [
+        { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: metaCsp }, injectTo: 'head-prepend' },
+      ],
+    },
+  ],
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     __COMMIT_SHA__:  JSON.stringify(gitSha()),

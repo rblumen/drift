@@ -1,53 +1,42 @@
-// vercel.ts: the CSP follows VITE_SUPABASE_URL; everything else is fixed.
+// vercel.json headers/routing, and the build-time <meta> CSP that narrows
+// connect-src to the deployment's Supabase host (build/supabaseCsp.ts).
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { VercelConfig } from '@vercel/config/v1';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { connectSrcPolicy } from '../../build/supabaseCsp';
 
-const PRE_V1_CSP =
+const ROOT = join(__dirname, '..', '..');
+
+type Cfg = {
+  regions: string[];
+  rewrites: { source: string; destination: string }[];
+  crons: { path: string; schedule: string }[];
+  build: { env: Record<string, string> };
+  headers: { source: string; headers: { key: string; value: string }[] }[];
+};
+const cfg = JSON.parse(readFileSync(join(ROOT, 'vercel.json'), 'utf8')) as Cfg;
+const header = (key: string) => cfg.headers[0].headers.find(h => h.key === key)?.value;
+
+const HEADER_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; " +
-  "connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'none'";
+  "connect-src 'self' https://*.supabase.co wss://*.supabase.co; object-src 'none'; base-uri 'self'; " +
+  "frame-ancestors 'none'; form-action 'none'";
 
-async function load(supabaseUrl: string | undefined): Promise<VercelConfig> {
-  vi.resetModules();
-  vi.stubEnv('VITE_SUPABASE_URL', supabaseUrl ?? '');
-  return (await import('../../vercel')).config;
-}
-
-const header = (cfg: VercelConfig, key: string) =>
-  (cfg.headers?.[0] as { headers: { key: string; value: string }[] }).headers.find(h => h.key === key)?.value;
-
-describe('vercel.ts', () => {
-  afterEach(() => vi.unstubAllEnvs());
-
-  it('keeps the pre-v1 CSP when VITE_SUPABASE_URL is unset', async () => {
-    expect(header(await load(undefined), 'Content-Security-Policy')).toBe(PRE_V1_CSP);
+describe('vercel.json', () => {
+  it('sends the CSP header; connect-src allows only self and Supabase hosts', () => {
+    expect(cfg.headers[0].source).toBe('/(.*)');
+    expect(header('Content-Security-Policy')).toBe(HEADER_CSP);
   });
 
-  it("adds the deployment's Supabase host to connect-src only", async () => {
-    const csp = header(await load('https://stagingref123.supabase.co'), 'Content-Security-Policy')!;
-    expect(csp).toBe(PRE_V1_CSP.replace(
-      "connect-src 'self'",
-      "connect-src 'self' https://stagingref123.supabase.co wss://stagingref123.supabase.co",
-    ));
-    expect(csp).toContain("form-action 'none'");
-    expect(csp).toContain("frame-ancestors 'none'");
-  });
-
-  it('fails the build on a Supabase URL of the wrong shape', async () => {
-    for (const bad of ['not a url', 'http://x.supabase.co', 'https://evil.example.com', 'https://x.supabase.co:8443', 'https://a.b.supabase.co']) {
-      await expect(load(bad), bad).rejects.toThrow(/VITE_SUPABASE_URL/);
-    }
-  });
-
-  it('keeps the other headers, rewrite, cron, region, and build env', async () => {
-    const cfg = await load(undefined);
-    expect(header(cfg, 'X-Content-Type-Options')).toBe('nosniff');
-    expect(header(cfg, 'Referrer-Policy')).toBe('no-referrer');
-    expect(header(cfg, 'Permissions-Policy')).toBe('camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
+  it('keeps the other headers, rewrite, cron, region, and build env', () => {
+    expect(header('X-Content-Type-Options')).toBe('nosniff');
+    expect(header('Referrer-Policy')).toBe('no-referrer');
+    expect(header('Permissions-Policy')).toBe('camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
     expect(cfg.rewrites).toEqual([{ source: '/((?!api/).*)', destination: '/index.html' }]);
     expect(cfg.crons).toEqual([{ path: '/api/v1/health', schedule: '0 9 * * *' }]);
     expect(cfg.regions).toEqual(['iad1']);
-    expect(cfg.build?.env).toEqual({ VITE_GIT_SHA: '$VERCEL_GIT_COMMIT_SHA' });
+    expect(cfg.build.env).toEqual({ VITE_GIT_SHA: '$VERCEL_GIT_COMMIT_SHA' });
   });
 
   it('the SPA rewrite pattern excludes api/ and nothing else', () => {
@@ -56,5 +45,24 @@ describe('vercel.ts', () => {
     expect(re.test('/settings')).toBe(true);
     expect(re.test('/apiary')).toBe(true);
     expect(re.test('/api/v1/health')).toBe(false);
+  });
+});
+
+describe('build-time connect-src meta policy', () => {
+  it("is connect-src 'self' when VITE_SUPABASE_URL is unset", () => {
+    expect(connectSrcPolicy(undefined)).toBe("connect-src 'self'");
+    expect(connectSrcPolicy('  ')).toBe("connect-src 'self'");
+  });
+
+  it("names exactly the deployment's Supabase host", () => {
+    expect(connectSrcPolicy('https://stagingref123.supabase.co')).toBe(
+      "connect-src 'self' https://stagingref123.supabase.co wss://stagingref123.supabase.co",
+    );
+  });
+
+  it('fails the build on a Supabase URL of the wrong shape', () => {
+    for (const bad of ['not a url', 'http://x.supabase.co', 'https://evil.example.com', 'https://x.supabase.co:8443', 'https://a.b.supabase.co']) {
+      expect(() => connectSrcPolicy(bad), bad).toThrow(/VITE_SUPABASE_URL/);
+    }
   });
 });
