@@ -1,0 +1,57 @@
+name: Keep databases awake
+
+# Supabase pauses a free project after 7 days with no activity (runbook §1.1).
+# Vercel runs crons only on production deployments, never on previews, so the
+# daily /api/v1/health cron doesn't reach staging, and production's waits for
+# the next release from `stable`. This job calls public.health_ping() on both
+# projects every day instead.
+#
+# It uses each project's publishable key, which is safe in the browser and may
+# call only health_ping() while signed out (anon grants, M3 migrations). No
+# database password, secret key, or approval is involved.
+#
+# Repository secrets (Settings → Secrets and variables → Actions), stored as
+# secrets only so the project hosts and keys stay out of logs:
+#   STAGING_SUPABASE_URL, STAGING_SUPABASE_PUBLISHABLE_KEY
+#   PRODUCTION_SUPABASE_URL, PRODUCTION_SUPABASE_PUBLISHABLE_KEY
+#
+# GitHub disables scheduled workflows in a public repo after 60 days without
+# commits; if that happens, re-enable it from the Actions tab.
+
+on:
+  schedule:
+    - cron: '23 9 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    name: Ping ${{ matrix.project }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [staging, production]
+    steps:
+      - name: Call health_ping()
+        env:
+          URL: ${{ matrix.project == 'staging' && secrets.STAGING_SUPABASE_URL || secrets.PRODUCTION_SUPABASE_URL }}
+          KEY: ${{ matrix.project == 'staging' && secrets.STAGING_SUPABASE_PUBLISHABLE_KEY || secrets.PRODUCTION_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if [ -z "$URL" ] || [ -z "$KEY" ]; then
+            echo "::error::Supabase URL or publishable key secret is not set for this project."
+            exit 1
+          fi
+          # Only the HTTP status and body (true/false) are printed.
+          body=$(curl -sS --max-time 30 -o - -w '\n%{http_code}' \
+            -X POST "${URL%/}/rest/v1/rpc/health_ping" \
+            -H "apikey: $KEY" -H 'Content-Type: application/json' -d '{}')
+          code=$(printf '%s' "$body" | tail -n1)
+          result=$(printf '%s' "$body" | head -n1)
+          echo "HTTP $code, health_ping = $result"
+          if [ "$code" != "200" ] || [ "$result" != "true" ]; then
+            echo "::error::health_ping failed (HTTP $code). If the project is paused, restore it from the Supabase dashboard."
+            exit 1
+          fi

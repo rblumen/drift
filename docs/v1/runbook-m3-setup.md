@@ -64,9 +64,10 @@ these names; if it needs to change one, it updates this file.
    separate projects keep production's keys, users, and settings fully apart (D19).
 
 > The free plan allows two active projects (exactly these two) and **pauses a
-> project after 7 days with no activity**. The daily Vercel Cron to `/health`
-> (M3) touches the database to keep production awake. If staging pauses,
-> restore it from the dashboard.
+> project after 7 days with no activity**. The **Keep databases awake** GitHub
+> workflow calls `health_ping()` on both projects daily (Vercel's `/health`
+> cron runs only on production deployments, never on previews). If a project
+> pauses anyway, restore it from the dashboard.
 
 ### 1.2 API keys (D17), in each project
 **Project Settings → API Keys:**
@@ -138,8 +139,9 @@ direct connection is IPv6-only, which GitHub Actions runners can't reach, and
 the transaction pooler doesn't suit migrations. Copy the URI, replace
 `[YOUR-PASSWORD]`, and save it as `SUPABASE_DB_URL` in the project's Bitwarden
 note. If the password contains `@ : / # ? %`, the URI breaks: reset the
-password to letters and digits (Project Settings → Database → Reset database
-password). It goes into GitHub in §7 and nowhere else.
+password to letters and digits (**Database → Settings → Reset database
+password** in the sidebar, or **Reset database password** in the Connect
+dialog). Pooler logins can fail for a few minutes after a reset. It goes into GitHub in §7 and nowhere else.
 
 **Check (Supabase):** both projects exist in East US, signups are off, the JWKS URL
 returns an EC key, and production's redirect list has only the `drift.` URL.
@@ -406,6 +408,20 @@ What each key means for you:
 - Secret scanning and push protection are already on (#251). This step
   finishes #251's `production` environment item.
 
+**Repo → Settings → Secrets and variables → Actions → Repository secrets**, for
+the keep-alive workflow (`.github/workflows/keepalive.yml`):
+
+| Secret | Value |
+|---|---|
+| `STAGING_SUPABASE_URL` | staging's `VITE_SUPABASE_URL` |
+| `STAGING_SUPABASE_PUBLISHABLE_KEY` | staging's publishable key |
+| `PRODUCTION_SUPABASE_URL` | prod's `VITE_SUPABASE_URL` |
+| `PRODUCTION_SUPABASE_PUBLISHABLE_KEY` | prod's publishable key |
+
+These are public-safe values (they ship in the browser bundle); they're secrets
+only to keep them out of logs. Then run the workflow once by hand (**Actions →
+Keep databases awake → Run workflow**): both jobs should print `health_ping = true`.
+
 **Check (GitHub):** both environments exist; `production` shows you as required reviewer.
 The migration workflow itself arrives in an M3 PR, and you trigger it for staging,
 then production.
@@ -420,7 +436,7 @@ then production.
 - [ ] Sentry: `drift-api` project with scrubbing on
 - [ ] Vercel: `drift.bayleaflabs.com` live; region `iad1`; preview protection on; M3 env vars set for Preview and Production
 - [ ] Keys generated per environment and backed up in Bitwarden
-- [ ] GitHub: `staging` and `production` environments with `SUPABASE_DB_URL`
+- [ ] GitHub: `staging` and `production` environments with `SUPABASE_DB_URL`; the four keep-alive repository secrets
 - [ ] Bitwarden holds every value from this runbook, and nothing is anywhere else
 
 Then tell the agent "M3 setup done". The M3 PRs (migrations, `api/v1/`
