@@ -869,8 +869,10 @@ and real responses (§6.3).
 ### 6.2 Runtime limits
 - Function region = Supabase region (both US East unless M3 finds a reason
   otherwise).
-- Sync time budget 45 s, checked between accounts. Confirm the Vercel plan's
-  function duration limit in M3 and keep the budget under it.
+- Sync time budget 45 s, checked between accounts. Vercel functions run up
+  to 300 s on Hobby and Pro (checked in M3, runbook §5.6), so the budget fits.
+- Vercel Cron on Hobby runs at most daily and fires anywhere within the
+  scheduled hour; Pro (from M7) is per minute.
 - `vercel.json`'s SPA rewrite must exclude `api/`:
   `"source": "/((?!api/).*)"`.
 
@@ -947,8 +949,8 @@ DNS (Cloudflare):
   `news.bayleaflabs.com` for announcements. A spam complaint about news then can't
   hurt sign-in email.
 
-Check Supabase Auth's per-hour email rate limit with custom SMTP during M3, and
-raise it if needed.
+Supabase Auth's email rate limit is set to 30 per hour with custom SMTP (M3,
+runbook §2); revisit it at Gate 2, when public signup opens.
 
 ### 7.1 Sending email yourself
 - **Transactional email** (auth, invites, membership changes) is automatic.
@@ -991,7 +993,7 @@ raise it if needed.
 | CSP | `connect-src 'self' https://<project>.supabase.co wss://<project>.supabase.co`. SnapTrade portal opens as top-level navigation. `form-action 'none'` and `frame-ancestors 'none'` stay |
 | Analytics stays page-only | URL scrubbed after auth callbacks and invite links; `<Analytics beforeSend>` drops query strings and hashes; reported path stays `/`. Fake-door counts (§5.12) are server-side, variant ID only, never sent to the analytics tool |
 | Email | No portfolio data; tracking off (§7) |
-| Logs and errors | Structured JSON logs per request: request ID, route, status, duration, user ID, error code. No bodies, emails, amounts, or raw tickers; a ticker appears only as a **ticker ref** (below). Sentry on `api/` only, scrubbed (D21). Vercel's built-in log retention is short (confirm in M3), so `sync_runs`, Sentry, and problem reports are the durable record; add a log drain only if needed |
+| Logs and errors | Structured JSON logs per request: request ID, route, status, duration, user ID, error code. No bodies, emails, amounts, or raw tickers; a ticker appears only as a **ticker ref** (below). Sentry on `api/` only, scrubbed (D21). Vercel's built-in log retention is short (1 hour on Hobby, 1 day on Pro; runbook §5.6), so `sync_runs`, Sentry, and problem reports are the durable record; add a log drain only if needed |
 | Maintainer access | D22: personal financial data is stored server-side and maintainers may read it for debugging and support; every read is logged in `support_access_log`; disclosed in the Privacy Notice; no impersonation; real data never reaches PRs, fixtures, or AI coding tools |
 | Environments | Real data only in the production Supabase project; previews use staging (D19) |
 | Cost hygiene | Commercial mode only (M9): `snaptrade_users.last_active_at`. An admin script lists or deletes SnapTrade users inactive for 60+ days (with notice), since each connected user is billed until deleted; run it before month-end |
