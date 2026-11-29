@@ -47,7 +47,7 @@ declare
   v_ids uuid[];
 begin
   if p_person_ids is null then
-    return '{}';
+    return '{}'::uuid[];
   end if;
   if exists (
     select 1
@@ -60,7 +60,7 @@ begin
   ) then
     raise exception 'unknown_person' using errcode = '22023';
   end if;
-  select coalesce(array_agg(distinct x.id), '{}') into v_ids from unnest(p_person_ids) as x(id);
+  select coalesce(array_agg(distinct x.id), '{}'::uuid[]) into v_ids from unnest(p_person_ids) as x(id);
   return v_ids;
 end;
 $$;
