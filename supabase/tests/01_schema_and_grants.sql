@@ -1,0 +1,261 @@
+-- Schema shape, RLS coverage, and the exact privilege set of every Data API
+-- role (spec §4, §8). Production has auto-granting off; these tests fail if
+-- any table or function is reachable without an explicit grant, so they can't
+-- pass only because a local stack auto-grants.
+-- Synthetic data only. Everything runs in one transaction and is rolled back.
+begin;
+create extension if not exists pgtap with schema extensions;
+set local search_path = public, extensions;
+
+select * from no_plan();
+
+-- ---------------------------------------------------------------------------
+-- Tables
+-- ---------------------------------------------------------------------------
+select tables_are(
+  'public',
+  array[
+    'households', 'household_members', 'profiles', 'household_invites',
+    'household_people', 'household_events', 'portfolios', 'brokerage_logins',
+    'linked_accounts', 'account_assignments', 'account_duplicates', 'holdings',
+    'sync_runs', 'portfolio_snapshots', 'alert_checks', 'snaptrade_users',
+    'waitlist', 'support_reports', 'support_access_log', 'referral_codes',
+    'rate_limits'
+  ],
+  'public has exactly the spec §4 tables'
+);
+
+select is_empty(
+  $$ select c.relname::text
+     from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = 'public' and c.relkind in ('r', 'p') and not c.relrowsecurity $$,
+  'RLS is enabled on every public table'
+);
+
+select is_empty(
+  $$ select c.relname::text
+     from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = 'public' and c.relkind in ('v', 'm', 'f') $$,
+  'no views, materialized views or foreign tables in public (they would bypass RLS)'
+);
+
+select is_empty(
+  $$ select tablename::text from pg_policies
+     where schemaname = 'public'
+       and tablename in ('household_invites', 'snaptrade_users', 'waitlist',
+                         'support_reports', 'support_access_log', 'rate_limits') $$,
+  'server-only tables have no policies'
+);
+
+select set_eq(
+  $$ select tablename::text, cmd::text from pg_policies where schemaname = 'public' $$,
+  $$ values
+       ('households', 'SELECT'), ('household_members', 'SELECT'), ('profiles', 'SELECT'),
+       ('profiles', 'UPDATE'), ('household_people', 'SELECT'), ('household_events', 'SELECT'),
+       ('portfolios', 'SELECT'), ('brokerage_logins', 'SELECT'), ('linked_accounts', 'SELECT'),
+       ('account_assignments', 'SELECT'), ('account_duplicates', 'SELECT'), ('holdings', 'SELECT'),
+       ('sync_runs', 'SELECT'), ('portfolio_snapshots', 'SELECT'), ('alert_checks', 'SELECT'),
+       ('alert_checks', 'INSERT'), ('alert_checks', 'UPDATE'), ('alert_checks', 'DELETE'),
+       ('referral_codes', 'SELECT') $$,
+  'policies are exactly the expected set'
+);
+
+select is_empty(
+  $$ select tablename::text from pg_policies
+     where schemaname = 'public' and not (roles @> array['authenticated'::name] and cardinality(roles) = 1) $$,
+  'every policy applies to authenticated only'
+);
+
+select hasnt_column('public', 'holdings', 'price', 'holdings stores market_value, never price (§11 Q6)');
+select col_not_null('public', 'holdings', 'market_value', 'holdings.market_value is required');
+select col_is_pk('public', 'account_assignments', array['linked_account_id', 'household_id'],
+  'account_assignments PK is (linked_account_id, household_id): one portfolio per household');
+
+select has_function('private', 'household_role', array['uuid'], 'private.household_role(uuid) exists');
+select is(
+  (select p.prosecdef from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'private' and p.proname = 'household_role'),
+  true,
+  'private.household_role is security definer'
+);
+select is(has_schema_privilege('anon', 'private', 'USAGE'), false,
+  'anon has no access to the private schema');
+
+-- Every security-definer function pins search_path = ''.
+select is_empty(
+  $$ select n.nspname || '.' || p.proname
+     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname in ('public', 'private') and p.prosecdef
+       and not coalesce(p.proconfig @> array['search_path=""'], false) $$,
+  'every security-definer function sets search_path = '''''
+);
+
+-- ---------------------------------------------------------------------------
+-- Table privileges: exact sets per role
+-- ---------------------------------------------------------------------------
+create temp view table_privs as
+  select r.rolname::text as role, c.relname::text as tbl, pr.priv
+  from pg_class c
+  join pg_namespace n on n.oid = c.relnamespace
+  cross join (values ('anon'), ('authenticated'), ('service_role')) as r(rolname)
+  cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'),
+                     ('REFERENCES'), ('TRIGGER')) as pr(priv)
+  where n.nspname = 'public' and c.relkind in ('r', 'p')
+    and case
+          when pr.priv in ('SELECT', 'INSERT', 'UPDATE', 'REFERENCES')
+            then has_any_column_privilege(r.rolname, c.oid, pr.priv)
+          else has_table_privilege(r.rolname, c.oid, pr.priv)
+        end;
+
+select is_empty(
+  $$ select tbl, priv from table_privs where role = 'anon' $$,
+  'anon has no privilege on any table'
+);
+
+select set_eq(
+  $$ select tbl, priv from table_privs where role = 'authenticated' $$,
+  $$ values
+       ('households', 'SELECT'), ('household_members', 'SELECT'), ('profiles', 'SELECT'),
+       ('profiles', 'UPDATE'), ('household_people', 'SELECT'), ('household_events', 'SELECT'),
+       ('portfolios', 'SELECT'), ('brokerage_logins', 'SELECT'), ('linked_accounts', 'SELECT'),
+       ('account_assignments', 'SELECT'), ('account_duplicates', 'SELECT'), ('holdings', 'SELECT'),
+       ('sync_runs', 'SELECT'), ('portfolio_snapshots', 'SELECT'), ('alert_checks', 'SELECT'),
+       ('alert_checks', 'INSERT'), ('alert_checks', 'UPDATE'), ('alert_checks', 'DELETE'),
+       ('referral_codes', 'SELECT') $$,
+  'authenticated has exactly the expected table privileges'
+);
+
+select set_eq(
+  $$ select column_name::text from information_schema.column_privileges
+     where table_schema = 'public' and table_name = 'profiles'
+       and grantee = 'authenticated' and privilege_type = 'UPDATE' $$,
+  array['display_name', 'announcements_opt_in', 'terms_version'],
+  'authenticated may update only display_name, announcements_opt_in, terms_version on profiles'
+);
+
+select set_eq(
+  $$ select column_name::text from information_schema.column_privileges
+     where table_schema = 'public' and table_name = 'alert_checks'
+       and grantee = 'authenticated' and privilege_type = 'UPDATE' $$,
+  array['schedule', 'day', 'rule', 'window_days', 'min_days', 'class_overrides', 'enabled'],
+  'authenticated may update only alert settings, never episodes or last_*'
+);
+
+select set_eq(
+  $$ select tbl, priv from table_privs where role = 'service_role' $$,
+  $$ select c.relname::text, p.priv
+     from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) as p(priv)
+     where n.nspname = 'public' and c.relkind = 'r'
+       and not (c.relname in ('household_events', 'support_access_log') and p.priv in ('UPDATE', 'DELETE')) $$,
+  'service_role has select/insert/update/delete everywhere except updates and deletes on append-only logs'
+);
+
+-- ---------------------------------------------------------------------------
+-- Function privileges: exact sets per role
+-- ---------------------------------------------------------------------------
+create temp view function_privs as
+  select r.rolname::text as role, n.nspname || '.' || p.proname as fn
+  from pg_proc p
+  join pg_namespace n on n.oid = p.pronamespace
+  cross join (values ('anon'), ('authenticated'), ('service_role')) as r(rolname)
+  where n.nspname in ('public', 'private')
+    and has_function_privilege(r.rolname, p.oid, 'EXECUTE');
+
+select set_eq(
+  $$ select fn from function_privs where role = 'anon' $$,
+  array['public.health_ping'],
+  'anon can execute only health_ping'
+);
+
+select set_eq(
+  $$ select fn from function_privs where role = 'authenticated' $$,
+  array[
+    'public.health_ping',
+    'public.create_household', 'public.rename_household',
+    'public.add_person', 'public.rename_person', 'public.remove_person',
+    'public.create_portfolio', 'public.rename_portfolio', 'public.delete_portfolio',
+    'public.save_portfolio',
+    'public.assign_account', 'public.unassign_account', 'public.move_account',
+    'public.map_account', 'public.set_account_owners',
+    'public.replace_holdings', 'public.begin_sync', 'public.finish_sync',
+    'private.household_role', 'private.visible_linked_account_ids', 'private.visible_login_ids'
+  ],
+  'authenticated can execute exactly the user RPCs and the policy helpers'
+);
+
+select set_eq(
+  $$ select fn from function_privs where role = 'service_role' $$,
+  array['public.health_ping', 'public.check_rate_limit', 'public.prune_rate_limits'],
+  'service_role can execute only health_ping and the rate-limit functions'
+);
+
+-- ---------------------------------------------------------------------------
+-- The two RPCs api/v1/ depends on
+-- ---------------------------------------------------------------------------
+select function_returns('public', 'health_ping', array[]::text[], 'boolean', 'health_ping() returns boolean');
+select function_returns('public', 'check_rate_limit', array['text', 'integer', 'integer'], 'boolean',
+  'check_rate_limit(text, integer, integer) returns boolean');
+
+set local role anon;
+select is(public.health_ping(), true, 'anon can call health_ping');
+select throws_ok(
+  $$ select public.check_rate_limit('test:route', 60, 2) $$,
+  '42501', null, 'anon cannot call check_rate_limit'
+);
+reset role;
+
+set local role authenticated;
+select throws_ok(
+  $$ select public.check_rate_limit('test:route', 60, 2) $$,
+  '42501', null, 'authenticated cannot call check_rate_limit'
+);
+reset role;
+
+set local role service_role;
+select is(public.check_rate_limit('test:route', 3600, 2), true, 'rate limit: first call allowed');
+select is(public.check_rate_limit('test:route', 3600, 2), true, 'rate limit: second call allowed');
+select is(public.check_rate_limit('test:route', 3600, 2), false, 'rate limit: third call over the limit');
+select is(public.check_rate_limit('test:other-route', 3600, 2), true, 'rate limit: keys are independent');
+select throws_ok(
+  $$ select public.check_rate_limit('', 60, 2) $$,
+  '22023', 'invalid_rate_limit', 'rate limit rejects an empty key'
+);
+select is(public.prune_rate_limits(interval '2 hours'), 0, 'prune keeps recent windows');
+select is(public.prune_rate_limits(interval '-1 hour'), 2, 'prune deletes windows older than the cutoff');
+reset role;
+
+-- ---------------------------------------------------------------------------
+-- Personal household on signup (spec §5.3, spec-households R1.1)
+-- ---------------------------------------------------------------------------
+insert into auth.users (id, email) values ('a0000000-0000-4000-8000-0000000000ff', 'newuser@example.test');
+
+select is(
+  (select display_name from public.profiles where user_id = 'a0000000-0000-4000-8000-0000000000ff'),
+  'newuser',
+  'a new auth user gets a profile'
+);
+select is(
+  (select count(*)::integer from public.household_members
+   where user_id = 'a0000000-0000-4000-8000-0000000000ff' and role = 'owner'),
+  1,
+  'a new auth user owns exactly one (personal) household'
+);
+select is(
+  (select h.name from public.households h
+   join public.household_members m on m.household_id = h.id
+   where m.user_id = 'a0000000-0000-4000-8000-0000000000ff'),
+  'Personal',
+  'the personal household is named Personal'
+);
+select is(
+  (select count(*)::integer from public.household_people hp
+   join public.household_members m on m.household_id = hp.household_id
+   where m.user_id = 'a0000000-0000-4000-8000-0000000000ff'
+     and hp.user_id = 'a0000000-0000-4000-8000-0000000000ff'),
+  1,
+  'the personal household has a person for the user'
+);
+
+select * from finish();
+rollback;
