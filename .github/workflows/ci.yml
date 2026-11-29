@@ -43,3 +43,40 @@ jobs:
       # build` also runs `tsc -b`, so a type regression fails here too.
       - name: Build
         run: npm run build
+
+  # Database role matrix and schema checks (spec-account-linking §9, the
+  # database half): local Supabase, every migration applied from scratch,
+  # then the pgTAP tests in supabase/tests/.
+  database:
+    name: Database (migrations & pgTAP)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # Installs the Supabase CLI at the exact version pinned in package.json.
+      - name: Install dependencies
+        run: npm ci
+
+      # Only Postgres (plus Auth, which owns the auth schema the migrations
+      # build on) is needed. `start` creates a fresh database and applies every
+      # migration in order, as `db push` will on a new project.
+      - name: Start local Supabase
+        run: npx supabase start -x realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+
+      # plpgsql_check over the function bodies.
+      - name: Lint database functions
+        run: npx supabase db lint --local --schema public,private --level warning --fail-on error
+
+      - name: Run pgTAP tests
+        run: npx supabase test db --local
+
+      - name: Stop local Supabase
+        if: always()
+        run: npx supabase stop --no-backup

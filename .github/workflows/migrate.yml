@@ -1,0 +1,87 @@
+name: Migrate database
+
+# Applies supabase/migrations/ to the staging or production Supabase project.
+# Manual only. Spec: docs/v1/build-plan-account-linking.md M3; runbook §7.
+#
+# Each GitHub environment (`staging`, `Production`) holds one secret,
+# SUPABASE_DB_URL: that project's session-pooler URI (runbook §1.6). The
+# Production environment requires the owner's approval and runs from main
+# only, so its secret is released only after that approval.
+#
+# Run with dry_run first: it lists the migrations that would be applied and
+# changes nothing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target Supabase project
+        type: choice
+        options: [staging, production]
+        default: staging
+        required: true
+      dry_run:
+        description: List pending migrations without applying them
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# Never run two migrations against one database at once.
+concurrency:
+  group: migrate-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    name: Migrate ${{ inputs.environment }}${{ inputs.dry_run && ' (dry run)' || '' }}
+    runs-on: ubuntu-latest
+    # GitHub environment names are case-insensitive: `production` selects
+    # the `Production` environment and its protection rules.
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 15
+
+    steps:
+      - name: Production runs from main only
+        if: inputs.environment == 'production' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Production migrations run from main only (this run: $GITHUB_REF)."
+          exit 1
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      # Installs the Supabase CLI at the exact version pinned in package.json.
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Show the CLI version
+        run: npx supabase --version
+
+      # The URL is passed through the environment and never echoed. GitHub
+      # also masks secret values in logs. No --debug: it can print connection
+      # details.
+      - name: Push migrations
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::error::SUPABASE_DB_URL is not set for this environment."
+            exit 1
+          fi
+          # --yes: no interactive confirmation in CI (the dry run and, for
+          # Production, the environment approval are the confirmation).
+          args=(db push --db-url "$SUPABASE_DB_URL" --yes)
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+            echo "Dry run: listing pending migrations only."
+          fi
+          npx supabase "${args[@]}"
