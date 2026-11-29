@@ -1,0 +1,98 @@
+// Server-side guardrails, enforced in CI (spec-account-linking D4, D18, D21, §8):
+//   1. only ADMIN_IMPORT_ALLOWLIST may import api/_lib/supabaseAdmin.ts;
+//   2. api/ never calls SnapTrade trading endpoints;
+//   3. browser code (src/) never imports api/ or the server-only SDKs;
+//   4. api/v1/health.ts stays off the secret key.
+// Also part of `npm test`; CI runs it as a separately labelled step.
+
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative, resolve, dirname, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const THIS_FILE = 'api/_tests/guards.test.ts';
+
+/** Files that may import the secret-key client. Add one only with a D18 reason
+ *  (connect, waitlist, rate limits, profile deletion, alert cron). */
+const ADMIN_IMPORT_ALLOWLIST = new Set<string>([
+  'api/_lib/rateLimit.ts',
+]);
+
+/** SnapTrade's order/trade surface. Read-only calls (positions, balances,
+ *  order history) are fine; anything that places, previews, or cancels is not. */
+const TRADING_CALL = /\b(?:placeOrder|placeForceOrder|placeBracketOrder|placeOCOOrder|placeMlegOrder|placeCryptoOrder|placeSimpleOrder|cancelOrder|cancelUserAccountOrder|replaceOrder|getOrderImpact|previewCryptoOrder|TradingApi)\b|\.trading\b/;
+
+/** Server-only packages the browser bundle must not pull in. M4 adds the browser
+ *  Supabase client; it will move @supabase/supabase-js to an allowlist for
+ *  src/ outside engine/ and ingest/. */
+const SERVER_ONLY_PACKAGES = ['jose', '@sentry/', '@supabase/supabase-js'];
+
+function walk(dir: string, out: string[] = []): string[] {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) walk(full, out);
+    else if (/\.(?:ts|tsx|js|mjs|cjs)$/.test(entry.name)) out.push(full);
+  }
+  return out;
+}
+
+const rel = (p: string) => relative(ROOT, p).split(sep).join('/');
+const read = (p: string) => readFileSync(p, 'utf8');
+
+/** Module specifiers from import / export-from / dynamic import / require. */
+function specifiers(src: string): string[] {
+  const re = /\b(?:import|export)\s+(?:type\s+)?(?:[\w*{}\s,$]+?\s+from\s+)?['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)|\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
+  return [...src.matchAll(re)].map(m => m[1] ?? m[2] ?? m[3]);
+}
+
+const apiFiles = walk(join(ROOT, 'api'));
+const srcFiles = walk(join(ROOT, 'src'));
+const repoFiles = [...apiFiles, ...srcFiles, join(ROOT, 'build', 'supabaseCsp.ts'), join(ROOT, 'vite.config.ts')];
+
+describe('API guardrails', () => {
+  it('only allowlisted files import supabaseAdmin', () => {
+    const offenders = repoFiles
+      .filter(f => specifiers(read(f)).some(s => /(?:^|\/)supabaseAdmin(?:\.[jt]s)?$/.test(s)))
+      .map(rel)
+      .filter(f => !ADMIN_IMPORT_ALLOWLIST.has(f));
+    expect(offenders, 'supabaseAdmin imported outside the D18 allowlist').toEqual([]);
+  });
+
+  it('the allowlist names real files', () => {
+    const existing = new Set(apiFiles.map(rel));
+    for (const f of ADMIN_IMPORT_ALLOWLIST) expect(existing.has(f), f).toBe(true);
+  });
+
+  it('api/ contains no SnapTrade trading calls', () => {
+    const offenders = apiFiles.map(rel).filter(f => f !== THIS_FILE && TRADING_CALL.test(read(join(ROOT, f))));
+    expect(offenders, 'trading endpoint referenced in api/').toEqual([]);
+  });
+
+  it('the trading pattern catches the obvious shapes', () => {
+    for (const s of ['client.trading.placeOrder(', 'new TradingApi(', 'snaptrade.trading.getOrderImpact']) {
+      expect(TRADING_CALL.test(s), s).toBe(true);
+    }
+    expect(TRADING_CALL.test('accountInformation.getAllAccountPositions(')).toBe(false);
+  });
+
+  it('src/ never imports api/ or server-only packages', () => {
+    const offenders: string[] = [];
+    // Test files aren't bundled (and the engine boundary test quotes imports).
+    for (const f of srcFiles.filter(p => !/\.test\.tsx?$/.test(p))) {
+      for (const s of specifiers(read(f))) {
+        const intoApi = s.startsWith('.') && rel(resolve(dirname(f), s)).startsWith('api/');
+        const serverPkg = SERVER_ONLY_PACKAGES.some(p => s === p || s.startsWith(p.endsWith('/') ? p : `${p}/`));
+        if (intoApi || serverPkg) offenders.push(`${rel(f)} -> ${s}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('the health route does not touch the secret key', () => {
+    const src = read(join(ROOT, 'api/v1/health.ts'));
+    expect(specifiers(src).some(s => s.includes('supabaseAdmin'))).toBe(false);
+    expect(src).not.toMatch(/SUPABASE_SECRET_KEY|supabaseSecretKey/);
+  });
+});

@@ -36,13 +36,25 @@ jobs:
       - name: Engine boundary check
         run: npx vitest run src/engineBoundary.test.ts
 
+      # Spec §8 / D4 / D18: only the allowlist imports api/_lib/supabaseAdmin.ts,
+      # api/ has no SnapTrade trading calls, and src/ never imports api/ or the
+      # server-only SDKs. Also part of `npm test`; a separate step for a clear label.
+      - name: API guard checks
+        run: npx vitest run api/_tests/guards.test.ts
+
       - name: Run tests
         run: npm test
 
       # Production build gates the merge on a working Vite build. `npm run
-      # build` also runs `tsc -b`, so a type regression fails here too.
+      # build` also runs `tsc -b` (browser, Vite/Vercel config, and api/
+      # projects), so a type regression fails here too.
       - name: Build
         run: npm run build
+
+      # Spec §8: secrets never reach the browser. Fails if dist/ contains
+      # `sb_secret_`, a server-only env var name, or a key-shaped value.
+      - name: Scan browser bundle for server secrets
+        run: node scripts/ci/scan-dist.mjs dist
 
   # Database role matrix and schema checks (spec-account-linking §9, the
   # database half): local Supabase, every migration applied from scratch,

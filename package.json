@@ -22,7 +22,10 @@
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.2.7",
     "@fontsource/schibsted-grotesk": "^5.2.8",
+    "@sentry/node": "^11.12.0",
+    "@supabase/supabase-js": "^2.119.0",
     "@vercel/analytics": "^2.0.1",
+    "jose": "^6.2.16",
     "papaparse": "^5.4.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
@@ -30,6 +33,7 @@
   },
   "devDependencies": {
     "@types/jsdom": "^28.0.3",
+    "@types/node": "^22.20.5",
     "@types/papaparse": "^5.3.14",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
