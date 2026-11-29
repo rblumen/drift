@@ -28,7 +28,7 @@ these names; if it needs to change one, it updates this file.
 
 | Need | Notes |
 |---|---|
-| Bitwarden Drift vault | Create one folder per vendor: Supabase, Resend, Sentry, Vercel, GitHub, Keys |
+| Bitwarden Drift vault | One folder per vendor: Supabase, Resend, Sentry, Vercel, GitHub, Keys. In each: **one login item** for the vendor account (sign-in, 2FA recovery codes), plus **one Secure Note per environment** (for example "Supabase: drift-staging") holding that environment's values as custom fields **named after the env var they fill** (`SUPABASE_SECRET_KEY`, …), with secrets as Hidden fields |
 | Cloudflare | `bayleaflabs.com` already registered, DNS on Cloudflare (M0a) |
 | Vercel | The existing Drift project, still on Hobby. Pro comes at M7 (checklist 13) |
 | Node 20+ | To run the key-generation commands in §6 |
@@ -47,10 +47,21 @@ these names; if it needs to change one, it updates this file.
    | Region | **East US (North Virginia)** | **East US (North Virginia)** |
    | Database password | Generate it, save it in Bitwarden | Generate it, save it in Bitwarden |
    | Data API | On | On |
+   | **Automatically grant API access to new tables** | **Off** | **Off** |
+   | **Automatically enable RLS on new tables** | **On** | **On** |
 
    The region must match the Vercel function region (`iad1`, §5.3), per spec §6.2.
-3. Note each project's **Project URL** (`https://<ref>.supabase.co`) and
-   **project ref** in Bitwarden. These aren't secrets, but keep them together.
+   With automatic grants off, a table is unreachable through the Data API until
+   a migration grants access, so the M3 migrations grant explicitly (only to
+   `authenticated`, only on user-readable tables; server-only tables get none).
+   Automatic RLS is a backstop; the migrations enable RLS on every table anyway.
+3. Note each project's **Project URL** (`https://<project-id>.supabase.co`) and
+   **Project ID** in Bitwarden. These aren't secrets, but keep them together.
+   The Project ID is fixed (the Supabase CLI calls it the "project ref"); only
+   the display name can change. A branded API domain is a paid add-on and
+   isn't needed: auth emails link to `drift.bayleaflabs.com`.
+   Use **two projects, not Supabase branching**: branching needs Pro, and
+   separate projects keep production's keys, users, and settings fully apart (D19).
 
 > The free plan allows two active projects (exactly these two) and **pauses a
 > project after 7 days with no activity**. The daily Vercel Cron to `/health`
@@ -65,12 +76,24 @@ these names; if it needs to change one, it updates this file.
    and nothing uses them, **disable the legacy keys**. Drift never uses them.
 
 ### 1.3 JWT signing keys (D17), in each project
+API keys say *which app* is calling. JWT signing keys sign each signed-in
+user's session token, which RLS and `api/` trust. Asymmetric keys mean only
+Supabase can sign, anyone can verify, and the key can rotate.
+
 **Project Settings → JWT Keys:**
-1. **Migrate to asymmetric JWT signing keys**, choosing **ECC (P-256)**.
-2. Rotate so the new asymmetric key is **current**. The old shared secret stays
-   as a "previously used" key until existing sessions expire. Then revoke it.
-3. **Check:** `https://<ref>.supabase.co/auth/v1/.well-known/jwks.json` returns
-   one key with `"kty":"EC"`. Functions verify tokens against this URL.
+1. Look at the **current key**. New projects start on **ECC (P-256)**. If so,
+   there's nothing to change, and **don't** create a standby key (that's only
+   for a later rotation).
+2. Only if the current key is the **legacy HS256 shared secret**: click
+   **Migrate JWT secret**, then **Rotate keys** so the ECC key becomes current.
+3. Leave any legacy secret in place for now. Revoking it also breaks the
+   legacy `anon`/`service_role` API keys, so do both together, after M4 (§1.2).
+4. **Check:** `https://<project-id>.supabase.co/auth/v1/.well-known/jwks.json`
+   lists a key with `"kty":"EC"` and `"crv":"P-256"`. If a browser shows 404,
+   try PowerShell (`Invoke-RestMethod "<url>"`); if that asks for an API key,
+   add `-Headers @{ apikey = "<publishable key>" }`. The endpoint is cached for
+   up to about 20 minutes, so a brand-new project may need a short wait.
+   Nothing from this step goes into Bitwarden or Vercel.
 
 ### 1.4 Auth settings, in each project
 **Authentication → Sign In / Providers:**
@@ -102,14 +125,20 @@ Preview URLs are allowed in staging only (D19). Production never accepts a
 scoped to `drift.bayleaflabs.com` by the client code, not here (D13).
 
 ### 1.5 Data API exposure, in each project
-**Project Settings → Data API → Exposed schemas:** `public` only. The `private`
-schema (where `private.household_role` lives) must **not** be exposed.
+**Project Settings → Data API → Exposed schemas:** `public` only. Remove
+`graphql_public` (Drift doesn't use GraphQL; optionally disable the `pg_graphql`
+extension under Database → Extensions). The `private` schema (where
+`private.household_role` lives) must **not** be exposed.
 
 ### 1.6 Database connection string (for the migration workflow, §7)
-**Connect → Session pooler** (not the transaction pooler, which doesn't suit
-migrations). Copy the URI, insert the database password, and save it in
-Bitwarden as `drift-staging DB URL` / `drift-prod DB URL`. It goes into
-GitHub in §7 and nowhere else.
+The **Connect** button is in the project's **top bar**, not the sidebar.
+Choose **Connection String**, then Method **Session pooler**: the free plan's
+direct connection is IPv6-only, which GitHub Actions runners can't reach, and
+the transaction pooler doesn't suit migrations. Copy the URI, replace
+`[YOUR-PASSWORD]`, and save it as `SUPABASE_DB_URL` in the project's Bitwarden
+note. If the password contains `@ : / # ? %`, the URI breaks: reset the
+password to letters and digits (Project Settings → Database → Reset database
+password). It goes into GitHub in §7 and nowhere else.
 
 **Check (Supabase):** both projects exist in East US, signups are off, the JWKS URL
 returns an EC key, and production's redirect list has only the `drift.` URL.
@@ -120,8 +149,15 @@ returns an EC key, and production's redirect list has only the `drift.` URL.
 
 1. Create a Resend account with the project Gmail and turn on 2FA.
 2. **Domains → Add domain:** `mail.bayleaflabs.com`, region **us-east-1**.
-   Resend shows three or four DNS records (MX + TXT for `send.mail`, and a
-   DKIM TXT at `resend._domainkey.mail`). Keep the tab open for §4.
+   The domain is created right away as *pending*, and its page **already lists
+   every record, DKIM key included** (MX + TXT for `send.mail`, and a DKIM TXT
+   at `resend._domainkey.mail`). Verification only checks that they're
+   published, so the order is: add the domain → copy the records into
+   Cloudflare (§4.1) → **Verify DNS records** in Resend → custom SMTP (step 5).
+   One domain serves both environments: Resend has no staging/production
+   split, so the DNS is set up once. Adding the records by hand is preferred
+   over Resend's automatic Cloudflare setup, which needs access to your
+   Cloudflare account.
 3. On the domain's settings: **Click tracking off, Open tracking off** (D11).
 4. **API Keys → Create:** two keys, each **Sending access**, restricted to
    `mail.bayleaflabs.com`:
@@ -136,15 +172,18 @@ returns an EC key, and production's redirect list has only the `drift.` URL.
    | Field | Value |
    |---|---|
    | Sender email | `no-reply@mail.bayleaflabs.com` |
-   | Sender name | `Drift` |
+   | Sender name | `Drift` in production; `Drift (staging)` in staging |
    | Host | `smtp.resend.com` |
    | Port | `465` |
    | Username | `resend` |
    | Password | that environment's Resend key |
 
 6. **Authentication → Rate Limits:** after custom SMTP is on, set **emails sent
-   per hour** to `30` (default is low; Resend's free tier allows 100/day, 3,000/month).
-   Spec §7 asks you to confirm this in M3.
+   per hour** to `30`, or leave it if it already shows 30. The cap covers every
+   auth email (magic links, invites, resets, confirmations); past it, requests
+   fail instead of sending. It protects Resend's free tier (100/day,
+   3,000/month) from a flood of "forgot password" requests. Spec §7 asks you to
+   confirm this in M3; revisit at Gate 2, when public signup opens.
 
 `news.bayleaflabs.com` (announcements) waits until M7 (checklist 15).
 
@@ -172,6 +211,13 @@ show custom SMTP enabled.
 4. **Alerts:** keep the default "new issue" email alert to the project Gmail.
 5. Copy the **DSN** (Project Settings → Client Keys). It's low-sensitivity, but
    it still goes in env vars, not the repo.
+6. **Skip Sentry's "agent handoff" / CLI setup prompt.** It pipes an install
+   script into your shell, then runs setup that would likely add Sentry's
+   browser SDK, which guest mode and D21 forbid. The server SDK arrives as an
+   npm dependency in the M3 `api/` PR. Leave the **GitHub integration** off for
+   now. After M3, connect it for the `drift` repo only, for stack-trace links and
+   suspect commits, with automatic issue creation and AI-fix PRs off (issues
+   in a public repo must never carry event data).
 
 **Check (Sentry):** the project exists and the scrubbing settings are saved. The first real
 event arrives when the M3 `/health` scaffolding deploys.
@@ -186,7 +232,7 @@ event arrives when the M3 `/health` scaffolding deploys.
 
 | Type | Name | Value | Source |
 |---|---|---|---|
-| CNAME | `drift` | Target shown by Vercel when you add the domain (§5.2), e.g. `….vercel-dns-0xx.com` | Vercel |
+| CNAME | `drift` | Target shown by Vercel **after** you add the domain there (do §5.2 first), e.g. `….vercel-dns-0xx.com` | Vercel |
 | MX | `send.mail` | `feedback-smtp.us-east-1.amazonses.com`, priority 10 | Resend |
 | TXT | `send.mail` | `v=spf1 include:amazonses.com ~all` | Resend |
 | TXT | `resend._domainkey.mail` | `p=MIIB…` (long DKIM key) | Resend |
@@ -194,21 +240,32 @@ event arrives when the M3 `/health` scaffolding deploys.
 | MX / TXT | `@` | Added automatically by Email Routing (§4.2) | Cloudflare |
 
 If Resend's dashboard shows different values from this table, **use Resend's**.
-The table shows the expected shape, not the authority.
+The table shows the expected shape, not the authority. Enter names relative to
+the domain (`send.mail`, not `send.mail.bayleaflabs.com`); Cloudflare adds the
+rest.
 
-**DMARC:** enable **DMARC Management** (free). It creates the `_dmarc` record
+**DMARC:** enable **DMARC Management** (free; find it with the dashboard's
+search bar, "DMARC"). It creates the `_dmarc` record
 with a Cloudflare reporting address. Make sure the policy reads
 `v=DMARC1; p=none; rua=mailto:<cloudflare address>` (spec §7: start at `p=none`
 with reports). It applies to `mail.` and `news.` as subdomains. Tighten to
 `p=quarantine` after a few weeks of clean reports (a later task, not M3).
 
 ### 4.2 Email Routing: `support@` (D12)
-1. **Email → Email Routing → Get started.** Let it add its MX and SPF records
-   at the apex.
-2. **Destination addresses:** add the project Gmail and click the verification
-   link it receives.
-3. **Routing rules → Custom address:** `support@bayleaflabs.com` → project Gmail.
-4. Leave **Catch-all** off.
+Cloudflare moved Email Routing under **Email Service** in late 2026:
+1. Account sidebar: **Compute → Email Service → Email Routing → Onboard
+   Domain**, choose `bayleaflabs.com`, review, **Done**. Cloudflare adds its own
+   MX, SPF, and DKIM records at the apex (they don't clash with Resend's under
+   `mail.`).
+2. **Destination Addresses:** add the project Gmail, then click **Verify email
+   address** in the message it receives. Rules stay inactive until then.
+3. Domain → **Routing Rules → Create routing rule:** address `support`, action
+   **Send to an email**, destination the project Gmail, **Save**.
+4. Leave the **Catch-all rule** off.
+5. Wait for the domain's status to change from **Syncing** to active. While it
+   says Syncing, every address bounces with `550 5.1.1 Address does not exist`.
+   That's expected, not a misconfiguration. If it's stuck for a day, turn
+   Email Routing off and on again.
 
 **Check (Cloudflare):**
 - Resend's domain page turns **Verified** (allow up to an hour);
@@ -224,9 +281,15 @@ Turn on 2FA for the Vercel account if it isn't already on, and save the recovery
 
 ### 5.2 Domain
 **Project → Settings → Domains → Add** `drift.bayleaflabs.com` (production).
-Vercel shows the CNAME target. Add it in Cloudflare (§4.1, **DNS only**), then
-wait for **Valid Configuration** and the certificate. Leave the existing
-`*.vercel.app` production URL as is.
+Vercel shows it as *Invalid Configuration*, with the CNAME target it wants. Add
+that in Cloudflare (§4.1, **DNS only**; keep Cloudflare as the DNS host, don't
+switch nameservers), then wait for **Valid Configuration** and the certificate.
+Leave the existing `*.vercel.app` production URL as is.
+
+If the site loads on mobile data but your computer says "can't be reached",
+your router cached a "doesn't exist" answer from before the record existed.
+The domain's negative-cache time is 30 minutes; restarting the router (then
+`ipconfig /flushdns`) clears it sooner.
 
 ### 5.3 Functions region
 **Project → Settings → Functions → Function Region:** **Washington, D.C., USA
@@ -243,7 +306,7 @@ login.
 **Project → Settings → Environment Variables.** Mark every non-`VITE_` value
 **Sensitive** (Vercel then never shows it again; Bitwarden is the copy).
 
-| Name | Preview (→ staging) | Production (→ prod) | Browser? | Needed by |
+| Name | Preview (→ staging) | Production (→ prod) | Sent to the browser? | Needed by |
 |---|---|---|---|---|
 | `VITE_SUPABASE_URL` | staging Project URL | prod Project URL | yes | M3 |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | staging `sb_publishable_…` | prod `sb_publishable_…` | yes | M3 |
@@ -261,18 +324,26 @@ login.
 | `SNAPTRADE_PERSONAL_OWNER` | — | your production Drift user ID | no | M5, after M4 creates your user |
 
 Rules:
-- **Only the two `VITE_` names may be `VITE_`-prefixed** (spec §8). Anything
-  `VITE_` ships to every browser.
+- **Only the two `VITE_` names may be `VITE_`-prefixed** (spec §8). Vite writes
+  any `VITE_` value into the JavaScript bundle at build time, so it ships to
+  every browser. `VITE_SUPABASE_URL` and `SUPABASE_URL` hold the same value; the
+  pair keeps browser and server names apart, so CI can fail a build whose
+  bundle contains a server name.
 - **Development** environment: leave it empty. Local dev uses `supabase start`
   and a git-ignored `.env.local` the M3 PR documents.
 - SnapTrade stays **production-only**. Previews talk to a mocked SnapTrade, and real
   brokerage data lives only in production (D19). The SnapTrade rows can wait until M5.
 
-### 5.6 Plan limits to confirm (M3 🤝 row)
-On the Hobby plan's **Usage** / docs page, note the following in a PR comment on the M3 scaffolding PR:
-- **max function duration** (the sync budget of 45 s must sit under it, §6.2);
-- **runtime log retention** (expected to be short, §8);
-- **Cron frequency** (Hobby allows daily jobs, which is all M3 and M6c need).
+### 5.6 Plan limits (M3 🤝 row, checked 2026-11-28 in Vercel's docs)
+
+| Limit | Hobby (alpha) | Pro (from M7) | For Drift |
+|---|---|---|---|
+| Function duration | 300 s (default = maximum) | 300 s default, up to 800 s | The 45 s sync budget (§6.2) fits |
+| Runtime log retention | 1 hour | 1 day | `sync_runs`, Sentry, and problem reports are the durable record (§8) |
+| Cron jobs | At most once a day, fired anywhere within the scheduled hour (±59 min); 100 per project | Per minute, on time | Daily `/health` and the weekday alert check (M6c) fit; an alert email may arrive any time in that hour |
+| Function regions | One (default `iad1`) | Up to 5 | `iad1` matches Supabase East US |
+
+Hobby is for non-commercial use, which covers the alpha; Pro comes at M7.
 
 **Check (Vercel):** `https://drift.bayleaflabs.com` serves today's app over HTTPS; a
 preview URL asks for Vercel login; the env var list matches the table, with
@@ -284,8 +355,8 @@ nothing secret in a `VITE_` name.
 
 Run each command **once per environment** in PowerShell. Each one puts the
 value on your clipboard without printing it. Paste it straight into Vercel,
-then into Bitwarden, then clear the clipboard. Bitwarden entries: `TOKEN_ENC_KEYS
-(staging)`, `TOKEN_ENC_KEYS (prod)`, and so on.
+then into Bitwarden (a field named after the variable, in that environment's
+note, §0), then clear the clipboard.
 
 `TOKEN_ENC_KEYS` (versioned keyring, starts at `v1`):
 
@@ -325,7 +396,7 @@ What each key means for you:
 | Environment | Protection | Secret |
 |---|---|---|
 | `staging` | none | `SUPABASE_DB_URL` = staging session-pooler URI (§1.6) |
-| `production` | **Required reviewers: you**; **Deployment branches: `main` only**; **Prevent self-review** off (you're the only reviewer) | `SUPABASE_DB_URL` = prod session-pooler URI |
+| `production` (Vercel may already have created it as `Production`; GitHub names are case-insensitive, so configure that one) | **Required reviewers: you**; **Deployment branches: `main` only**; **Prevent self-review** off (you're the only reviewer) | `SUPABASE_DB_URL` = prod session-pooler URI |
 
 - Put these as **environment secrets**, not repository secrets, so the
   production URI is released only after your approval.

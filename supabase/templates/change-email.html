@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Confirm your new email</title>
+</head>
+<body style="margin:0;padding:0;background:#f4f6f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1f2a27;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f6f5;">
+<tr><td align="center" style="padding:32px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border-radius:8px;">
+<tr><td style="padding:28px 28px 8px 28px;">
+<p style="margin:0 0 20px 0;font-size:18px;font-weight:600;color:#2f5d50;">Drift</p>
+<h1 style="margin:0 0 12px 0;font-size:20px;line-height:1.3;font-weight:600;">Confirm the email change</h1>
+<p style="margin:0 0 16px 0;font-size:15px;line-height:1.5;">Confirm changing your Drift sign-in email from {{ .Email }} to {{ .NewEmail }}.</p>
+<p style="margin:0 0 20px 0;"><a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=email_change" style="display:inline-block;background:#2f5d50;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:12px 20px;border-radius:6px;">Confirm change</a></p>
+<p style="margin:0 0 8px 0;font-size:13px;line-height:1.5;color:#5b6b66;">The link works once and expires soon. If the button doesn't work, copy this link into your browser:</p>
+<p style="margin:0;font-size:12px;line-height:1.5;word-break:break-all;color:#5b6b66;">{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=email_change</p>
+</td></tr>
+<tr><td style="padding:8px 28px 28px 28px;">
+<p style="margin:16px 0 0 0;font-size:13px;line-height:1.5;color:#5b6b66;">If you didn't ask for this change, don't click the link, and write to support.</p>
+<p style="margin:12px 0 0 0;font-size:13px;line-height:1.5;color:#5b6b66;">Questions? Write to <a href="mailto:support@bayleaflabs.com" style="color:#2f5d50;">support@bayleaflabs.com</a>.</p>
+</td></tr>
+</table>
+<p style="margin:16px 0 0 0;font-size:12px;color:#8a9893;">Drift · Bay Leaf Labs</p>
+</td></tr>
+</table>
+</body>
+</html>
