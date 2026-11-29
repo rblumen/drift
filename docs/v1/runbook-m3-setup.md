@@ -108,6 +108,7 @@ Supabase can sign, anyone can verify, and the key can rotate.
 | Minimum password length | 10 | |
 | **Leaked password protection** | On if your plan offers it (it's a Pro feature); skip otherwise | |
 | Phone, OAuth, anonymous sign-ins | Off | |
+| **Email OTP Expiration** (Email provider settings) | **3600** seconds (the default) | Every auth email says links and codes expire in 1 hour. If you change this, change the templates too |
 
 **Authentication → Multi-Factor:** **TOTP** enabled (opt-in, D5). Other factors off.
 

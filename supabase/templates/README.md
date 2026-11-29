@@ -44,6 +44,18 @@ production, `http://localhost:5173` in staging. So staging links open local
 dev; preview-deploy sign-in is an M4 detail (it can pass a `next` parameter
 from `{{ .RedirectTo }}`).
 
+## Expiry, fonts, and colors
+
+The emails say every link and code expires in **1 hour**. That's Supabase's
+**Email OTP Expiration** (3600 seconds, the default), one setting for all auth
+emails. Keep it at 3600 in both projects, or update the wording here.
+
+Colors are the app's brand tokens (`tailwind.config.js`): brand blue `#0d3e7a`,
+ink `#2a3441`, muted `#4a5769`/`#6b7685`, hairline `#e5e8ee`. Fonts are
+Schibsted Grotesk and IBM Plex Mono, named first in each font stack. The emails
+can't load web fonts (no remote resources), so most readers see the system
+fallback; the colors carry the brand.
+
 ## Changing them
 
 Edit the files here, review the change in a PR, then paste again into both
