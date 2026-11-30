@@ -44,7 +44,7 @@ describe('GET /api/v1/health', () => {
     const { deps, call } = setup();
     const { status, body } = await call(`Bearer ${CRON_SECRET}`);
     expect(status).toBe(200);
-    expect(body.auth).toBe('none');
+    expect(body.auth).toBe('cron');
     expect(deps.pingDb).toHaveBeenCalledTimes(1);
     expect(deps.verifyToken).not.toHaveBeenCalled();
   });

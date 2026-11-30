@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Analytics now count the landing page and report every page as the site's front page** ([#272](https://github.com/rblumen/drift/issues/272)) — page views from the first-visit landing page are now counted (before, only the app view was), and every view is reported as `/` with no query string or fragment, so links with parameters, such as the upcoming sign-in emails, never reach analytics.
 - **Privacy promise rewritten for the upcoming signed-in mode** ([#262](https://github.com/rblumen/drift/issues/262)): guest mode keeps today's promise that your data never leaves your browser. Signed-in mode (v1.0, in development) will store your portfolios and linked holdings on Drift's servers, with logged maintainer access for support and no financial data ever sent to analytics. The README's privacy section says this plainly.
 
 ### Fixed

@@ -2,7 +2,8 @@
 // (spec-account-linking §8: "Secrets never reach the browser").
 //
 // Fails on:
-//   - `sb_secret_` (Supabase secret keys);
+//   - Supabase secret keys (`sb_secret_` followed by key material; the bare prefix
+//     appears in supabase-js's own key-type check, which is fine);
 //   - the name of any server-only env var (only the two VITE_ names may ship);
 //   - key-shaped values: JWTs (legacy service_role keys), PEM private keys,
 //     TOKEN_ENC_KEYS entries, Resend keys, Sentry DSNs, long hex/base64 secrets.
@@ -23,7 +24,7 @@ const SERVER_ENV_NAMES = [
 ];
 
 const RULES = [
-  ['supabase secret key', /sb_secret_/],
+  ['supabase secret key', /sb_secret_[A-Za-z0-9_-]{16,}/],
   // Lookbehind so VITE_SUPABASE_URL doesn't match SUPABASE_URL.
   ['server env var name', new RegExp(`(?<![A-Za-z0-9_])(?:${SERVER_ENV_NAMES.join('|')})(?![A-Za-z0-9_])`)],
   ['JWT', /eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/],

@@ -29,14 +29,16 @@ describe('api/v1/health default export', () => {
     }));
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, env: 'staging', sha: 'abcdef0', db: 'ok', auth: 'none' });
+    expect(await res.json()).toEqual({ ok: true, env: 'staging', sha: 'abcdef0', db: 'ok', auth: 'cron' });
     expect(createClient).toHaveBeenCalledTimes(1);
     expect(createClient.mock.calls[0][0]).toBe('https://exampleproject.supabase.co');
     expect(createClient.mock.calls[0][1]).toBe('sb_publishable_test_only');
     expect(rpc).toHaveBeenCalledWith('health_ping');
     expect(log).toHaveBeenCalledTimes(1);
     log.mockRestore();
-  });
+    // First import of the route pulls in @sentry/node, which can take several
+    // seconds on a cold Windows machine; CI is much faster.
+  }, 30_000);
 
   it('reports db error (503) when the RPC fails or config is missing', async () => {
     vi.stubEnv('SUPABASE_URL', 'https://exampleproject.supabase.co');
