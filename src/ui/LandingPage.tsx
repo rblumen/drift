@@ -4,6 +4,8 @@
 // onDemo   — user clicked "Try the demo"  — loads sample + dismisses
 import { DriftWordmark } from './Logo';
 import { IconCoffee } from './icons';
+import { GuestOnly } from './privacyCopy';
+import { navigate } from '../routes';
 import './LandingPage.css';
 
 // ── Demo allocation data (static) ────────────────────────────────────────────
@@ -53,10 +55,26 @@ function AllocDonut() {
 export interface LandingPageProps {
   onEnter: () => void;
   onDemo?: () => void;
+  /** Show the "Continue as guest" wording and a Sign in link. Defaults to the
+   *  build-time VITE_SHOW_SIGN_IN flag (off during the alpha: sign-in is unlisted). */
+  showSignIn?: boolean;
 }
 
+export const SHOW_SIGN_IN_DEFAULT = import.meta.env.VITE_SHOW_SIGN_IN === '1';
+
+const GUEST_ENTER_LABEL = 'Continue as guest — no signup, your data stays in this browser';
+
 // ── Component ─────────────────────────────────────────────────────────────────
-export function LandingPage({ onEnter, onDemo }: LandingPageProps) {
+export function LandingPage({ onEnter, onDemo, showSignIn = SHOW_SIGN_IN_DEFAULT }: LandingPageProps) {
+  const signInLink = (
+    <a
+      className="lp-btn lp-btn-ghost"
+      href="/sign-in"
+      onClick={e => { e.preventDefault(); navigate('sign-in'); }}
+    >
+      Sign in
+    </a>
+  );
   return (
     <div className="lp-root">
 
@@ -68,8 +86,9 @@ export function LandingPage({ onEnter, onDemo }: LandingPageProps) {
             <a href="#why">Why Drift</a>
             <a href="#how">How it works</a>
             <a href="#transparency">Transparency</a>
+            {showSignIn && signInLink}
             <button className="lp-btn lp-btn-primary" onClick={onEnter}>
-              Enter the app →
+              {showSignIn ? 'Continue as guest' : 'Enter the app →'}
             </button>
           </div>
         </div>
@@ -91,7 +110,10 @@ export function LandingPage({ onEnter, onDemo }: LandingPageProps) {
               exact buy/sell orders for the whole household.
             </p>
             <div className="lp-cta-row">
-              <button className="lp-btn lp-btn-primary" onClick={onEnter}>Enter the app →</button>
+              <button className="lp-btn lp-btn-primary" onClick={onEnter}>
+                {showSignIn ? GUEST_ENTER_LABEL : 'Enter the app →'}
+              </button>
+              {showSignIn && signInLink}
               {onDemo && (
                 <button className="lp-btn lp-btn-ghost" onClick={onDemo}>
                   Try the demo
@@ -102,7 +124,7 @@ export function LandingPage({ onEnter, onDemo }: LandingPageProps) {
               </a>
             </div>
             <div className="lp-micro">
-              <span><span className="lp-dot"></span>Free · runs in your browser</span>
+              <span><span className="lp-dot"></span><GuestOnly signedIn="Free · signed in">Free · runs in your browser</GuestOnly></span>
               <span><span className="lp-dot" style={{ background: '#082855' }}></span>No account · no cookies · no personal data</span>
             </div>
           </div>
@@ -269,7 +291,7 @@ export function LandingPage({ onEnter, onDemo }: LandingPageProps) {
       <div className="lp-trust-strip">
         <div className="lp-wrap">
           <div className="lp-trust-items">
-            <span className="lp-trust-item">Runs entirely in your browser</span>
+            <span className="lp-trust-item"><GuestOnly signedIn="Saved to your Drift account">Runs entirely in your browser</GuestOnly></span>
             <span className="lp-trust-sep"></span>
             <span className="lp-trust-item">No account required</span>
             <span className="lp-trust-sep"></span>
@@ -292,7 +314,9 @@ export function LandingPage({ onEnter, onDemo }: LandingPageProps) {
               Import a portfolio and see the exact trades in the time it takes to read this page.
             </p>
             <div className="lp-cta-row lp-cta-center">
-              <button className="lp-btn lp-btn-light" onClick={onEnter}>Enter the app →</button>
+              <button className="lp-btn lp-btn-light" onClick={onEnter}>
+                {showSignIn ? GUEST_ENTER_LABEL : 'Enter the app →'}
+              </button>
               {onDemo && (
                 <button className="lp-btn lp-btn-wire" onClick={onDemo}>Try the demo</button>
               )}

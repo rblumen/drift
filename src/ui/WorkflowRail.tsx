@@ -12,6 +12,7 @@
 // handleRailKeyDown below. On mobile (< md) App.tsx renders the legacy horizontal
 // tab bar instead; this component is desktop-only (hidden md:flex by the caller).
 import { DriftWordmark } from './Logo';
+import { RailPrivacyNote } from './privacyCopy';
 import { IconDownload, IconUpload, IconX, IconCheck, IconInfo } from './icons';
 
 export type RailTab = 'overview' | 'accounts' | 'positions' | 'classify' | 'strategy' | 'results';
@@ -164,7 +165,7 @@ export function WorkflowRail({
           </button>
         </div>
         <span className="font-mono text-[9.5px] leading-relaxed text-faint">
-          Private by default — nothing leaves your browser.
+          <RailPrivacyNote />
         </span>
       </div>
     </div>

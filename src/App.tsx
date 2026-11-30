@@ -24,6 +24,7 @@ import { DriftWordmark } from './ui/Logo';
 import { HowItWorksDrawer } from './ui/HowItWorksDrawer';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { LandingPage } from './ui/LandingPage';
+import { FooterPrivacyNote } from './ui/privacyCopy';
 import { WorkflowRail, type RailStep } from './ui/WorkflowRail';
 import { IconX, IconInfo, IconDownload, IconUpload } from './ui/icons';
 import {
@@ -660,7 +661,7 @@ export default function App() {
 
         {/* ── Footer ───────────────────────────────────────────────────────── */}
         <footer className="flex items-center justify-between gap-3 px-6 py-2.5 border-t border-line bg-white font-mono text-[10.5px] text-muted-3 flex-none">
-          <span>© {new Date().getFullYear()} Drift · All computation is local</span>
+          <span>© {new Date().getFullYear()} Drift · <FooterPrivacyNote /></span>
           <span className="flex items-center gap-4">
             <a
               href={feedbackHref}
