@@ -1,0 +1,23 @@
+// TOTP helpers for the auth pages (#272, spec §5.1 and D5). Type-only import of
+// supabase-js: the library itself loads only through getSupabase().
+
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+/**
+ * The verified TOTP factor to challenge when this session still needs a second
+ * step (signed in at aal1, and the user has an authenticator app, so aal2 is
+ * possible). Null when no code is needed. Throws if Supabase can't say, so a
+ * caller never skips the code because of an error.
+ */
+export async function pendingTotpFactor(client: SupabaseClient): Promise<string | null> {
+  const { data, error } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (error) throw error;
+  if (!(data.currentLevel === 'aal1' && data.nextLevel === 'aal2')) return null;
+  const factors = await client.auth.mfa.listFactors();
+  if (factors.error) throw factors.error;
+  const totp = factors.data.totp.find(f => f.status === 'verified');
+  // aal2 is reachable but not through a factor this app offers: stop rather
+  // than let the session through at aal1.
+  if (!totp) throw Object.assign(new Error('No authenticator app factor'), { code: 'mfa_factor_not_found' });
+  return totp.id;
+}
