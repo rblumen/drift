@@ -18,6 +18,7 @@ import SignInPage from './SignInPage';
 import AuthConfirmPage, { resetConfirmCacheForTests } from './AuthConfirmPage';
 import SetPasswordPage from './SetPasswordPage';
 import ProfilePage from './ProfilePage';
+import { afterSignOut } from '../account/SignOutDialog';
 
 (globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -368,9 +369,12 @@ describe('profile page', () => {
     await signedIn();
     await render(<ProfilePage />);
     expect(container.textContent).toContain(EMAIL);
+    const go = vi.spyOn(afterSignOut, 'go').mockImplementation(() => {});
     await click('Sign out');
+    await click('Keep copy and sign out');
     expect(client.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
-    expect(window.location.pathname).toBe('/');
+    expect(go).toHaveBeenCalled();
+    go.mockRestore();
   });
 
   it('enrolls an authenticator app: QR code, secret, then a code', async () => {

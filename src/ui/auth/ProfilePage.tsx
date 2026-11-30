@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import type { Factor } from '@supabase/supabase-js';
 import { navigate } from '../../routes';
 import { getSupabase } from '../../sync/supabaseClient';
-import { signOut, useSession } from '../../sync/session';
+import { useSession } from '../../sync/session';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { AuthShell } from './AuthShell';
 import { environmentMessage, MSG, normalizeTotp } from './authLogic';
@@ -18,6 +18,7 @@ import {
 import { NewPasswordForm } from './NewPasswordForm';
 import { QrCode } from './QrCode';
 import { useTotpGate } from './useTotpGate';
+import { SignOutDialog } from '../account/SignOutDialog';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -73,25 +74,13 @@ export default function ProfilePage() {
 }
 
 function SignOutButton() {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
   return (
-    <div className="mt-4 space-y-3">
-      <button
-        type="button"
-        className={secondaryButtonClass}
-        disabled={busy}
-        onClick={() => {
-          setBusy(true);
-          setError(null);
-          signOut()
-            .then(() => navigate('home'))
-            .catch(err => { setError(environmentMessage(err) ?? MSG.generic); setBusy(false); });
-        }}
-      >
-        {busy ? 'Signing out…' : 'Sign out'}
+    <div className="mt-4">
+      <button type="button" className={secondaryButtonClass} onClick={() => setOpen(true)}>
+        Sign out
       </button>
-      <FormError>{error}</FormError>
+      <SignOutDialog open={open} onClose={() => setOpen(false)} />
     </div>
   );
 }

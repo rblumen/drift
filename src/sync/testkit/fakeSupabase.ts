@@ -39,6 +39,9 @@ export interface FakeClientHandle {
   readonly client: SupabaseClient;
   /** Calls made through this client, by name (RPC name or `from:<table>`). */
   readonly calls: string[];
+  /** Simulate a user with a verified authenticator app whose session is still
+   *  at aal1 (the database returns nothing until the code is entered). */
+  needsSecondFactor: boolean;
 }
 
 export class FakeSupabase {
@@ -103,7 +106,7 @@ export class FakeSupabase {
 
   /** A client acting as `userId` (one per device). */
   connect(userId: string): FakeClientHandle {
-    const handle = { offline: false, userId, calls: [] as string[] } as FakeClientHandle & { client: SupabaseClient };
+    const handle = { offline: false, needsSecondFactor: false, userId, calls: [] as string[] } as FakeClientHandle & { client: SupabaseClient };
     const server = this;
 
     const rpc = async (fn: string, args: Record<string, unknown>): Promise<Result> => {
@@ -164,7 +167,18 @@ export class FakeSupabase {
       return 'ok';
     };
 
-    handle.client = { rpc, from, channel, removeChannel } as unknown as SupabaseClient;
+    const auth = {
+      mfa: {
+        getAuthenticatorAssuranceLevel: async () => ({
+          data: handle.needsSecondFactor
+            ? { currentLevel: 'aal1', nextLevel: 'aal2' }
+            : { currentLevel: 'aal1', nextLevel: 'aal1' },
+          error: null,
+        }),
+      },
+    };
+
+    handle.client = { rpc, from, channel, removeChannel, auth } as unknown as SupabaseClient;
     return handle;
   }
 

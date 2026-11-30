@@ -3,8 +3,9 @@
 // Replaces the old horizontal tab strip on desktop (md+). Six numbered nav rows
 // carry the workflow: a step number, the tab label, and a right slot that shows
 // either a green completion check or a count badge (untagged tickers on Classify,
-// resolved trades on Results). Below the nav, a footer holds the four global
-// actions (Save / Load / Reset / How-it-works) and the privacy line.
+// resolved trades on Results). Below the nav, a footer holds the account menu
+// (signed in only), the four global actions (Save / Load / Reset /
+// How-it-works), and the privacy line.
 //
 // The rail keeps the WAI-ARIA tabs pattern from the old strip — role="tablist"
 // with roving tabindex — but vertical: aria-orientation="vertical" and
@@ -14,6 +15,7 @@
 import { DriftWordmark } from './Logo';
 import { RailPrivacyNote } from './privacyCopy';
 import { IconDownload, IconUpload, IconX, IconCheck, IconInfo } from './icons';
+import { AccountMenu } from './account/AccountMenu';
 
 export type RailTab = 'overview' | 'accounts' | 'positions' | 'classify' | 'strategy' | 'results';
 
@@ -130,6 +132,7 @@ export function WorkflowRail({
       {/* Footer — four global actions + privacy line. Pinned to the rail's
           bottom; never scrolls (flex-none, nav absorbs overflow). */}
       <div className="px-[18px] pt-3 pb-3.5 border-t border-line-2 flex flex-col gap-2.5 flex-none">
+        <AccountMenu placement="rail" />
         <div className="flex gap-1.5">
           <button
             onClick={onSave}
