@@ -81,8 +81,8 @@ export default function WaitlistPage() {
   return (
     <AuthShell title="Tell me when the beta opens">
       <p>
-        Drift's accounts are invite-only for now. Leave your email and I'll tell you when the beta
-        opens. Drift without an account keeps working in your browser meanwhile.
+        Drift accounts are invite-only for now. Leave your email and I'll let you know when the beta
+        opens. Drift will keep working in Guest Mode (local only) in the meantime.
       </p>
       <form className="mt-5 flex flex-col gap-4" onSubmit={onSubmit} noValidate={false}>
         <div>

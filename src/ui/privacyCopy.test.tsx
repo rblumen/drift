@@ -20,6 +20,8 @@ import { LandingPage } from './LandingPage';
 const GUEST_ONLY_PHRASES = [
   /never leaves/i,
   /nothing leaves/i,
+  /no data leaves/i,
+  /fully private/i,
   /all computation is local/i,
   /runs entirely in your browser/i,
   /runs in your browser/i,
@@ -57,8 +59,8 @@ describe('privacy copy by mode', () => {
   beforeEach(() => { session = { status: 'guest' }; });
 
   it('guest mode keeps the existing wording', () => {
-    expect(rail()).toContain('Private by default — nothing leaves your browser.');
-    expect(overview()).toContain('your financial data never leaves it');
+    expect(rail()).toContain('Guest Mode is fully private: no data leaves your browser.');
+    expect(overview()).toContain('financial data never leaves it');
     expect(footer()).toContain('All computation is local');
   });
 
