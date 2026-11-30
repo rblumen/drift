@@ -50,6 +50,16 @@ async function signIn() {
   await startSession();
 }
 
+/** Let effects, the lazy import('./remoteStore') and the fake server run until
+ *  `done()` holds (the dynamic import can take a while on a cold CI runner). */
+async function until(done: () => boolean, ms = 4000) {
+  const end = Date.now() + ms;
+  while (!done() && Date.now() < end) {
+    await act(async () => { await new Promise(r => setTimeout(r, 10)); });
+  }
+  await act(async () => { await settle(); });
+}
+
 beforeEach(() => {
   server.current = new FakeSupabase();
   server.current.addHousehold([{ userId: ALEX, role: 'owner', name: 'Alex' }]);
@@ -87,7 +97,7 @@ describe('usePortfolioSync', () => {
   it('signed in: starts the store; entering demo stops it; leaving demo starts it again', async () => {
     await signIn();
     await render(false);
-    await act(async () => { await settle(); });
+    await until(() => latest!.snapshot?.status === 'synced');
     expect(getSupabase).toHaveBeenCalledTimes(1);
     expect(latest!.active).toBe(true);
     expect(latest!.snapshot).toMatchObject({ status: 'synced' });
@@ -102,7 +112,7 @@ describe('usePortfolioSync', () => {
     expect([...server.current!.portfolios.values()][0].revision).toBe(0);
 
     await render(false);
-    await act(async () => { await settle(); });
+    await until(() => latest!.snapshot?.status === 'synced');
     expect(getSupabase).toHaveBeenCalledTimes(2);
     expect(latest!.snapshot).toMatchObject({ status: 'synced' });
   });
