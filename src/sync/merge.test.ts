@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { deepEqual, mergeAppState, resolveConflicts, MERGE_SECTIONS } from './merge';
+import {
+  deepEqual, mergeAppState, resolveConflicts, MERGE_SECTIONS, SECTION_LABELS, summarizeSection, changedSections,
+} from './merge';
 import { DEFAULT_STRATEGY } from '../engine/strategy';
 import { appStateSchema, type AppState } from '../ingest/schema';
 
@@ -119,5 +121,43 @@ describe('resolveConflicts', () => {
 
   it('throws rather than guessing when a conflict has no choice', () => {
     expect(() => resolveConflicts(r, local, remote, { accounts: 'local' })).toThrow(/cash/);
+  });
+});
+
+describe('dialog helpers', () => {
+  it('labels every section', () => {
+    expect(Object.keys(SECTION_LABELS).sort()).toEqual(Object.keys(MERGE_SECTIONS).sort());
+  });
+
+  it('summarizes with counts only, never names or amounts', () => {
+    const s = with_({ freeCash: 1234, plannedWithdrawal: 0 });
+    expect(summarizeSection('accounts', s)).toBe('1 account');
+    expect(summarizeSection('positions', with_({ positions: [...BASE.positions, BASE.positions[0]] }))).toBe('2 positions');
+    expect(summarizeSection('cash', s)).toBe('Includes cash to invest');
+    expect(summarizeSection('cash', BASE)).toBe('None');
+    for (const section of Object.keys(MERGE_SECTIONS) as (keyof typeof MERGE_SECTIONS)[]) {
+      const text = summarizeSection(section, s);
+      expect(text).not.toMatch(/1234|Joint Brokerage|VTI/);
+    }
+  });
+
+  it('changedSections lists the sections that differ', () => {
+    expect(changedSections(BASE, BASE)).toEqual([]);
+    expect(changedSections(BASE, with_({ plannedWithdrawal: 1, people: [{ id: 'p', name: 'A' }] }))).toEqual(['cash', 'people']);
+  });
+});
+
+describe('offline queue replay (spec §9)', () => {
+  // Saves are whole-state, so a queue of offline edits collapses to the newest
+  // local state; replaying it is one merge against what the server has now.
+  it('a chain of offline edits replays as one merge against a newer remote', () => {
+    let local = BASE;
+    local = with_({ freeCash: 10 });
+    local = { ...local, tickerOverrides: { ABCD: 'CASH' } };
+    local = { ...local, freeCash: 20 };
+    const remote = with_({ reminder: { intervalMonths: 3 } });
+    const r = mergeAppState(BASE, local, remote);
+    expect(r.conflicts).toEqual([]);
+    expect(r.merged).toMatchObject({ freeCash: 20, tickerOverrides: { ABCD: 'CASH' }, reminder: { intervalMonths: 3 } });
   });
 });
