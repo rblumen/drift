@@ -2,13 +2,13 @@
 //
 // Reports which environment answered, which commit is deployed, whether the
 // database responds, and whether the caller's token verifies:
-//   { ok, env, sha, db: 'ok'|'error', auth: 'verified'|'none'|'invalid' }
+//   { ok, env, sha, db: 'ok'|'error', auth: 'verified'|'cron'|'none'|'invalid' }
 //
 // It always pings the database with the RPC `health_ping()` through the
 // PUBLISHABLE key (granted to `anon`). The daily Vercel Cron calls this route with
 // `Authorization: Bearer <CRON_SECRET>`; that ping is what keeps the free Supabase
-// project from pausing. A cron or anonymous call reports `auth: 'none'`; a user
-// access token is verified and reports `verified` or `invalid`.
+// project from pausing. The cron reports `auth: 'cron'`, an anonymous call
+// `none`; a user access token is verified and reports `verified` or `invalid`.
 //
 // Never returns secrets or user data, and never imports supabaseAdmin.
 
@@ -19,7 +19,7 @@ import { HttpError } from '../_lib/errors.js';
 import { handler, json, type RequestContext } from '../_lib/handler.js';
 import { anonClient } from '../_lib/supabase.js';
 
-export type HealthAuth = 'verified' | 'none' | 'invalid';
+export type HealthAuth = 'verified' | 'cron' | 'none' | 'invalid';
 
 export interface HealthBody {
   ok: boolean;
@@ -71,6 +71,7 @@ export function createHealthHandler(deps: HealthDeps) {
 
     const cronSecret = deps.cronSecret();
     const isCron = token !== null && cronSecret !== undefined && sameSecret(token, cronSecret);
+    if (isCron) auth = 'cron';
 
     if (token !== null && !isCron) {
       try {

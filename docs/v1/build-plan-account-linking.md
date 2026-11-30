@@ -220,16 +220,20 @@ and the demand gate, Gate 3 (spec D24).
   `/health` field naming the environment; you check it).
 
 ### M4 — Sign-in and cross-device sync
+Tracked in #272. Decisions (2026-11-29): sign-in stays **unlisted** during the alpha (the landing page stays guest-only, `/sign-in` works by URL, and a build-time switch turns on the landing changes later); sign-in works on preview deploys (staging); no terms screen until M6; guest visitors load no Supabase code (lazy client, enforced by a test); a small path switch instead of a router library.
+
 | Owner | Task |
 |---|---|
+| 🤖 | Foundation: lazy Supabase client and session store, page paths, auth parameters removed from the address bar, analytics reports every page as `/`, guest no-network test |
 | 🤖 | `src/sync/` (client, remote store, merge wiring, API client) |
-| 🤖 | Landing page: **"Continue as guest — no signup, your data stays in this browser"** and **Sign in** |
+| 🤖 | Landing page: **"Continue as guest — no signup, your data stays in this browser"** and **Sign in**, behind a build-time switch that stays off during the alpha |
 | 🤖 | Scope every "stays in your browser" claim to guest mode, in the same release that shows **Sign in**: the workflow rail ("Private by default — nothing leaves your browser"), the Overview panel's privacy note, the footer ("All computation is local"), and the `index.html` description and social tags. Add a test that fails if those phrases appear outside guest-mode copy |
 | 🤖 | Sign-in page with the alpha (invite-only) message, password, magic link, forgot password; set-password page; TOTP enrollment in Profile |
 | 🤖 | "Tell me when the beta opens" waitlist form (`interest = beta`, unchecked "Email me Drift news") and `POST /api/v1/waitlist` |
 | 🤖 | URL scrubbing; analytics `beforeSend` |
 | 🤖 | `save_portfolio` with section merge; Realtime refresh; first-sign-in upload; "Not synced" badge |
-| 👤 | Invite yourself in the production Supabase dashboard; sign in on desktop and phone |
+| 👤 | Add the preview-host wildcard to staging's Redirect URLs; sign in on a preview |
+| 👤 | Cut a release; invite yourself in the production Supabase dashboard; sign in on desktop and phone |
 
 **Exit:**
 - 👤 a portfolio edited on desktop shows up on your phone;
@@ -238,6 +242,7 @@ and the demand gate, Gate 3 (spec D24).
 - 🤖 guest mode unchanged (existing app tests pass);
 - 🤖 no screen a signed-in user can see says their data never leaves the browser;
 - 👤 a waitlist entry arrives.
+- 🤝 production `/api/v1/health` reports `env: "production"` and `db: "ok"` (moved from M3, which needed a release).
 
 Useful on its own: cross-device Drift with CSV import.
 

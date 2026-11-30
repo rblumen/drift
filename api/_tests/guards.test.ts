@@ -26,7 +26,9 @@ const TRADING_CALL = /\b(?:placeOrder|placeForceOrder|placeBracketOrder|placeOCO
 /** Server-only packages the browser bundle must not pull in. M4 adds the browser
  *  Supabase client; it will move @supabase/supabase-js to an allowlist for
  *  src/ outside engine/ and ingest/. */
-const SERVER_ONLY_PACKAGES = ['jose', '@sentry/', '@supabase/supabase-js'];
+// @supabase/supabase-js is not here: since M4 the browser uses it for sign-in and
+// sync, loaded lazily. src/sync/guestBoundary.test.ts governs where src/ may load it.
+const SERVER_ONLY_PACKAGES = ['jose', '@sentry/'];
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {

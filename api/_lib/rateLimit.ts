@@ -4,7 +4,9 @@
 // Backed by the server-only `rate_limits` table through the RPC
 //   check_rate_limit(p_key text, p_window_seconds integer, p_max integer) returns boolean
 // called with the secret-key client (D18: rate limits are on the secret-key list).
-// The key is `<route>:<SHA-256 hex of the client IP>`, so raw IPs are never stored.
+// The key is `<route>:<HMAC-SHA256 hex of the client IP>`, keyed with TICKER_REF_KEY
+// and an `ip:` prefix for domain separation. Raw IPs are never stored, and unlike a
+// plain hash, the stored value can't be reversed by hashing every IPv4 address.
 //
 // Fails CLOSED: if the check can't run (DB down, RPC error), the request is refused
 // with 503 `rate_limit_unavailable`. The limited routes are the ones open to the
@@ -12,7 +14,8 @@
 // would hand an attacker an unmetered window exactly when the DB is struggling,
 // while gaining legitimate callers nothing (their write would fail anyway).
 
-import { createHash } from 'node:crypto';
+import { createHmac } from 'node:crypto';
+import { env } from './env.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { HttpError } from './errors.js';
 import { supabaseAdmin } from './supabaseAdmin.js';
@@ -33,8 +36,9 @@ export function clientIp(request: Request): string {
   return forwarded || 'unknown';
 }
 
-export function rateLimitKey(route: string, ip: string): string {
-  return `${route}:${createHash('sha256').update(ip, 'utf8').digest('hex')}`;
+export function rateLimitKey(route: string, ip: string, key: string = env.tickerRefKey()): string {
+  const digest = createHmac('sha256', Buffer.from(key, 'utf8')).update(`ip:${ip}`, 'utf8').digest('hex');
+  return `${route}:${digest}`;
 }
 
 /** True when the request is within the limit. Throws HttpError 503 when the check
