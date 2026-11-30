@@ -56,7 +56,13 @@ select set_eq(
        ('account_assignments', 'SELECT'), ('account_duplicates', 'SELECT'), ('holdings', 'SELECT'),
        ('sync_runs', 'SELECT'), ('portfolio_snapshots', 'SELECT'), ('alert_checks', 'SELECT'),
        ('alert_checks', 'INSERT'), ('alert_checks', 'UPDATE'), ('alert_checks', 'DELETE'),
-       ('referral_codes', 'SELECT') $$,
+       ('referral_codes', 'SELECT'),
+       -- Restrictive MFA policies (20261130120000_require_aal2.sql).
+       ('households', 'ALL'), ('household_members', 'ALL'), ('profiles', 'ALL'),
+       ('household_people', 'ALL'), ('household_events', 'ALL'), ('portfolios', 'ALL'),
+       ('brokerage_logins', 'ALL'), ('linked_accounts', 'ALL'), ('account_assignments', 'ALL'),
+       ('account_duplicates', 'ALL'), ('holdings', 'ALL'), ('sync_runs', 'ALL'),
+       ('portfolio_snapshots', 'ALL'), ('alert_checks', 'ALL'), ('referral_codes', 'ALL') $$,
   'policies are exactly the expected set'
 );
 
@@ -179,7 +185,8 @@ select set_eq(
     'public.assign_account', 'public.unassign_account', 'public.move_account',
     'public.map_account', 'public.set_account_owners',
     'public.replace_holdings', 'public.begin_sync', 'public.finish_sync',
-    'private.household_role', 'private.visible_linked_account_ids', 'private.visible_login_ids'
+    'private.household_role', 'private.visible_linked_account_ids', 'private.visible_login_ids',
+    'private.mfa_satisfied'
   ],
   'authenticated can execute exactly the user RPCs and the policy helpers'
 );

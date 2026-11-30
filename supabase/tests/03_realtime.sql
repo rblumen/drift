@@ -40,8 +40,8 @@ select ok(
 );
 
 select policies_are(
-  'public', 'portfolios', array['portfolios_select_member'],
-  'portfolios has only the member SELECT policy'
+  'public', 'portfolios', array['portfolios_select_member', 'portfolios_require_mfa'],
+  'portfolios has only the member SELECT policy and the restrictive MFA policy'
 );
 
 -- ---------------------------------------------------------------------------
