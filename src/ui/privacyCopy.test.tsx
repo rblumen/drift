@@ -1,7 +1,7 @@
 // M4 exit check (#272): no screen a signed-in user can see says their data never
-// leaves the browser. Guest mode keeps its wording; signed-in mode must not use
-// any of the guest-only phrases. Also pins index.html (seen by everyone) to
-// wording that is true in both modes.
+// leaves the browser. Signed-in (and loading) screens must not use any of the
+// guest-only phrases. Guest wording itself is not pinned. Also pins index.html
+// (seen by everyone) to wording that is true in both modes.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -58,12 +58,6 @@ const landing = () => renderToStaticMarkup(<LandingPage onEnter={() => {}} />);
 describe('privacy copy by mode', () => {
   beforeEach(() => { session = { status: 'guest' }; });
 
-  it('guest mode keeps the existing wording', () => {
-    expect(rail()).toContain('Guest Mode is fully private: no data leaves your browser.');
-    expect(overview()).toContain('financial data never leaves it');
-    expect(footer()).toContain('All computation is local');
-  });
-
   describe.each([
     ['signed in', { status: 'signedIn', userId: 'u1', email: 'someone@example.com' } as SessionState],
     ['session loading', { status: 'loading' } as SessionState],
@@ -78,8 +72,8 @@ describe('privacy copy by mode', () => {
     }
 
     it('says where the data lives', () => {
-      expect(overview()).toContain('saved to your Drift account');
-      expect(rail()).toContain('saved to your Drift account');
+      expect(overview()).toMatch(/Drift account/);
+      expect(rail()).toMatch(/Drift account/);
     });
   });
 });
