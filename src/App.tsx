@@ -32,6 +32,9 @@ import {
 } from './store';
 import { appStateSchema, type LinkedPositionOverride, type Person, type Reminder } from './ingest/schema';
 import SAMPLE_PORTFOLIO from './data/sample-portfolio.json';
+import { usePortfolioSync } from './sync/usePortfolioSync';
+import { SyncStatusBadge } from './ui/sync/SyncStatusBadge';
+import { SyncDialogs } from './ui/sync/SyncDialogs';
 
 type Tab = 'overview' | 'accounts' | 'positions' | 'classify' | 'strategy' | 'results';
 
@@ -126,6 +129,17 @@ export default function App() {
     stateRef.current = { accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, isDemoMode };
   }, [accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, isDemoMode]);
 
+  // Signed-in mode only (no-op for guests and in demo mode): also save the
+  // portfolio to the account and follow other devices' saves (src/sync/).
+  const sync = usePortfolioSync({
+    isDemoMode,
+    getState: () => {
+      const s = stateRef.current;
+      return buildState(s.accounts, s.positions, s.strategy, s.tickerOverrides, s.decompositions, s.freeCash, s.plannedWithdrawal, s.reminder, s.people, s.linkedPositionOverrides);
+    },
+    applyState,
+  });
+
   const didMountRef = useRef(false);
 
   useEffect(() => {
@@ -135,7 +149,9 @@ export default function App() {
     // exits demo mode (the banner dismiss restores the saved portfolio; Load /
     // Reset replace it explicitly).
     if (isDemoMode) return;
-    saveState(buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides));
+    const next = buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides);
+    saveState(next);
+    sync.schedule(next);
     setLastSavedAt(new Date());
   }, [accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, isDemoMode]);
 
@@ -571,6 +587,7 @@ export default function App() {
                 Saved {fmtSavedTime(lastSavedAt)}
               </span>
             )}
+            <SyncStatusBadge sync={sync} />
           </span>
         </div>
 
@@ -696,6 +713,7 @@ export default function App() {
         onCancel={() => setResetConfirmOpen(false)}
       />
 
+      <SyncDialogs sync={sync} />
     </div>
   );
 }

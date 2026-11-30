@@ -1,0 +1,109 @@
+// @vitest-environment jsdom
+//
+// Guest mode and demo mode never run a sync code path (spec §5.4; #272): the
+// hook doesn't ask for the Supabase client unless the session is signed in and
+// the demo isn't showing. Synthetic data only.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { DEFAULT_APP_STATE } from '../store';
+import type { AppState } from '../ingest/schema';
+import { FakeSupabase, settle } from './testkit/fakeSupabase';
+import { resetSessionForTests, startSession } from './session';
+
+const ALEX = 'a0000000-0000-4000-8000-000000000001';
+const server = { current: null as FakeSupabase | null };
+
+const getSupabase = vi.fn(async (): Promise<SupabaseClient> => server.current!.connect(ALEX).client);
+vi.mock('./supabaseClient', async orig => ({
+  ...(await orig<typeof import('./supabaseClient')>()),
+  getSupabase: () => getSupabase(),
+}));
+
+const { usePortfolioSync } = await import('./usePortfolioSync');
+type Sync = ReturnType<typeof usePortfolioSync>;
+
+(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | null = null;
+let latest: Sync | null = null;
+let state: AppState = DEFAULT_APP_STATE;
+
+function Probe({ demo }: { demo: boolean }) {
+  latest = usePortfolioSync({ isDemoMode: demo, getState: () => state, applyState: s => { state = s; } });
+  return null;
+}
+
+async function render(demo: boolean) {
+  if (!root) root = createRoot(document.body.appendChild(document.createElement('div')));
+  await act(async () => { root!.render(<Probe demo={demo} />); });
+}
+
+async function signIn() {
+  const auth = {
+    getSession: async () => ({ data: { session: { user: { id: ALEX, email: null } } } }),
+    onAuthStateChange: vi.fn(),
+  };
+  resetSessionForTests({ getClient: async () => ({ auth }) as never, hasStored: () => true });
+  await startSession();
+}
+
+beforeEach(() => {
+  server.current = new FakeSupabase();
+  server.current.addHousehold([{ userId: ALEX, role: 'owner', name: 'Alex' }]);
+  getSupabase.mockClear();
+  state = DEFAULT_APP_STATE;
+  localStorage.clear();
+});
+
+afterEach(async () => {
+  await act(async () => { root?.unmount(); });
+  root = null;
+  resetSessionForTests();
+});
+
+describe('usePortfolioSync', () => {
+  it('guest: inactive, never asks for the client, schedule is a no-op', async () => {
+    resetSessionForTests({ hasStored: () => false });
+    await render(false);
+    expect(latest!.active).toBe(false);
+    expect(latest!.snapshot).toBeNull();
+    latest!.schedule({ ...DEFAULT_APP_STATE, freeCash: 1 });
+    await settle();
+    expect(getSupabase).not.toHaveBeenCalled();
+  });
+
+  it('signed in but in demo mode: never syncs', async () => {
+    await signIn();
+    await render(true);
+    await settle();
+    expect(latest!.active).toBe(false);
+    expect(getSupabase).not.toHaveBeenCalled();
+    expect(server.current!.portfolios.size).toBe(0);
+  });
+
+  it('signed in: starts the store; entering demo stops it; leaving demo starts it again', async () => {
+    await signIn();
+    await render(false);
+    await act(async () => { await settle(); });
+    expect(getSupabase).toHaveBeenCalledTimes(1);
+    expect(latest!.active).toBe(true);
+    expect(latest!.snapshot).toMatchObject({ status: 'synced' });
+    expect(server.current!.portfolios.size).toBe(1);
+
+    await render(true);
+    expect(latest!.active).toBe(false);
+    expect(latest!.snapshot).toBeNull();
+    // Demo edits reach nothing.
+    latest!.schedule({ ...DEFAULT_APP_STATE, freeCash: 99 });
+    await act(async () => { await settle(); });
+    expect([...server.current!.portfolios.values()][0].revision).toBe(0);
+
+    await render(false);
+    await act(async () => { await settle(); });
+    expect(getSupabase).toHaveBeenCalledTimes(2);
+    expect(latest!.snapshot).toMatchObject({ status: 'synced' });
+  });
+});

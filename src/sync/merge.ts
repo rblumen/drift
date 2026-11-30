@@ -124,3 +124,50 @@ export function resolveConflicts(
   }
   return merged;
 }
+
+/** Plain-language names for each section, for the conflict dialog. */
+export const SECTION_LABELS: Record<MergeSection, string> = {
+  strategy:                'Strategy and targets',
+  accounts:                'Accounts',
+  positions:               'Positions',
+  tickerOverrides:         'Ticker classifications',
+  decompositions:          'Blended fund breakdowns',
+  linkedPositionOverrides: 'Linked position locks',
+  cash:                    'Cash to invest and planned withdrawal',
+  reminder:                'Rebalance reminder',
+  people:                  'Owners',
+};
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * A short, count-only description of one side of a section ("3 accounts",
+ * "2 positions"), so the user can tell the versions apart. Amounts and names
+ * are left out on purpose; the dialog is not a diff viewer.
+ */
+export function summarizeSection(section: MergeSection, state: AppState): string {
+  switch (section) {
+    case 'strategy': {
+      const classes = Object.values(state.strategy.targets ?? {}).filter(w => (w ?? 0) > 0).length;
+      return plural(classes, 'target class', 'target classes');
+    }
+    case 'accounts':                return plural(state.accounts.length, 'account');
+    case 'positions':               return plural(state.positions.length, 'position');
+    case 'tickerOverrides':         return plural(Object.keys(state.tickerOverrides).length, 'classified ticker');
+    case 'decompositions':          return plural(Object.keys(state.decompositions ?? {}).length, 'blended fund');
+    case 'linkedPositionOverrides': return plural(Object.keys(state.linkedPositionOverrides ?? {}).length, 'lock');
+    case 'cash': {
+      const parts: string[] = [];
+      if ((state.freeCash ?? 0) > 0) parts.push('cash to invest');
+      if ((state.plannedWithdrawal ?? 0) > 0) parts.push('a withdrawal');
+      return parts.length ? `Includes ${parts.join(' and ')}` : 'None';
+    }
+    case 'reminder':                return state.reminder?.nextDueAt ? 'Reminder set' : 'No reminder';
+    case 'people':                  return plural((state.people ?? []).length, 'owner');
+  }
+}
+
+/** Sections whose values differ between two states. */
+export function changedSections(a: AppState, b: AppState): MergeSection[] {
+  return SECTION_NAMES.filter(s => !deepEqual(pick(a, s), pick(b, s)));
+}
