@@ -118,10 +118,13 @@ Supabase can sign, anyone can verify, and the key can rotate.
 | Setting | `drift-staging` | `drift-prod` |
 |---|---|---|
 | **Site URL** | `http://localhost:5173` | `https://drift.bayleaflabs.com` |
-| **Redirect URLs** | `http://localhost:5173/**` and `https://*-<your-vercel-team-slug>.vercel.app/**` | `https://drift.bayleaflabs.com/**` only |
+| **Redirect URLs** | `http://localhost:5173/**`, `https://*-<your-vercel-team-slug>.vercel.app`, and `https://*-<your-vercel-team-slug>.vercel.app/**` | `https://drift.bayleaflabs.com/**` only |
 
 Preview URLs are allowed in staging only (D19). Production never accepts a
 `vercel.app` or `localhost` redirect.
+The sign-in page asks for emailed links to come back to its own origin, with
+no path, which is why the preview pattern appears both bare and with `/**`
+(M4, `supabase/templates/README.md`).
 
 **Authentication → Sessions:** leave the defaults. Auth cookies and storage are
 scoped to `drift.bayleaflabs.com` by the client code, not here (D13).
