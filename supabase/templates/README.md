@@ -31,18 +31,46 @@ M3 exit check.
 Every link goes to the app, not to `supabase.co`:
 
 ```
-{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=<type>
+{{ $base }}/auth/confirm?token_hash={{ .TokenHash }}&type=<type>
 ```
 
 `<type>` is `email` (signup and magic link), `invite`, `recovery`, or
-`email_change`. The app's `/auth/confirm` page (M4) exchanges the token hash
-for a session with `verifyOtp`. Until M4 ships that page, the links lead
-nowhere useful. That's expected.
+`email_change`. The app's `/auth/confirm` page exchanges the token hash for a
+session with `verifyOtp`, then goes on to set a password, Profile, or home.
 
-`{{ .SiteURL }}` is the project's Site URL: `https://drift.bayleaflabs.com` in
-production, `http://localhost:5173` in staging. So staging links open local
-dev; preview-deploy sign-in is an M4 detail (it can pass a `next` parameter
-from `{{ .RedirectTo }}`).
+`$base` is set at the top of each linking template:
+
+```
+{{- $base := .SiteURL -}}{{- if .RedirectTo -}}{{- $base = .RedirectTo -}}{{- end -}}
+```
+
+- **`{{ .RedirectTo }}`** is the `redirectTo` / `emailRedirectTo` the app
+  passed when it asked for the email. The sign-in page passes its own origin
+  with no path (`https://drift.bayleaflabs.com`, or a preview's
+  `https://drift-git-<branch>-<team-slug>.vercel.app`), so a link requested on
+  a preview opens that preview. Supabase only keeps a `redirectTo` that's on
+  the project's **Redirect URLs** list (or on the Site URL's host); anything
+  else falls back to the Site URL, so a link can't be sent to a stray host.
+- **`{{ .SiteURL }}`** is the fallback (dashboard invites, or a template
+  rendered without a redirect): `https://drift.bayleaflabs.com` in production,
+  `http://localhost:5173` in staging. Keep the Site URL **without** a trailing
+  slash, or links would open `…//auth/confirm`.
+
+Production accepts only its own host, so production links always open
+`https://drift.bayleaflabs.com/auth/confirm?…`. Preview hosts are allowed in
+**staging only** (runbook §1.4, D19). Because the app passes a bare origin (no
+path), staging's Redirect URLs need the host pattern both with and without
+`/**`:
+
+```
+http://localhost:5173/**
+https://*-<team-slug>.vercel.app
+https://*-<team-slug>.vercel.app/**
+```
+
+The reauthentication email carries a 6-digit code (`{{ .Token }}`), not a
+link: the app asks for it when a password change needs a fresh confirmation
+("Secure password change").
 
 ## Expiry, fonts, and colors
 

@@ -14,14 +14,15 @@ export function AuthShell({ title, children }: { title: string; children: ReactN
           <a
             href="/"
             aria-label="Drift home"
+            className="rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-300"
             onClick={e => { e.preventDefault(); navigate('home'); }}
           >
             <DriftWordmark height={26} />
           </a>
         </div>
       </header>
-      <main className="mx-auto max-w-md px-4 py-10">
-        <div className="rounded-lg border border-line bg-white p-6">
+      <main className="mx-auto max-w-md px-4 py-6 sm:py-10">
+        <div className="rounded-lg border border-line bg-white p-5 sm:p-6">
           <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
           <div className="mt-4 text-[15px] leading-relaxed text-muted-1">{children}</div>
         </div>
