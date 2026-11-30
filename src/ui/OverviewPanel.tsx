@@ -15,6 +15,7 @@ import type { Account, Position } from '../engine/types';
 import { fmtUsd, FAMILY_COLOR, FAMILY_LABEL, type AllocationFamily } from './fmt';
 import { btnPrimary, btnTextLink } from './buttons';
 import { Card, Stat } from './card';
+import { OverviewPrivacyNote } from './privacyCopy';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 type AppTab = 'overview' | 'accounts' | 'positions' | 'classify' | 'strategy' | 'results';
@@ -198,7 +199,7 @@ export function OverviewPanel({
 
       {/* ── Privacy footnote ────────────────────────────────────────────────── */}
       <p className="font-mono text-[11.5px] text-muted-3 mt-4 pt-4 border-t border-line-2 leading-relaxed">
-        Private by default — all computation runs in your browser; your financial data never leaves it. No cookies, no personal data.
+        <OverviewPrivacyNote />
       </p>
 
     </div>

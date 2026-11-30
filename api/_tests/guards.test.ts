@@ -17,6 +17,7 @@ const THIS_FILE = 'api/_tests/guards.test.ts';
  *  (connect, waitlist, rate limits, profile deletion, alert cron). */
 const ADMIN_IMPORT_ALLOWLIST = new Set<string>([
   'api/_lib/rateLimit.ts',
+  'api/v1/waitlist.ts',
 ]);
 
 /** SnapTrade's order/trade surface. Read-only calls (positions, balances,
