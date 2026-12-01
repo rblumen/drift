@@ -15,11 +15,11 @@
   "repo": "https://github.com/rblumen/drift",
   "goal": "Drift v1.0: sign-in, cross-device sync, brokerage linking and shared households, while guest mode keeps working with no signup.",
   "phases": [
-    { "id": "guest",   "name": "Guest releases", "who": "Anyone",            "purpose": "Browser-only rebalancer. Nothing leaves the browser.", "cost": "Free tier" },
-    { "id": "alpha",   "name": "Alpha",          "who": "You",               "purpose": "A hosted Drift you trust as your daily tool.",           "cost": "≤ $20/mo" },
-    { "id": "buildup", "name": "Beta build-up",  "who": "You and household", "purpose": "Ready for strangers, and for your household.",          "cost": "≤ $20/mo → beta budget" },
-    { "id": "beta",    "name": "Open beta",      "who": "Anyone in the US",  "purpose": "Validate demand for paid linking; gather feedback.",    "cost": "~$50–65/mo" },
-    { "id": "premium", "name": "Premium",        "who": "Waitlist batches",  "purpose": "Account linking at a cost demand has justified.",       "cost": "Set at Gate 3" }
+    { "id": "guest",    "name": "Guest app",        "who": "Anyone",            "purpose": "Browser-only rebalancer. Nothing leaves the browser.",                  "cost": "Free tier" },
+    { "id": "personal", "name": "Personal Drift",   "who": "You",               "purpose": "Hosted Drift for your own money: sign-in, sync, linking, alerts. Ends with the alpha test.", "cost": "≤ $20/mo" },
+    { "id": "others",   "name": "Ready for others", "who": "You and household", "purpose": "Households, native app, open signup and the Premium waitlist.",          "cost": "≤ $20/mo → beta budget" },
+    { "id": "demand",   "name": "Demand check",     "who": "Anyone in the US",  "purpose": "The open beta tests whether people want paid linking.",                 "cost": "~$50–65/mo" },
+    { "id": "premium",  "name": "Premium linking",  "who": "Waitlist batches",  "purpose": "Account linking at a cost demand has justified.",                        "cost": "Set at Gate 3" }
   ],
   "releases": [
     { "version": "0.1.0", "date": "2026-05-29", "note": "Engine, CSV ingest, five-panel UI" },
@@ -30,22 +30,22 @@
     { "version": "0.6.0", "date": "2026-10-23", "note": "Fund-specific trades, quieter warnings" }
   ],
   "track": [
-    { "id": "M0a", "type": "milestone", "phase": "alpha", "title": "Domain spike", "status": "done", "date": "2026-11-20",
+    { "id": "M0a", "type": "milestone", "phase": "personal", "title": "Domain spike", "status": "done", "date": "2026-11-20",
       "summary": "Project Google account, password manager, bayleaflabs.com registered; Drift served at drift.bayleaflabs.com.",
       "links": [{ "label": "PR 256", "url": "/pull/256" }] },
-    { "id": "M0", "type": "milestone", "phase": "alpha", "title": "SnapTrade spike", "status": "done", "date": "2026-11-25",
+    { "id": "M0", "type": "milestone", "phase": "personal", "title": "SnapTrade spike", "status": "done", "date": "2026-11-25",
       "summary": "Probe passed on every account type with the Personal key; terms reviewed; coverage recorded in the spec.",
       "links": [{ "label": "PR 258", "url": "/pull/258" }] },
-    { "id": "M1", "type": "milestone", "phase": "alpha", "title": "Guardrails and docs", "status": "done", "date": "2026-11-25",
+    { "id": "M1", "type": "milestone", "phase": "personal", "title": "Guardrails and docs", "status": "done", "date": "2026-11-25",
       "summary": "Two-mode privacy rules, logged maintainer access, keyed ticker refs.",
       "links": [{ "label": "#262", "url": "/issues/262" }, { "label": "PR 264", "url": "/pull/264" }] },
-    { "id": "M2", "type": "milestone", "phase": "alpha", "title": "Pure modules", "status": "done", "date": "2026-11-27",
+    { "id": "M2", "type": "milestone", "phase": "personal", "title": "Pure modules", "status": "done", "date": "2026-11-27",
       "summary": "SnapTrade adapter, position compose, sync merge, owner labels, engine-boundary CI check.",
       "links": [{ "label": "#263", "url": "/issues/263" }, { "label": "PR 265", "url": "/pull/265" }] },
-    { "id": "M3", "type": "milestone", "phase": "alpha", "title": "Backend foundation", "status": "done", "date": "2026-11-29",
+    { "id": "M3", "type": "milestone", "phase": "personal", "title": "Backend foundation", "status": "done", "date": "2026-11-29",
       "summary": "Vendors set up from the runbook; migrations with RLS on staging and production; /api/v1/health; CSP; auth emails; keep-alive.",
       "links": [{ "label": "#267", "url": "/issues/267" }, { "label": "PR 270", "url": "/pull/270" }, { "label": "PR 269", "url": "/pull/269" }, { "label": "PR 271", "url": "/pull/271" }] },
-    { "id": "M4", "type": "milestone", "phase": "alpha", "title": "Sign-in and cross-device sync", "status": "active",
+    { "id": "M4", "type": "milestone", "phase": "personal", "title": "Sign-in and cross-device sync", "status": "active",
       "summary": "Unlisted sign-in, TOTP, portfolio sync with Realtime, waitlist, guest-only privacy copy. All PRs merged; your production checks remain.",
       "links": [{ "label": "#272", "url": "/issues/272" }, { "label": "PR 278", "url": "/pull/278" }],
       "work": [
@@ -63,7 +63,7 @@
         { "text": "A waitlist entry arrives in production", "done": false, "owner": "you" },
         { "text": "Production /api/v1/health reports production, db ok", "done": false, "owner": "you" }
       ] },
-    { "id": "M5", "type": "milestone", "phase": "alpha", "title": "Linking", "status": "next",
+    { "id": "M5", "type": "milestone", "phase": "personal", "title": "Linking", "status": "next",
       "summary": "SnapTrade connect, assign, sync and reconnect in the Positions tab; engine runs on composed positions.",
       "landmark": {
         "label": "Personal linking",
@@ -76,23 +76,27 @@
           { "text": "Link → assign → sync → map → rebalance works with your real brokerages", "owner": "you" }
         ]
       } },
-    { "id": "M6", "type": "milestone", "phase": "alpha", "title": "Deletion, terms, support, AI summary", "status": "planned",
+    { "id": "M6", "type": "milestone", "phase": "personal", "title": "Deletion, terms, support, AI summary", "status": "planned",
       "summary": "Account deletion, logged admin scripts, problem reports, Copy summary for AI, terms gate, privacy notice." },
-    { "id": "M6b", "type": "milestone", "phase": "alpha", "title": "Mobile web pass", "status": "planned",
+    { "id": "M6b", "type": "milestone", "phase": "personal", "title": "Mobile web pass", "status": "planned",
       "summary": "Phone layouts for every screen, PWA manifest, phone-viewport smoke tests, real-device pass." },
-    { "id": "M6c", "type": "milestone", "phase": "alpha", "title": "Drift history and alerts", "status": "planned",
+    { "id": "M6c", "type": "milestone", "phase": "personal", "title": "Drift history and alerts", "status": "planned",
       "summary": "Daily snapshots, History chart, persistent-drift email alerts (pull-based)." },
-    { "id": "Gate 1", "type": "gate", "phase": "alpha", "title": "Alpha exit", "status": "planned",
+    { "id": "Alpha", "type": "test", "phase": "personal", "title": "Alpha test", "status": "planned",
+      "summary": "You use hosted Drift as your daily tool for a few weeks on desktop and phone, reviewing sync runs, Sentry and costs weekly." },
+    { "id": "Gate 1", "type": "gate", "phase": "personal", "title": "Alpha exit", "status": "planned",
       "summary": "Is the product right? A few weeks as your daily tool on desktop and phone; sync reliable; alerts fire on persistent drift only; costs ≤ $20/mo." },
-    { "id": "M5b", "type": "milestone", "phase": "buildup", "title": "Households", "status": "planned",
+    { "id": "M5b", "type": "milestone", "phase": "others", "title": "Households", "status": "planned",
       "summary": "Design first (flows you approve), then shared households, invites, switcher, duplicate detection." },
-    { "id": "M8", "type": "milestone", "phase": "buildup", "title": "Native mobile app", "status": "planned",
+    { "id": "M8", "type": "milestone", "phase": "others", "title": "Native mobile app", "status": "planned",
       "summary": "Capacitor wrapper, deep links, TestFlight / internal testing for your household. Secondary; may follow Gate 2." },
-    { "id": "M7", "type": "milestone", "phase": "buildup", "title": "Open-beta readiness", "status": "planned",
+    { "id": "M7", "type": "milestone", "phase": "others", "title": "Open-beta readiness", "status": "planned",
       "summary": "Open signup, free tier, Premium fake door and waitlist, feedback, referrals, backup-restore drill." },
-    { "id": "Gate 2", "type": "gate", "phase": "buildup", "title": "Open the beta", "status": "planned",
+    { "id": "Gate 2", "type": "gate", "phase": "others", "title": "Open the beta", "status": "planned",
       "summary": "Ready for strangers? A stranger's whole path works; terms and privacy notice live; budget confirmed; Gate 3 criteria written down first." },
-    { "id": "Gate 3", "type": "gate", "phase": "beta", "title": "Demand decision", "status": "planned",
+    { "id": "Beta", "type": "test", "phase": "demand", "title": "Open beta", "status": "planned",
+      "summary": "Anyone in the US gets a free account (import and manual entry); linking shows as a priced Premium waitlist. Runs for the period set at Gate 2." },
+    { "id": "Gate 3", "type": "gate", "phase": "demand", "title": "Demand decision", "status": "planned",
       "summary": "Do enough people want linking, at a price? Open Premium, stay free-only, or hold." },
     { "id": "M9", "type": "milestone", "phase": "premium", "title": "Premium linking", "status": "conditional",
       "summary": "Only if Gate 3 says go: pick the aggregator on real prices, Commercial mode, consent step, billing if paid." }
@@ -209,6 +213,10 @@ ol.stations::before { content: ""; position: absolute; left: 13px; top: 0; botto
 .card { padding: 10px 14px 12px; border-radius: 10px; min-width: 0; }
 .st.active .card { background: var(--surface); border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(0,0,0,.04); }
 .st.gate .card { background: var(--brand-soft); }
+.st.test .card { border: 1.5px dashed var(--brand); }
+.st.test .dot::before { border-radius: 3px; border-color: var(--brand); }
+.pill.test { color: var(--brand); border-color: var(--brand); border-style: dashed; }
+.legend i.t { border-radius: 2px; border-style: dashed; border-color: var(--brand); }
 .st.planned .card, .st.conditional .card { color: var(--muted); }
 .row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .id { font-family: var(--font-mono); font-size: 13px; font-weight: 500; color: var(--muted); min-width: 3.2em; }
@@ -282,7 +290,7 @@ li.ok span.t { color: var(--muted); }
       <h2>Course</h2>
       <div id="course"></div>
       <div class="legend" aria-label="Legend">
-        <span><i class="d"></i>Done</span><span><i class="a"></i>In progress</span><span><i class="n"></i>Next</span><span><i></i>Planned</span><span><i class="g"></i>Gate (your decision)</span>
+        <span><i class="d"></i>Done</span><span><i class="a"></i>In progress</span><span><i class="n"></i>Next</span><span><i></i>Planned</span><span><i class="t"></i>Testing period</span><span><i class="g"></i>Gate (your decision)</span>
       </div>
     </section>
     <aside class="now" id="now" aria-label="Current milestone"></aside>
@@ -348,8 +356,8 @@ li.ok span.t { color: var(--muted); }
     var html = '<div class="phase"><div class="phase-head"><h3>' + esc(p.name) + '</h3><span>' + esc(p.purpose) + ' ' + esc(p.who) + ' · ' + esc(p.cost) + '</span></div><ol class="stations">';
     if (!items.length) html += '<li class="st planned"><div class="dot"></div><div class="card"><p>No build milestones. The beta runs while you read the Premium waitlist and feedback.</p></div></li>';
     items.forEach(function (t) {
-      var pill = t.type === 'gate' && t.status !== 'done' ? '<span class="pill gate">Gate</span>' : '<span class="pill ' + t.status + '">' + LABEL[t.status] + (t.date ? ' · ' + fmt(t.date) : '') + '</span>';
-      html += '<li class="st ' + t.status + (t.type === 'gate' ? ' gate' : '') + (t.landmark ? ' landmarked' : '') + '"><div class="dot"></div><div class="card">' +
+      var pill = t.type === 'gate' && t.status !== 'done' ? '<span class="pill gate">Gate</span>' : t.type === 'test' && t.status === 'planned' ? '<span class="pill test">Testing</span>' : '<span class="pill ' + t.status + '">' + LABEL[t.status] + (t.date ? ' · ' + fmt(t.date) : '') + '</span>';
+      html += '<li class="st ' + t.status + (t.type === 'gate' || t.type === 'test' ? ' ' + t.type : '') + (t.landmark ? ' landmarked' : '') + '"><div class="dot"></div><div class="card">' +
         '<div class="row"><span class="id">' + esc(t.id) + '</span><span class="title">' + esc(t.title) + '</span>' + pill + (t.landmark ? '<span class="flag">' + esc(t.landmark.label) + ' starts here</span>' : '') + '</div>' +
         '<p>' + esc(t.summary) + '</p>' +
         (t.links ? '<div class="links">' + t.links.map(function (l) { return '<a href="' + esc(href(l.url)) + '" target="_blank" rel="noopener">' + esc(l.label) + '</a>'; }).join('') + '</div>' : '') +

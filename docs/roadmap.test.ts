@@ -25,7 +25,8 @@ describe('docs/roadmap.html', () => {
   it('lists every build-plan milestone and gate, in plan order', () => {
     const planIds = [...plan.matchAll(/^### (M\d+[a-z]?|Gate \d+)\b/gm)].map((m) => m[1])
     expect(planIds.length).toBeGreaterThan(0)
-    expect(data.track.map((t: Item) => t.id)).toEqual(planIds)
+    // Testing periods (type "test": Alpha, Beta) sit between build-plan headings.
+    expect(data.track.filter((t: Item) => t.type !== 'test').map((t: Item) => t.id)).toEqual(planIds)
   })
 
   it('uses known phases and statuses', () => {
@@ -33,10 +34,15 @@ describe('docs/roadmap.html', () => {
     for (const t of data.track as Item[]) {
       expect(phases, t.id).toContain(t.phase)
       expect(STATUSES, t.id).toContain(t.status)
-      expect(['milestone', 'gate'], t.id).toContain(t.type)
+      expect(['milestone', 'gate', 'test'], t.id).toContain(t.type)
       expect(t.type === 'gate', t.id).toBe(t.id.startsWith('Gate'))
       if (t.status === 'done') expect(t.date, `${t.id} needs a completion date`).toMatch(ISO)
     }
+  })
+
+  it('treats alpha and beta as testing periods, not build phases', () => {
+    expect(data.phases.map((p: { name: string }) => p.name).join(' ')).not.toMatch(/alpha|beta/i)
+    expect(data.track.filter((t: Item) => t.type === 'test').map((t: Item) => t.id)).toEqual(['Alpha', 'Beta'])
   })
 
   it('marks exactly one personal-linking landmark', () => {
