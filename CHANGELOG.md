@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-01
+
 ### Added
 
 - **Owner labels and an owner filter on the Accounts tab** ([#263](https://github.com/rblumen/drift/issues/263)) — add the people in your household (e.g. "Alex", "Sam") in the new Owners card, then mark each account as theirs, or pick two or more people for a joint account, in the account's Add or Edit form. Each account row shows its owners, and a filter in the Accounts header narrows the list to one person's accounts (joint accounts included), joint accounts only, or accounts with no owner. Owners are labels for display and filtering only: they never change trade suggestions. They're saved with your portfolio in this browser and in saved portfolio files.
@@ -253,7 +255,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - All computation is client-side — no backend, no network calls, no telemetry.
 - Synthetic fixtures only; real financial data is git-ignored.
 
-[Unreleased]: https://github.com/rblumen/drift/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/rblumen/drift/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/rblumen/drift/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/rblumen/drift/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/rblumen/drift/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/rblumen/drift/compare/v0.3.0...v0.4.0
