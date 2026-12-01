@@ -1,7 +1,8 @@
 # Drift v1.0 planning
 
 Planning docs for **Drift v1.0**, which adds Drift users, cross-device sync,
-brokerage account linking, and shared households. An internal alpha comes
+brokerage account linking, and shared households. Alpha and beta are
+testing periods, not build stages: an internal alpha test (you alone) comes
 first, then an open beta with hosted free accounts and linking offered as a
 Premium waitlist; Premium opens only if demand justifies it (spec D24).
 The current 0.x release series stays browser-only. Guest mode carries that

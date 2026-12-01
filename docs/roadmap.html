@@ -1,0 +1,400 @@
+<title>Drift Roadmap</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<!--
+  Drift roadmap. ONE file: the data lives in the JSON block below; the script at
+  the bottom renders it. To update, edit only the JSON. docs/roadmap.test.ts
+  checks it against docs/v1/build-plan-account-linking.md, so a milestone or gate
+  added to (or removed from) the build plan fails CI until it shows up here.
+  Upkeep rule: CLAUDE.md → "Roadmap hygiene".
+-->
+<script type="application/json" id="roadmap-data">
+{
+  "updated": "2026-12-01",
+  "repo": "https://github.com/rblumen/drift",
+  "goal": "Drift v1.0: sign-in, cross-device sync, brokerage linking and shared households, while guest mode keeps working with no signup.",
+  "phases": [
+    { "id": "guest",    "name": "Guest app",        "who": "Anyone",            "purpose": "Browser-only rebalancer. Nothing leaves the browser.",                  "cost": "Free tier" },
+    { "id": "personal", "name": "Personal Drift",   "who": "You",               "purpose": "Hosted Drift for your own money: sign-in, sync, linking, alerts. Ends with the alpha test.", "cost": "≤ $20/mo" },
+    { "id": "others",   "name": "Ready for others", "who": "You and household", "purpose": "Households, native app, open signup and the Premium waitlist.",          "cost": "≤ $20/mo → beta budget" },
+    { "id": "demand",   "name": "Demand check",     "who": "Anyone in the US",  "purpose": "The open beta tests whether people want paid linking.",                 "cost": "~$50–65/mo" },
+    { "id": "premium",  "name": "Premium linking",  "who": "Waitlist batches",  "purpose": "Account linking at a cost demand has justified.",                        "cost": "Set at Gate 3" }
+  ],
+  "releases": [
+    { "version": "0.1.0", "date": "2026-05-29", "note": "Engine, CSV ingest, five-panel UI" },
+    { "version": "0.2.0", "date": "2026-07-01", "note": "529 limits, next steps, feedback prompt" },
+    { "version": "0.3.0", "date": "2026-07-06", "note": "Redesign, CSP, chart toggles" },
+    { "version": "0.4.0", "date": "2026-07-09", "note": "Composite buys of blended funds" },
+    { "version": "0.5.0", "date": "2026-09-13", "note": "Positions tab, freshness, dollar amounts" },
+    { "version": "0.6.0", "date": "2026-10-23", "note": "Fund-specific trades, quieter warnings" },
+    { "version": "0.7.0", "date": "2026-12-01", "note": "Invite-only sign-in and sync (M4), owner labels", "signedIn": true }
+  ],
+  "track": [
+    { "id": "M0a", "type": "milestone", "phase": "personal", "title": "Domain spike", "status": "done", "date": "2026-11-20",
+      "summary": "Project Google account, password manager, bayleaflabs.com registered; Drift served at drift.bayleaflabs.com.",
+      "links": [{ "label": "PR 256", "url": "/pull/256" }] },
+    { "id": "M0", "type": "milestone", "phase": "personal", "title": "SnapTrade spike", "status": "done", "date": "2026-11-25",
+      "summary": "Probe passed on every account type with the Personal key; terms reviewed; coverage recorded in the spec.",
+      "links": [{ "label": "PR 258", "url": "/pull/258" }] },
+    { "id": "M1", "type": "milestone", "phase": "personal", "title": "Guardrails and docs", "status": "done", "date": "2026-11-25",
+      "summary": "Two-mode privacy rules, logged maintainer access, keyed ticker refs.",
+      "links": [{ "label": "#262", "url": "/issues/262" }, { "label": "PR 264", "url": "/pull/264" }] },
+    { "id": "M2", "type": "milestone", "phase": "personal", "title": "Pure modules", "status": "done", "date": "2026-11-27",
+      "summary": "SnapTrade adapter, position compose, sync merge, owner labels, engine-boundary CI check.",
+      "links": [{ "label": "#263", "url": "/issues/263" }, { "label": "PR 265", "url": "/pull/265" }] },
+    { "id": "M3", "type": "milestone", "phase": "personal", "title": "Backend foundation", "status": "done", "date": "2026-11-29",
+      "summary": "Vendors set up from the runbook; migrations with RLS on staging and production; /api/v1/health; CSP; auth emails; keep-alive.",
+      "links": [{ "label": "#267", "url": "/issues/267" }, { "label": "PR 270", "url": "/pull/270" }, { "label": "PR 269", "url": "/pull/269" }, { "label": "PR 271", "url": "/pull/271" }] },
+    { "id": "M4", "type": "milestone", "phase": "personal", "title": "Sign-in and cross-device sync", "status": "done", "date": "2026-12-01",
+      "summary": "Unlisted sign-in, TOTP, portfolio sync with Realtime, waitlist, guest-only privacy copy. Shipped in v0.7.0; every exit check met.",
+      "links": [{ "label": "#272", "url": "/issues/272" }, { "label": "v0.7.0", "url": "/releases/tag/v0.7.0" }],
+      "work": [
+        { "text": "Foundation: lazy Supabase client, paths, URL scrubbing", "done": true, "ref": "PR 273" },
+        { "text": "Auth screens: password, magic link, TOTP", "done": true, "ref": "PR 275" },
+        { "text": "Waitlist and guest-only privacy copy", "done": true, "ref": "PR 274" },
+        { "text": "Portfolio sync, Realtime, Not-synced badge", "done": true, "ref": "PR 276" },
+        { "text": "Hardening: account menu, sign-out choice, MFA in the database", "done": true, "ref": "PR 278" },
+        { "text": "Follow-ups: email template workflow, one-step sign-out, add-account fix", "done": true, "ref": "PRs 279–284" }
+      ],
+      "exit": [
+        { "text": "Forced conflict merges disjoint edits, asks on overlap (test)", "done": true },
+        { "text": "Guest mode unchanged (existing tests pass)", "done": true },
+        { "text": "No signed-in screen says data never leaves the browser", "done": true },
+        { "text": "A portfolio edited on desktop shows up on your phone", "done": true, "owner": "you" },
+        { "text": "A waitlist entry arrives in production", "done": true, "owner": "you" },
+        { "text": "Production /api/v1/health reports production, db ok", "done": true, "owner": "you" }
+      ] },
+    { "id": "M5", "type": "milestone", "phase": "personal", "title": "Linking", "status": "next",
+      "summary": "SnapTrade connect, assign, sync and reconnect in the Positions tab; engine runs on composed positions.",
+      "landmark": {
+        "label": "Personal linking",
+        "headline": "You can use Drift with your own linked accounts",
+        "text": "When M5 exits, you link your own brokerages (SnapTrade Personal key) and rebalance from synced holdings in production, on desktop and phone.",
+        "needs": [
+          { "text": "M4 released to production; you sign in there", "owner": "you", "done": true },
+          { "text": "SnapTrade Personal key in Vercel env vars", "owner": "you" },
+          { "text": "Linking built: connect, assign, sync, map, reconnect", "owner": "agent" },
+          { "text": "Link → assign → sync → map → rebalance works with your real brokerages", "owner": "you" }
+        ]
+      } },
+    { "id": "M6", "type": "milestone", "phase": "personal", "title": "Deletion, terms, support, AI summary", "status": "planned",
+      "summary": "Account deletion, logged admin scripts, problem reports, Copy summary for AI, terms gate, privacy notice." },
+    { "id": "M6b", "type": "milestone", "phase": "personal", "title": "Mobile web pass", "status": "planned",
+      "summary": "Phone layouts for every screen, PWA manifest, phone-viewport smoke tests, real-device pass." },
+    { "id": "M6c", "type": "milestone", "phase": "personal", "title": "Drift history and alerts", "status": "planned",
+      "summary": "Daily snapshots, History chart, persistent-drift email alerts (pull-based)." },
+    { "id": "Alpha", "type": "test", "phase": "personal", "title": "Alpha test", "status": "planned",
+      "summary": "You use hosted Drift as your daily tool for a few weeks on desktop and phone, reviewing sync runs, Sentry and costs weekly." },
+    { "id": "Gate 1", "type": "gate", "phase": "personal", "title": "Alpha exit", "status": "planned",
+      "summary": "Is the product right? A few weeks as your daily tool on desktop and phone; sync reliable; alerts fire on persistent drift only; costs ≤ $20/mo." },
+    { "id": "M5b", "type": "milestone", "phase": "others", "title": "Households", "status": "planned",
+      "summary": "Design first (flows you approve), then shared households, invites, switcher, duplicate detection." },
+    { "id": "M8", "type": "milestone", "phase": "others", "title": "Native mobile app", "status": "planned",
+      "summary": "Capacitor wrapper, deep links, TestFlight / internal testing for your household. Secondary; may follow Gate 2." },
+    { "id": "M7", "type": "milestone", "phase": "others", "title": "Open-beta readiness", "status": "planned",
+      "summary": "Open signup, free tier, Premium fake door and waitlist, feedback, referrals, backup-restore drill." },
+    { "id": "Gate 2", "type": "gate", "phase": "others", "title": "Open the beta", "status": "planned",
+      "summary": "Ready for strangers? A stranger's whole path works; terms and privacy notice live; budget confirmed; Gate 3 criteria written down first." },
+    { "id": "Beta", "type": "test", "phase": "demand", "title": "Open beta", "status": "planned",
+      "summary": "Anyone in the US gets a free account (import and manual entry); linking shows as a priced Premium waitlist. Runs for the period set at Gate 2." },
+    { "id": "Gate 3", "type": "gate", "phase": "demand", "title": "Demand decision", "status": "planned",
+      "summary": "Do enough people want linking, at a price? Open Premium, stay free-only, or hold." },
+    { "id": "M9", "type": "milestone", "phase": "premium", "title": "Premium linking", "status": "conditional",
+      "summary": "Only if Gate 3 says go: pick the aggregator on real prices, Commercial mode, consent step, billing if paid." }
+  ],
+  "planChanges": [
+    { "date": "2026-12-01", "text": "Stages renamed for what they deliver (Personal Drift, Ready for others, Demand check, Premium linking). Alpha and beta now name testing periods only." },
+    { "date": "2026-11-30", "text": "M5b now opens with a design step: household flows and mockups you approve before any build." },
+    { "date": "2026-11-29", "text": "M4 decisions: sign-in stays unlisted through the alpha; no terms gate until M6; guest loads no Supabase code." },
+    { "date": "2026-11-25", "text": "Drift history and alerts pulled into the alpha as M6c (pull-based checks)." },
+    { "date": "2026-11-22", "text": "Phases and gates: alpha → beta build-up → open beta with a Premium waitlist → demand decision before paying for linking." },
+    { "date": "2026-10-26", "text": "v1.0 plan merged: spec, households, build plan." }
+  ]
+}
+</script>
+<style>
+/* Layout: a vertical "course" of stations on the left, a sticky "Now" panel on the right; one column on phones. */
+:root {
+  --bg: #f6f8fb;
+  --surface: #ffffff;
+  --ink: #1f2a37;
+  --muted: #5d6b7c;
+  --line: #dde3eb;
+  --brand: #0d3e7a;
+  --brand-soft: #e4ecf6;
+  --accent: #e8600a;
+  --accent-soft: #fdeee3;
+  --done: #2f7a55;
+  --done-soft: #e3f1ea;
+  --font-display: "Schibsted Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d1520; --surface: #152131; --ink: #e3e9f1; --muted: #9aa8b9; --line: #26364a;
+    --brand: #8fb6e8; --brand-soft: #1b2e47; --accent: #f28a45; --accent-soft: #3a2415;
+    --done: #6cc496; --done-soft: #173326; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d1520; --surface: #152131; --ink: #e3e9f1; --muted: #9aa8b9; --line: #26364a;
+  --brand: #8fb6e8; --brand-soft: #1b2e47; --accent: #f28a45; --accent-soft: #3a2415;
+  --done: #6cc496; --done-soft: #173326; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font-display); font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 48px;
+}
+a { color: var(--brand); text-underline-offset: 2px; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.eyebrow { font-family: var(--font-mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+
+/* Header */
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px 24px; }
+h1 { font-size: clamp(26px, 4vw, 34px); line-height: 1.1; margin: 4px 0 6px; font-weight: 700; letter-spacing: -.01em; text-wrap: balance; }
+header p { margin: 0; color: var(--muted); max-width: 62ch; }
+.stamp { text-align: right; display: flex; flex-direction: column; gap: 2px; }
+.stamp strong { font-family: var(--font-mono); font-weight: 500; font-size: 14px; }
+
+/* Personal-linking landmark: the one milestone the page is built to watch for */
+.landmark { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px 28px; padding: 20px 22px; border-radius: 14px; background: var(--accent-soft); border: 1.5px solid var(--accent); }
+@media (max-width: 760px) { .landmark { grid-template-columns: minmax(0, 1fr); } }
+.landmark .eyebrow { color: var(--accent); }
+.landmark h2 { margin: 4px 0 6px; font-size: clamp(20px, 3vw, 24px); line-height: 1.2; text-wrap: balance; }
+.landmark p { margin: 0; font-size: 14px; }
+.landmark .when { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 12px; }
+.landmark .count { font-family: var(--font-mono); font-size: 28px; font-weight: 500; color: var(--accent); line-height: 1; }
+.landmark .path { font-family: var(--font-mono); font-size: 13px; color: var(--muted); }
+.landmark.reached { background: var(--done-soft); border-color: var(--done); }
+.landmark.reached .eyebrow, .landmark.reached .count { color: var(--done); }
+.landmark ul.check li { grid-template-columns: 18px minmax(0, 1fr) auto; }
+.landmark .box { background: var(--surface); }
+.flag { font-family: var(--font-mono); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; padding: 1px 8px; border-radius: 999px; background: var(--accent); color: var(--surface); white-space: nowrap; }
+.st.landmarked .card { background: var(--surface); border: 1.5px solid var(--accent); }
+.st.landmarked .dot::before { border-color: var(--accent); border-width: 3px; width: 18px; height: 18px; }
+.bar i.mark { box-shadow: inset 0 0 0 2px var(--accent); }
+
+/* Phase strip */
+.strip { display: grid; grid-template-columns: var(--cols); gap: 6px; }
+.seg { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.bar { height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; display: flex; gap: 2px; }
+.bar i { flex: 1; background: var(--line); }
+.bar i.done { background: var(--done); }
+.bar i.active { background: var(--accent); }
+.seg .name { font-weight: 600; font-size: 13px; }
+.seg .meta { font-size: 12px; color: var(--muted); line-height: 1.35; }
+.seg.here .name { color: var(--accent); }
+
+/* Main grid */
+.main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 28px; align-items: start; }
+@media (max-width: 880px) { .main { grid-template-columns: minmax(0, 1fr); } .now { position: static !important; order: -1; } .strip { grid-template-columns: 1fr 1fr; } }
+
+/* Course */
+.course h2, .now h2, .foot h2 { font-size: 13px; font-family: var(--font-mono); font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 12px; }
+.phase { margin-bottom: 8px; }
+.phase-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 14px 0 10px 40px; }
+.phase-head h3 { margin: 0; font-size: 18px; font-weight: 700; }
+.phase-head span { color: var(--muted); font-size: 13px; }
+ol.stations { list-style: none; margin: 0; padding: 0; position: relative; }
+ol.stations::before { content: ""; position: absolute; left: 13px; top: 0; bottom: 0; width: 2px; background: var(--line); }
+.st { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; padding: 8px 0; }
+.dot { width: 28px; height: 28px; display: grid; place-items: center; position: relative; z-index: 1; }
+.dot::before { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--surface); border: 2px solid var(--muted); }
+.st.done .dot::before { background: var(--done); border-color: var(--done); }
+.st.active .dot::before { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 5px var(--accent-soft); }
+.st.next .dot::before { border-color: var(--brand); border-width: 3px; }
+.st.conditional .dot::before { border-style: dashed; }
+.st.gate .dot::before { border-radius: 2px; transform: rotate(45deg); width: 13px; height: 13px; }
+.st.gate.done .dot::before { background: var(--done); }
+.card { padding: 10px 14px 12px; border-radius: 10px; min-width: 0; }
+.st.active .card { background: var(--surface); border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+.st.gate .card { background: var(--brand-soft); }
+.st.test .card { border: 1.5px dashed var(--brand); }
+.st.test .dot::before { border-radius: 3px; border-color: var(--brand); }
+.pill.test { color: var(--brand); border-color: var(--brand); border-style: dashed; }
+.legend i.t { border-radius: 2px; border-style: dashed; border-color: var(--brand); }
+.st.planned .card, .st.conditional .card { color: var(--muted); }
+.row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.id { font-family: var(--font-mono); font-size: 13px; font-weight: 500; color: var(--muted); min-width: 3.2em; }
+.title { font-weight: 600; font-size: 16px; color: var(--ink); }
+.pill { font-family: var(--font-mono); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.pill.done { background: var(--done-soft); color: var(--done); border-color: transparent; }
+.pill.active { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.pill.next { color: var(--brand); border-color: var(--brand); }
+.pill.gate { color: var(--brand); border-color: transparent; background: var(--surface); }
+.card p { margin: 4px 0 0; font-size: 14px; }
+.links { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-family: var(--font-mono); font-size: 12px; }
+
+/* Now panel */
+.now { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 16px); background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px; display: flex; flex-direction: column; gap: 16px; }
+.now .big { font-size: 22px; font-weight: 700; line-height: 1.2; margin: 2px 0 0; }
+.meter { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+.meter .track { flex: 1; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.meter .fill { height: 100%; background: var(--accent); }
+.now h4 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+ul.check { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+ul.check li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; }
+.box { width: 14px; height: 14px; border-radius: 3px; border: 1.5px solid var(--muted); position: relative; top: 2px; }
+li.ok .box { background: var(--done); border-color: var(--done); }
+li.ok .box::after { content: ""; position: absolute; left: 4px; top: 1px; width: 3px; height: 7px; border: solid var(--surface); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+li.ok span.t { color: var(--muted); }
+.tag { font-family: var(--font-mono); font-size: 11px; color: var(--muted); white-space: nowrap; }
+.tag.you { color: var(--accent); }
+.nextup { border-top: 1px solid var(--line); padding-top: 14px; font-size: 14px; }
+.nextup b { font-weight: 600; }
+
+/* Footer: releases + plan changes */
+.foot { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; border-top: 1px solid var(--line); padding-top: 24px; }
+@media (max-width: 700px) { .foot { grid-template-columns: minmax(0, 1fr); } }
+.foot ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.foot li { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 10px; }
+.foot li .mono { color: var(--muted); font-size: 13px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--muted); display: inline-block; }
+.legend i.d { background: var(--done); border-color: var(--done); }
+.legend i.a { background: var(--accent); border-color: var(--accent); }
+.legend i.n { border-color: var(--brand); }
+.legend i.g { border-radius: 1px; transform: rotate(45deg); width: 9px; height: 9px; }
+@media (prefers-reduced-motion: no-preference) {
+  .st.active .dot::before { animation: pulse 2.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 9px var(--accent-soft); } }
+}
+</style>
+
+<div class="wrap">
+  <header>
+    <div>
+      <div class="eyebrow">Drift · Bay Leaf Labs</div>
+      <h1>Drift roadmap</h1>
+      <p id="goal"></p>
+    </div>
+    <div class="stamp">
+      <span class="eyebrow">Last updated</span>
+      <strong id="updated"></strong>
+    </div>
+  </header>
+
+  <section class="landmark" id="landmark" aria-label="Personal linking" hidden></section>
+
+  <section aria-label="Progress by phase">
+    <div class="strip" id="strip"></div>
+  </section>
+
+  <div class="main">
+    <section class="course" aria-label="Milestones and gates">
+      <h2>Course</h2>
+      <div id="course"></div>
+      <div class="legend" aria-label="Legend">
+        <span><i class="d"></i>Done</span><span><i class="a"></i>In progress</span><span><i class="n"></i>Next</span><span><i></i>Planned</span><span><i class="t"></i>Testing period</span><span><i class="g"></i>Gate (your decision)</span>
+      </div>
+    </section>
+    <aside class="now" id="now" aria-label="Current milestone"></aside>
+  </div>
+
+  <div class="foot">
+    <section><h2>Plan changes</h2><ul id="changes"></ul></section>
+    <section><h2>Shipped releases</h2><ul id="releases"></ul></section>
+  </div>
+</div>
+
+<script>
+(function () {
+  var D = JSON.parse(document.getElementById('roadmap-data').textContent);
+  var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  var fmt = function (iso) { var d = new Date(iso + 'T12:00:00'); return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); };
+  var href = function (u) { return /^https?:/.test(u) ? u : D.repo + u; };
+  var LABEL = { done: 'Done', active: 'In progress', next: 'Next', planned: 'Planned', conditional: 'If Gate 3 says go' };
+
+  document.getElementById('goal').textContent = D.goal;
+  document.getElementById('updated').textContent = fmt(D.updated);
+
+  // Phase strip: one bar segment per station; guest phase = releases.
+  var strip = document.getElementById('strip'), cols = [];
+  D.phases.forEach(function (p) {
+    var guestRel = D.releases.filter(function (r) { return !r.signedIn; });
+    var items = p.id === 'guest' ? guestRel.map(function () { return { status: 'done' }; }) : D.track.filter(function (t) { return t.phase === p.id; });
+    var here = items.some(function (t) { return t.status === 'active'; });
+    var done = items.filter(function (t) { return t.status === 'done'; }).length;
+    cols.push(Math.max(items.length, 2) + 'fr');
+    var count = p.id === 'guest' ? guestRel.length + ' releases' : (items.length ? done + ' of ' + items.length + ' done' : 'Runs for the period set at Gate 2');
+    strip.insertAdjacentHTML('beforeend',
+      '<div class="seg' + (here ? ' here' : '') + '"><div class="bar">' +
+      (items.length ? items.map(function (t) { return '<i class="' + t.status + (t.landmark ? ' mark' : '') + '"' + (t.landmark ? ' title="' + esc(t.landmark.label) + '"' : '') + '></i>'; }).join('') : '<i></i>') +
+      '</div><div class="name">' + esc(p.name) + (here ? ' · you are here' : '') + '</div><div class="meta">' + esc(p.who) + ' · ' + esc(count) + '</div></div>');
+  });
+  strip.style.setProperty('--cols', cols.join(' '));
+
+  // Personal-linking landmark: milestones left up to and including it.
+  var li = D.track.findIndex(function (t) { return t.landmark; });
+  if (li >= 0) {
+    var L = D.track[li], lm = L.landmark;
+    var left = D.track.slice(0, li + 1).filter(function (t) { return t.type === 'milestone' && t.status !== 'done'; });
+    var reached = L.status === 'done';
+    var box = document.getElementById('landmark');
+    box.className = 'landmark' + (reached ? ' reached' : '');
+    box.innerHTML =
+      '<div><div class="eyebrow">' + esc(lm.label) + ' · ' + esc(L.id) + '</div><h2>' + esc(lm.headline) + '</h2><p>' + esc(lm.text) + '</p>' +
+      '<div class="when">' + (reached
+        ? '<span class="count">Live</span><span class="path">since ' + fmt(L.date) + '</span>'
+        : '<span class="count">' + left.length + '</span><span class="path">milestone' + (left.length === 1 ? '' : 's') + ' to go: ' + left.map(function (t) { return esc(t.id); }).join(' → ') + '</span>') +
+      '</div></div>' +
+      '<div><h4 style="margin:0 0 8px;font-size:13px">What has to happen</h4><ul class="check">' + lm.needs.map(function (n) {
+        var ok = reached || n.done;
+        return '<li class="' + (ok ? 'ok' : '') + '"><span class="box" aria-label="' + (ok ? 'done' : 'open') + '"></span><span class="t">' + esc(n.text) + '</span><span class="tag' + (n.owner === 'you' && !ok ? ' you' : '') + '">' + (n.owner === 'you' ? 'You' : 'Agent') + '</span></li>';
+      }).join('') + '</ul></div>';
+    box.hidden = false;
+  }
+
+  // Course
+  var course = document.getElementById('course');
+  D.phases.filter(function (p) { return p.id !== 'guest'; }).forEach(function (p) {
+    var items = D.track.filter(function (t) { return t.phase === p.id; });
+    var html = '<div class="phase"><div class="phase-head"><h3>' + esc(p.name) + '</h3><span>' + esc(p.purpose) + ' ' + esc(p.who) + ' · ' + esc(p.cost) + '</span></div><ol class="stations">';
+    if (!items.length) html += '<li class="st planned"><div class="dot"></div><div class="card"><p>No build milestones. The beta runs while you read the Premium waitlist and feedback.</p></div></li>';
+    items.forEach(function (t) {
+      var pill = t.type === 'gate' && t.status !== 'done' ? '<span class="pill gate">Gate</span>' : t.type === 'test' && t.status === 'planned' ? '<span class="pill test">Testing</span>' : '<span class="pill ' + t.status + '">' + LABEL[t.status] + (t.date ? ' · ' + fmt(t.date) : '') + '</span>';
+      html += '<li class="st ' + t.status + (t.type === 'gate' || t.type === 'test' ? ' ' + t.type : '') + (t.landmark ? ' landmarked' : '') + '"><div class="dot"></div><div class="card">' +
+        '<div class="row"><span class="id">' + esc(t.id) + '</span><span class="title">' + esc(t.title) + '</span>' + pill + (t.landmark ? '<span class="flag">' + esc(t.landmark.label) + ' starts here</span>' : '') + '</div>' +
+        '<p>' + esc(t.summary) + '</p>' +
+        (t.links ? '<div class="links">' + t.links.map(function (l) { return '<a href="' + esc(href(l.url)) + '" target="_blank" rel="noopener">' + esc(l.label) + '</a>'; }).join('') + '</div>' : '') +
+        '</div></li>';
+    });
+    course.insertAdjacentHTML('beforeend', html + '</ol></div>');
+  });
+
+  // Now panel
+  var now = document.getElementById('now');
+  var active = D.track.filter(function (t) { return t.status === 'active'; });
+  var nxt = D.track.filter(function (t) { return t.status === 'next'; })[0];
+  var list = function (arr) {
+    return '<ul class="check">' + arr.map(function (w) {
+      var tag = w.ref ? '<span class="tag">' + esc(w.ref) + '</span>' : (w.owner === 'you' && !w.done ? '<span class="tag you">You</span>' : '<span></span>');
+      return '<li class="' + (w.done ? 'ok' : '') + '"><span class="box" aria-label="' + (w.done ? 'done' : 'open') + '"></span><span class="t">' + esc(w.text) + '</span>' + tag + '</li>';
+    }).join('') + '</ul>';
+  };
+  var html = '';
+  active.forEach(function (a) {
+    var all = (a.work || []).concat(a.exit || []);
+    var done = all.filter(function (x) { return x.done; }).length;
+    var pct = all.length ? Math.round(100 * done / all.length) : 0;
+    html += '<div><div class="eyebrow">Now · ' + esc(a.id) + '</div><p class="big">' + esc(a.title) + '</p></div>' +
+      (all.length ? '<div class="meter"><div class="track"><div class="fill" style="width:' + pct + '%"></div></div><span class="mono">' + done + '/' + all.length + '</span></div>' : '') +
+      (a.work ? '<div><h4>Pull requests</h4>' + list(a.work) + '</div>' : '') +
+      (a.exit ? '<div><h4>Exit criteria</h4>' + list(a.exit) + '</div>' : '');
+  });
+  if (!active.length) html += '<div><div class="eyebrow">Now</div><p class="big">Between milestones</p></div>';
+  if (nxt) html += '<div class="nextup"><span class="eyebrow">Up next</span><br><b>' + esc(nxt.id) + ' · ' + esc(nxt.title) + '.</b> ' + esc(nxt.summary) + '</div>';
+  now.innerHTML = html;
+
+  document.getElementById('changes').innerHTML = D.planChanges.map(function (c) { return '<li><span class="mono">' + esc(c.date) + '</span><span>' + esc(c.text) + '</span></li>'; }).join('');
+  document.getElementById('releases').innerHTML = D.releases.slice().reverse().map(function (r) { return '<li><span class="mono">v' + esc(r.version) + '</span><span>' + esc(r.note) + ' <span class="tag">' + esc(r.date) + '</span></span></li>'; }).join('');
+})();
+</script>

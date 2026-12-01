@@ -82,20 +82,23 @@ steps, settings, and DNS records for each.
 
 ---
 
-## 4. Phases and gates at a glance
+## 4. Stages, tests, and gates at a glance
 
-Drift v1 moves through four phases. Each one ends at a gate where you decide,
+Drift v1 moves through four stages, named for what each one delivers.
+**Alpha** and **beta** name testing periods only, never a stage: the **alpha
+test** (you use it daily, after M6c) ends at Gate 1, and the **open beta**
+(strangers use it, after Gate 2) ends at Gate 3. Each stage ends at a gate where you decide,
 against criteria written down in advance, whether to go on. The idea: get the
 product right on your own money first, then find out whether anyone else
 wants it, and pay for account linking only once they've shown they do
 (spec D24).
 
-| Phase | Who uses it | Purpose | What's in it | Milestones | Cost | Ends at |
+| Stage | Who uses it | Purpose | What's in it | Milestones and tests | Cost | Ends at |
 |---|---|---|---|---|---|---|
-| **Alpha** (internal) | You | Get the functionality right: a hosted Drift you trust as your daily tool | Sign-in, cross-device sync, linking your own accounts (SnapTrade Personal key), deletion, terms, problem reports, mobile web, **drift history and alerts** for your portfolios | M0a–M6c | ≤ $20/mo | **Gate 1** |
-| **Beta build-up** | You and your household | Make Drift ready for strangers, and for your household | Households, the native app (secondary), and open-beta readiness: open signup, the free-account tier, the Premium fake door and waitlist, feedback | M5b, M8, M7 | ≤ $20/mo, rising to the beta budget at M7 | **Gate 2** |
-| **Open beta** (public MVP) | Anyone in the US | (a) **Validate demand** for paid linking; (b) **gather feedback** | Hosted free accounts (guest mode kept), CSV import and manual entry only. Linking appears as **Premium**, a priced waitlist; it isn't available yet. Your household keeps linking | — (runs for the period set at Gate 2) | ~$50–65/mo, no aggregator cost | **Gate 3** |
-| **Premium** (full linking) | Premium users, in batches from the waitlist | Deliver account linking at a cost demand has justified | Aggregator chosen on real prices, Commercial mode, SnapTrade's consent step, entitlement and billing if paid | M9 | Set at Gate 3; aggregator from $100/mo or Plaid usage | Later: leaving beta (spec §10) |
+| **Personal Drift** | You | Get the functionality right: a hosted Drift you trust as your daily tool | Sign-in, cross-device sync, linking your own accounts (SnapTrade Personal key), deletion, terms, problem reports, mobile web, **drift history and alerts** for your portfolios | M0a–M6c, then the **alpha test** | ≤ $20/mo | **Gate 1** (alpha exit) |
+| **Ready for others** | You and your household | Make Drift ready for strangers, and for your household | Households, the native app (secondary), and open-beta readiness: open signup, the free-account tier, the Premium fake door and waitlist, feedback | M5b, M8, M7 | ≤ $20/mo, rising to the beta budget at M7 | **Gate 2** (opens the beta) |
+| **Demand check** (public MVP) | Anyone in the US | (a) **Validate demand** for paid linking; (b) **gather feedback** | Hosted free accounts (guest mode kept), CSV import and manual entry only. Linking appears as **Premium**, a priced waitlist; it isn't available yet. Your household keeps linking | The **open beta** test, for the period set at Gate 2 | ~$50–65/mo, no aggregator cost | **Gate 3** |
+| **Premium linking** | Premium users, in batches from the waitlist | Deliver account linking at a cost demand has justified | Aggregator chosen on real prices, Commercial mode, SnapTrade's consent step, entitlement and billing if paid | M9 | Set at Gate 3; aggregator from $100/mo or Plaid usage | Later: leaving beta (spec §10) |
 
 ### Gate criteria
 
@@ -140,7 +143,7 @@ billing if not done yet) is a later decision (spec §10).
 
 ## 5. Milestones
 
-Order: M0a → M0 → M1 → M2 → M3 → M4 → M5 → M6 → M6b → M6c → **Gate 1** → M5b →
+Order: M0a → M0 → M1 → M2 → M3 → M4 → M5 → M6 → M6b → M6c → *alpha test* → **Gate 1** → M5b →
 M8 → M7 → **Gate 2** → *open beta* → **Gate 3** → M9. M2 can run in parallel
 with M0a/M0. M5b and M8 are numbered for their topics but come after Gate 1.
 M8 is secondary: if you'd rather open the beta sooner, it can follow Gate 2.
@@ -220,15 +223,15 @@ and the demand gate, Gate 3 (spec D24).
   `/health` field naming the environment; you check it).
 
 ### M4 — Sign-in and cross-device sync
-Tracked in #272. Decisions (2026-11-29): sign-in stays **unlisted** during the alpha (the landing page stays guest-only, `/sign-in` works by URL, and a build-time switch turns on the landing changes later); sign-in works on preview deploys (staging); no terms screen until M6; guest visitors load no Supabase code (lazy client, enforced by a test); a small path switch instead of a router library.
+Tracked in #272. Decisions (2026-11-29): sign-in stays **unlisted** until open signup in M7 (the landing page stays guest-only, `/sign-in` works by URL, and a build-time switch turns on the landing changes later); sign-in works on preview deploys (staging); no terms screen until M6; guest visitors load no Supabase code (lazy client, enforced by a test); a small path switch instead of a router library.
 
 | Owner | Task |
 |---|---|
 | 🤖 | Foundation: lazy Supabase client and session store, page paths, auth parameters removed from the address bar, analytics reports every page as `/`, guest no-network test |
 | 🤖 | `src/sync/` (client, remote store, merge wiring, API client) |
-| 🤖 | Landing page: **"Continue as guest — no signup, your data stays in this browser"** and **Sign in**, behind a build-time switch that stays off during the alpha |
+| 🤖 | Landing page: **"Continue as guest — no signup, your data stays in this browser"** and **Sign in**, behind a build-time switch that stays off until open signup (M7) |
 | 🤖 | Scope every "stays in your browser" claim to guest mode, in the same release that shows **Sign in**: the workflow rail ("Private by default — nothing leaves your browser"), the Overview panel's privacy note, the footer ("All computation is local"), and the `index.html` description and social tags. Add a test that fails if those phrases appear outside guest-mode copy |
-| 🤖 | Sign-in page with the alpha (invite-only) message, password, magic link, forgot password; set-password page; TOTP enrollment in Profile |
+| 🤖 | Sign-in page with the invite-only message, password, magic link, forgot password; set-password page; TOTP enrollment in Profile |
 | 🤖 | "Tell me when the beta opens" waitlist form (`interest = beta`, unchecked "Email me Drift news") and `POST /api/v1/waitlist` |
 | 🤖 | URL scrubbing; analytics `beforeSend` |
 | 🤖 | `save_portfolio` with section merge; Realtime refresh; first-sign-in upload; "Not synced" badge |
@@ -312,9 +315,9 @@ map, read results, edit strategy, report a problem.
   stays quiet; the email carries no amounts, tickers, or account names.
 
 ### Gate 1 — Alpha exit (you only) 👤
-Use it for a few weeks on desktop and phone. Cost up to $20/mo (D15). Review
+The **alpha test**: use it for a few weeks on desktop and phone. Cost up to $20/mo (D15). Review
 `sync_runs`, Sentry, and costs weekly. Ask an agent to fix what you find.
-When it holds up as your daily tool, alpha is done.
+When it holds up as your daily tool, the alpha test is done.
 
 ### M5b — Households
 | Owner | Task |
