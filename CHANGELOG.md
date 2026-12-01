@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Sign-in email templates are pushed to Supabase by a workflow** ([#272](https://github.com/rblumen/drift/issues/272)) — a manual GitHub workflow sets every auth email's subject and body from the reviewed files, with a dry run first and owner approval for production, instead of pasting each one into the dashboard. Email content is unchanged.
 - **Accounts with an authenticator app now need its code before any data can be read or changed** ([#272](https://github.com/rblumen/drift/issues/272), signed-in alpha) — the database itself now enforces the second sign-in step: until the 6-digit code is entered, a session signed in with only a password or sign-in link sees no portfolios, households, linked accounts or holdings and can't save anything. The app asks for the code instead of showing an empty account, including when an authenticator app is turned on from another device. Accounts without an authenticator app work as before. Guest mode is unchanged.
 - **"Clear all data" says what it clears when you're signed in** ([#272](https://github.com/rblumen/drift/issues/272)) — signed in, it empties the portfolio in your Drift account on every device, and the confirmation now says so ("Clear everywhere").
 - **Signed-in users skip the guest landing page** ([#272](https://github.com/rblumen/drift/issues/272)) — on a browser with nothing saved yet, a signed-in user goes straight to the app and their account's portfolio, instead of the guest welcome page.
