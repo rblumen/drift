@@ -4,10 +4,18 @@ Custom HTML for Supabase Auth's emails (spec §7, D11), sent through Resend from
 `mail.bayleaflabs.com`. They carry no portfolio data, load no images or remote
 resources, and have no tracking.
 
-## Pasting them in (👤, both projects)
+## Pushing them to Supabase
 
-**Supabase → Authentication → Emails → Templates.** For each row, set the
-subject and paste the whole file into the message body (Source / HTML view).
+The **Push email templates** workflow (`.github/workflows/email-templates.yml`)
+sets every subject and body through Supabase's Management API. Run it from
+GitHub → Actions, pick the environment, and leave **dry_run** on first: it
+lists which templates would change and writes nothing. Then run it again with
+dry_run off. Production needs your approval and runs from `main` only, like
+migrations. After writing, it reads the config back and fails if anything
+didn't stick.
+
+Subjects live in `scripts/email-templates.mjs`; staging subjects get
+`[staging] ` in front, so test mail can't be mistaken for production:
 
 | Supabase template | Subject | File |
 |---|---|---|
@@ -18,8 +26,26 @@ subject and paste the whole file into the message body (Source / HTML view).
 | Reset password | Reset your Drift password | `reset-password.html` |
 | Reauthentication | Your Drift confirmation code | `reauthentication.html` |
 
-In staging, put `[staging] ` in front of each subject, so test mail can't be
-mistaken for production.
+The files must be plain ASCII: write punctuation as HTML entities (`&rsquo;`,
+`&middot;`). The script refuses a file that isn't, because non-ASCII text gets
+garbled on the way in.
+
+### One-time setup (👤)
+
+1. **Supabase → Account → Access Tokens:** create a token named
+   `drift-email-templates`. If Supabase offers scoped permissions, give it
+   only auth config read and write. Save it in the password manager.
+2. **GitHub → Settings → Environments**, in both `staging` and `Production`:
+   - secret `SUPABASE_ACCESS_TOKEN`: the token;
+   - variable `SUPABASE_PROJECT_REF`: that environment's project ID
+     (Supabase → Project Settings → General).
+
+A personal access token reaches every project in the Supabase account, so it
+goes only in GitHub's environment secrets and the password manager, never in
+the repo, an issue, or chat. Revoke it in Supabase if it may have leaked.
+
+To set a template by hand instead (Authentication → Emails → Templates), copy
+from VS Code or GitHub's Raw view, not through Windows PowerShell 5.1.
 
 After saving, send yourself a magic link from the dashboard (Authentication →
 Users → your user → Send magic link, or invite yourself) and check in Gmail
@@ -86,6 +112,6 @@ fallback; the colors carry the brand.
 
 ## Changing them
 
-Edit the files here, review the change in a PR, then paste again into both
-projects. The dashboard copy is the one that's live; this folder is the
-reviewed source.
+Edit the files here, review the change in a PR, merge it, then run the
+workflow for staging and then production. What's live is whatever the
+dashboard holds; the workflow makes it match this folder.

@@ -16,7 +16,17 @@ import { resetSessionForTests, startSession } from './session';
 const ALEX = 'a0000000-0000-4000-8000-000000000001';
 const server = { current: null as FakeSupabase | null };
 
-const getSupabase = vi.fn(async (): Promise<SupabaseClient> => server.current!.connect(ALEX).client);
+const secondFactor = { pending: false };
+const getSupabase = vi.fn(async (): Promise<SupabaseClient> => {
+  const handle = server.current!.connect(ALEX);
+  handle.needsSecondFactor = secondFactor.pending;
+  return handle.client;
+});
+const navigate = vi.fn();
+vi.mock('../routes', async orig => ({
+  ...(await orig<typeof import('../routes')>()),
+  navigate: (...a: unknown[]) => navigate(...a),
+}));
 vi.mock('./supabaseClient', async orig => ({
   ...(await orig<typeof import('./supabaseClient')>()),
   getSupabase: () => getSupabase(),
@@ -64,6 +74,8 @@ beforeEach(() => {
   server.current = new FakeSupabase();
   server.current.addHousehold([{ userId: ALEX, role: 'owner', name: 'Alex' }]);
   getSupabase.mockClear();
+  navigate.mockClear();
+  secondFactor.pending = false;
   state = DEFAULT_APP_STATE;
   localStorage.clear();
 });
@@ -115,5 +127,30 @@ describe('usePortfolioSync', () => {
     await until(() => latest!.snapshot?.status === 'synced');
     expect(getSupabase).toHaveBeenCalledTimes(2);
     expect(latest!.snapshot).toMatchObject({ status: 'synced' });
+  });
+
+  it('aal1 session with an authenticator app: loads nothing and goes to the code step', async () => {
+    secondFactor.pending = true;
+    await signIn();
+    await render(false);
+    await until(() => navigate.mock.calls.length > 0);
+    expect(navigate).toHaveBeenCalledWith('sign-in', { replace: true });
+    expect(latest!.snapshot).toBeNull();
+    // No upload offer, no portfolio created: the empty-looking account is never acted on.
+    expect(server.current!.portfolios.size).toBe(0);
+  });
+
+  it('sign-out saves an edit still waiting for the debounce', async () => {
+    const { saveBeforeSignOut } = await import('./localData');
+    await signIn();
+    await render(false);
+    await until(() => latest!.snapshot?.status === 'synced');
+    state = { ...DEFAULT_APP_STATE, freeCash: 42 };
+    latest!.schedule(state);
+    let saved: boolean | null = null;
+    await act(async () => { saved = await saveBeforeSignOut(); });
+    expect(saved).toBe(true);
+    const row = [...server.current!.portfolios.values()][0];
+    expect(row.revision).toBe(1);
   });
 });

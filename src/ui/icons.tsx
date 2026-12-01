@@ -135,6 +135,18 @@ export function IconUpload(props: IconProps) {
   );
 }
 
+// ── Account (signed-in menu) ──────────────────────────────────────────────────
+
+export function IconUser(props: IconProps) {
+  // Head and shoulders, drawn to the kit's 14×14 grid (not in section 1d).
+  return (
+    <svg {...svgProps(props)}>
+      <circle cx="7" cy="4.8" r="2.3" {...STROKE} />
+      <path d="M2.6 11.8c.6-2.3 2.4-3.6 4.4-3.6s3.8 1.3 4.4 3.6" {...STROKE} />
+    </svg>
+  );
+}
+
 // ── Dismiss / reset / remove (✕) ──────────────────────────────────────────────
 
 export function IconX(props: IconProps) {

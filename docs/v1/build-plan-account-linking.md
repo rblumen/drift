@@ -322,6 +322,7 @@ When it holds up as your daily tool, the alpha test is done.
 ### M5b — Households
 | Owner | Task |
 |---|---|
+| 🤝 | **Design first.** Before any M5b build: flows and mockups for the household and portfolio switcher (it extends the M4 account menu), household settings and invites, assigning linked accounts to portfolios, and confirming duplicates, on desktop and phone. You approve them; the 🤖 tasks below build to the approved design |
 | 🤖 | Households and portfolios with a switcher; household settings (members, invites with role dropdown defaulting to owner, revoke, leave/remove, last-owner guard, copy portfolio) |
 | 🤖 | Invite and membership endpoints and emails; a household invite admits the invitee even while signup is closed |
 | 🤖 | Moving accounts within a household; adding an account to several households; owner labels on linked accounts |

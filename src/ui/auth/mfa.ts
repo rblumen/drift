@@ -3,6 +3,19 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+/** The one host served by the production Supabase project. */
+export const PRODUCTION_HOST = 'drift.bayleaflabs.com';
+
+/**
+ * The name an authenticator app shows for this account. Without one, Supabase
+ * uses the Site URL's host ("localhost" on staging). Previews and local dev use
+ * the staging project, so anything but the production host is labelled
+ * staging, the same way staging emails are.
+ */
+export function totpIssuer(hostname: string = window.location.hostname): string {
+  return hostname === PRODUCTION_HOST ? 'Drift' : '[staging] Drift';
+}
+
 /**
  * The verified TOTP factor to challenge when this session still needs a second
  * step (signed in at aal1, and the user has an authenticator app, so aal2 is

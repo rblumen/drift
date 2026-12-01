@@ -1,0 +1,63 @@
+name: Push email templates
+
+# Sets the auth email subjects and bodies in the staging or production Supabase
+# project from supabase/templates/, through the Management API. Manual only.
+# Replaces pasting each template into the dashboard; see
+# supabase/templates/README.md.
+#
+# Each GitHub environment (`staging`, `Production`) holds:
+#   - secret SUPABASE_ACCESS_TOKEN: a Supabase personal access token
+#   - variable SUPABASE_PROJECT_REF: that environment's project ID
+# The Production environment requires the owner's approval and runs from main
+# only, so its token is released only after that approval.
+#
+# Run with dry_run first: it says which templates would change and writes
+# nothing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target Supabase project
+        type: choice
+        options: [staging, production]
+        default: staging
+        required: true
+      dry_run:
+        description: Report what would change without writing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: email-templates-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  push:
+    name: Templates ${{ inputs.environment }}${{ inputs.dry_run && ' (dry run)' || '' }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 5
+
+    steps:
+      - name: Production runs from main only
+        if: inputs.environment == 'production' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Production template pushes run from main only (this run: $GITHUB_REF)."
+          exit 1
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # No npm install: the script uses only Node built-ins.
+      - name: Push templates
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          TARGET: ${{ inputs.environment }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: node scripts/email-templates.mjs

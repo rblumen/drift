@@ -942,7 +942,7 @@ register or delete-user call. The server supports this as a mode, set by
 | Support | Inbound to `support@bayleaflabs.com` | Cloudflare Email Routing → your inbox. Replies go out as support@ (§7.1) |
 
 DNS (Cloudflare):
-- SPF and DKIM for Resend.
+- DKIM and Resend's sending CNAMEs (which carry SPF) for Resend.
 - DMARC starting at `p=none` with reports.
 - MX for Cloudflare Email Routing.
 - Separate sending subdomains: `mail.bayleaflabs.com` for transactional email and

@@ -156,10 +156,13 @@ returns an EC key, and production's redirect list has only the `drift.` URL.
 1. Create a Resend account with the project Gmail and turn on 2FA.
 2. **Domains → Add domain:** `mail.bayleaflabs.com`, region **us-east-1**.
    The domain is created right away as *pending*, and its page **already lists
-   every record, DKIM key included** (MX + TXT for `send.mail`, and a DKIM TXT
-   at `resend._domainkey.mail`). Verification only checks that they're
-   published, so the order is: add the domain → copy the records into
-   Cloudflare (§4.1) → **Verify DNS records** in Resend → custom SMTP (step 5).
+   every record, DKIM key included** (a DKIM TXT at `resend._domainkey.mail`
+   and two CNAMEs, `send.mail` and `rsend.mail`, for sending). Verification only
+   checks that they're published, so the order is: add the domain → copy the
+   records into Cloudflare (§4.1) → **Verify DNS records** in Resend (the ▶
+   button) → custom SMTP (step 5). Don't skip the verify click: until it runs
+   the domain says *Not started*, and every email fails with `550 The
+   mail.bayleaflabs.com domain is not verified`.
    One domain serves both environments: Resend has no staging/production
    split, so the DNS is set up once. Adding the records by hand is preferred
    over Resend's automatic Cloudflare setup, which needs access to your
@@ -239,14 +242,18 @@ event arrives when the M3 `/health` scaffolding deploys.
 | Type | Name | Value | Source |
 |---|---|---|---|
 | CNAME | `drift` | Target shown by Vercel **after** you add the domain there (do §5.2 first), e.g. `….vercel-dns-0xx.com` | Vercel |
-| MX | `send.mail` | `feedback-smtp.us-east-1.amazonses.com`, priority 10 | Resend |
-| TXT | `send.mail` | `v=spf1 include:amazonses.com ~all` | Resend |
-| TXT | `resend._domainkey.mail` | `p=MIIB…` (long DKIM key) | Resend |
+| TXT | `resend._domainkey.mail` | `p=MIGf…` (long DKIM key) | Resend |
+| CNAME | `send.mail` | `send.forge.rmta.net` | Resend |
+| CNAME | `rsend.mail` | `rsend.forge.rmta.net` | Resend |
 | TXT | `_dmarc` | From **Cloudflare → Email → DMARC Management** (see below) | Cloudflare |
 | MX / TXT | `@` | Added automatically by Email Routing (§4.2) | Cloudflare |
 
 If Resend's dashboard shows different values from this table, **use Resend's**.
-The table shows the expected shape, not the authority. Enter names relative to
+The table shows the expected shape, not the authority. Resend used to ask for
+an MX and an SPF TXT at `send.mail` instead of the CNAMEs (changed by
+2026-11-30); a CNAME can't share a name with other records, so delete those
+two before adding the `send.mail` CNAME. The CNAMEs must stay **DNS only**: a
+proxied (orange-cloud) record fails verification. Enter names relative to
 the domain (`send.mail`, not `send.mail.bayleaflabs.com`); Cloudflare adds the
 rest.
 

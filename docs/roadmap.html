@@ -27,7 +27,8 @@
     { "version": "0.3.0", "date": "2026-07-06", "note": "Redesign, CSP, chart toggles" },
     { "version": "0.4.0", "date": "2026-07-09", "note": "Composite buys of blended funds" },
     { "version": "0.5.0", "date": "2026-09-13", "note": "Positions tab, freshness, dollar amounts" },
-    { "version": "0.6.0", "date": "2026-10-23", "note": "Fund-specific trades, quieter warnings" }
+    { "version": "0.6.0", "date": "2026-10-23", "note": "Fund-specific trades, quieter warnings" },
+    { "version": "0.7.0", "date": "2026-12-01", "note": "Invite-only sign-in and sync (M4), owner labels", "signedIn": true }
   ],
   "track": [
     { "id": "M0a", "type": "milestone", "phase": "personal", "title": "Domain spike", "status": "done", "date": "2026-11-20",
@@ -45,23 +46,24 @@
     { "id": "M3", "type": "milestone", "phase": "personal", "title": "Backend foundation", "status": "done", "date": "2026-11-29",
       "summary": "Vendors set up from the runbook; migrations with RLS on staging and production; /api/v1/health; CSP; auth emails; keep-alive.",
       "links": [{ "label": "#267", "url": "/issues/267" }, { "label": "PR 270", "url": "/pull/270" }, { "label": "PR 269", "url": "/pull/269" }, { "label": "PR 271", "url": "/pull/271" }] },
-    { "id": "M4", "type": "milestone", "phase": "personal", "title": "Sign-in and cross-device sync", "status": "active",
-      "summary": "Unlisted sign-in, TOTP, portfolio sync with Realtime, waitlist, guest-only privacy copy. All PRs merged; your production checks remain.",
-      "links": [{ "label": "#272", "url": "/issues/272" }, { "label": "PR 278", "url": "/pull/278" }],
+    { "id": "M4", "type": "milestone", "phase": "personal", "title": "Sign-in and cross-device sync", "status": "done", "date": "2026-12-01",
+      "summary": "Unlisted sign-in, TOTP, portfolio sync with Realtime, waitlist, guest-only privacy copy. Shipped in v0.7.0; every exit check met.",
+      "links": [{ "label": "#272", "url": "/issues/272" }, { "label": "v0.7.0", "url": "/releases/tag/v0.7.0" }],
       "work": [
         { "text": "Foundation: lazy Supabase client, paths, URL scrubbing", "done": true, "ref": "PR 273" },
         { "text": "Auth screens: password, magic link, TOTP", "done": true, "ref": "PR 275" },
         { "text": "Waitlist and guest-only privacy copy", "done": true, "ref": "PR 274" },
         { "text": "Portfolio sync, Realtime, Not-synced badge", "done": true, "ref": "PR 276" },
-        { "text": "Hardening: account menu, sign-out choice, MFA in the database", "done": true, "ref": "PR 278" }
+        { "text": "Hardening: account menu, sign-out choice, MFA in the database", "done": true, "ref": "PR 278" },
+        { "text": "Follow-ups: email template workflow, one-step sign-out, add-account fix", "done": true, "ref": "PRs 279–284" }
       ],
       "exit": [
         { "text": "Forced conflict merges disjoint edits, asks on overlap (test)", "done": true },
         { "text": "Guest mode unchanged (existing tests pass)", "done": true },
         { "text": "No signed-in screen says data never leaves the browser", "done": true },
-        { "text": "A portfolio edited on desktop shows up on your phone", "done": false, "owner": "you" },
-        { "text": "A waitlist entry arrives in production", "done": false, "owner": "you" },
-        { "text": "Production /api/v1/health reports production, db ok", "done": false, "owner": "you" }
+        { "text": "A portfolio edited on desktop shows up on your phone", "done": true, "owner": "you" },
+        { "text": "A waitlist entry arrives in production", "done": true, "owner": "you" },
+        { "text": "Production /api/v1/health reports production, db ok", "done": true, "owner": "you" }
       ] },
     { "id": "M5", "type": "milestone", "phase": "personal", "title": "Linking", "status": "next",
       "summary": "SnapTrade connect, assign, sync and reconnect in the Positions tab; engine runs on composed positions.",
@@ -70,7 +72,7 @@
         "headline": "You can use Drift with your own linked accounts",
         "text": "When M5 exits, you link your own brokerages (SnapTrade Personal key) and rebalance from synced holdings in production, on desktop and phone.",
         "needs": [
-          { "text": "M4 released to production; you sign in there", "owner": "you" },
+          { "text": "M4 released to production; you sign in there", "owner": "you", "done": true },
           { "text": "SnapTrade Personal key in Vercel env vars", "owner": "you" },
           { "text": "Linking built: connect, assign, sync, map, reconnect", "owner": "agent" },
           { "text": "Link → assign → sync → map → rebalance works with your real brokerages", "owner": "you" }
@@ -299,7 +301,7 @@ li.ok span.t { color: var(--muted); }
 
   <div class="foot">
     <section><h2>Plan changes</h2><ul id="changes"></ul></section>
-    <section><h2>Shipped guest releases</h2><ul id="releases"></ul></section>
+    <section><h2>Shipped releases</h2><ul id="releases"></ul></section>
   </div>
 </div>
 
@@ -317,11 +319,12 @@ li.ok span.t { color: var(--muted); }
   // Phase strip: one bar segment per station; guest phase = releases.
   var strip = document.getElementById('strip'), cols = [];
   D.phases.forEach(function (p) {
-    var items = p.id === 'guest' ? D.releases.map(function () { return { status: 'done' }; }) : D.track.filter(function (t) { return t.phase === p.id; });
+    var guestRel = D.releases.filter(function (r) { return !r.signedIn; });
+    var items = p.id === 'guest' ? guestRel.map(function () { return { status: 'done' }; }) : D.track.filter(function (t) { return t.phase === p.id; });
     var here = items.some(function (t) { return t.status === 'active'; });
     var done = items.filter(function (t) { return t.status === 'done'; }).length;
     cols.push(Math.max(items.length, 2) + 'fr');
-    var count = p.id === 'guest' ? D.releases.length + ' releases' : (items.length ? done + ' of ' + items.length + ' done' : 'Runs for the period set at Gate 2');
+    var count = p.id === 'guest' ? guestRel.length + ' releases' : (items.length ? done + ' of ' + items.length + ' done' : 'Runs for the period set at Gate 2');
     strip.insertAdjacentHTML('beforeend',
       '<div class="seg' + (here ? ' here' : '') + '"><div class="bar">' +
       (items.length ? items.map(function (t) { return '<i class="' + t.status + (t.landmark ? ' mark' : '') + '"' + (t.landmark ? ' title="' + esc(t.landmark.label) + '"' : '') + '></i>'; }).join('') : '<i></i>') +

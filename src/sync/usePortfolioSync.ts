@@ -9,9 +9,22 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useSession } from './session';
 import { getSupabase } from './supabaseClient';
+import { registerSaveBeforeSignOut } from './localData';
 import type { AppState } from '../ingest/schema';
 import type { MergeSection, MergeSide } from './merge';
 import type { RemoteStore, SyncSnapshot } from './remoteStore';
+import { navigate } from '../routes';
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+/** True when this session must enter the authenticator code first: it is at
+ *  aal1 and the user has a verified factor. The database then returns no rows
+ *  and refuses every RPC (migration 20261130120000_require_aal2), so loading
+ *  would look like an empty account. */
+export async function needsSecondFactor(client: SupabaseClient): Promise<boolean> {
+  const { data, error } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (error) throw error;
+  return data.currentLevel === 'aal1' && data.nextLevel === 'aal2';
+}
 
 export interface PortfolioSync {
   /** Signed in and not in demo mode. */
@@ -53,9 +66,16 @@ export function usePortfolioSync({ isDemoMode, getState, applyState }: Options):
     if (!active || userId === null) return;
     let cancelled = false;
     let created: RemoteStore | null = null;
+    let unregisterSave: (() => void) | null = null;
 
     void (async () => {
       const [mod, client] = await Promise.all([import('./remoteStore'), getSupabase()]);
+      if (cancelled) return;
+      // The sign-in page asks for the code, then returns home and this runs again.
+      if (await needsSecondFactor(client)) {
+        if (!cancelled) navigate('sign-in', { replace: true });
+        return;
+      }
       if (cancelled) return;
       created = new mod.RemoteStore({
         client,
@@ -65,7 +85,13 @@ export function usePortfolioSync({ isDemoMode, getState, applyState }: Options):
       });
       storeRef.current = created;
       setStore(created);
-      await created.start();
+      const store = created;
+      unregisterSave = registerSaveBeforeSignOut(async () => {
+        await store.flushNow();
+        // 'synced': started, nothing waiting, no failed save, no open conflict.
+        return store.getSnapshot().status === 'synced';
+      });
+      await store.start();
     })().catch(() => { /* client unavailable: the app stays local-only */ });
 
     const onOnline = () => { void storeRef.current?.retryNow(); };
@@ -79,6 +105,7 @@ export function usePortfolioSync({ isDemoMode, getState, applyState }: Options):
       cancelled = true;
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisible);
+      unregisterSave?.();
       created?.dispose();
       storeRef.current = null;
       setStore(null);
@@ -90,6 +117,13 @@ export function usePortfolioSync({ isDemoMode, getState, applyState }: Options):
     store ? store.getSnapshot : noSnapshot,
     noSnapshot,
   );
+
+  // A factor verified on another device makes this device's aal1 session lose
+  // access mid-session: the next save fails with mfa_required.
+  const errorCode = snapshot?.errorCode ?? null;
+  useEffect(() => {
+    if (active && errorCode === 'mfa_required') navigate('sign-in', { replace: true });
+  }, [active, errorCode]);
 
   const schedule = useCallback((s: AppState) => { storeRef.current?.schedule(s); }, []);
   const chooseUpload = useCallback(

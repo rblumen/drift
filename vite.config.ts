@@ -47,7 +47,7 @@ export default defineConfig({
     environment: 'node',
     // api/ tests run here too (Node environment, same as the functions' runtime).
     // docs/ holds the roadmap's sync check against the build plan.
-    include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'api/**/*.test.ts', 'docs/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'api/**/*.test.ts', 'scripts/**/*.test.ts', 'docs/**/*.test.ts'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html'],
