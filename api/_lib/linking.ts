@@ -1,9 +1,9 @@
 // Shared setup for api/v1/snaptrade/* (spec-account-linking §6, §6.4).
 //
-// Every linking route: verify the caller's token, check linking access (mode and,
-// in personal mode, the one owner), then act. Database work runs as the caller
-// (D18) through the linker-only RPCs and RLS-scoped reads; nothing here uses the
-// secret key except the commercial-mode credentials in snaptradeUsers.ts.
+// Every linking route: verify the caller's token, check linking access (linking
+// on, and the caller is the personal key's owner), then act. Database work runs
+// as the caller (D18) through the linker-only RPCs and RLS-scoped reads; linking
+// never uses the secret key.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { bearerToken, verifyAccessToken } from './auth.js';
@@ -14,10 +14,8 @@ import {
   requireLinkingAccess,
   snaptradeMode,
   type SnapTradeApi,
-  type SnapTradeCreds,
   type SnapTradeMode,
 } from './snaptrade.js';
-import { snapTradeCreds } from './snaptradeUsers.js';
 import { env } from './env.js';
 import { userClient } from './supabase.js';
 
@@ -45,18 +43,14 @@ export interface LinkingDeps {
   verifyToken(token: string): Promise<{ userId: string }>;
   mode(): SnapTradeMode | null;
   personalOwner(): string | undefined;
-  api(mode: SnapTradeMode): SnapTradeApi;
-  creds(mode: SnapTradeMode, userId: string, api: SnapTradeApi, opts: { create: boolean }): Promise<SnapTradeCreds>;
+  api(): SnapTradeApi;
   db(accessToken: string): LinkingDb;
 }
 
 export interface LinkingContext {
   userId: string;
-  mode: SnapTradeMode;
   api: SnapTradeApi;
   db: LinkingDb;
-  /** Resolved on first use: commercial mode may register a user (connect only). */
-  creds(opts?: { create?: boolean }): Promise<SnapTradeCreds>;
 }
 
 /** Authenticate the caller and check linking access; 401 / 403 otherwise. */
@@ -69,16 +63,8 @@ export async function linkingContext(
   if (token === null) throw new HttpError(401, 'auth_missing');
   const { userId } = await deps.verifyToken(token);
   ctx.setUserId(userId);
-  const mode = requireLinkingAccess(userId, deps.mode(), deps.personalOwner());
-  const api = deps.api(mode);
-  let cached: Promise<SnapTradeCreds> | null = null;
-  return {
-    userId,
-    mode,
-    api,
-    db: deps.db(token),
-    creds: (opts = {}) => (cached ??= deps.creds(mode, userId, api, { create: opts.create === true })),
-  };
+  requireLinkingAccess(userId, deps.mode(), deps.personalOwner());
+  return { userId, api: deps.api(), db: deps.db(token) };
 }
 
 /** Map a Postgres error from an RPC to a fixed code. */
@@ -139,7 +125,6 @@ export const defaultLinkingDeps: LinkingDeps = {
   verifyToken: token => verifyAccessToken(token),
   mode: () => snaptradeMode(),
   personalOwner: () => env.snaptradePersonalOwner(),
-  api: mode => createSnapTradeApi(mode),
-  creds: (mode, userId, api, opts) => snapTradeCreds(mode, userId, api, opts),
+  api: () => createSnapTradeApi(),
   db: token => supabaseLinkingDb(userClient(token)),
 };

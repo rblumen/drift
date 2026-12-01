@@ -6,10 +6,9 @@
 //
 // Idempotent: a connection SnapTrade no longer has, or a login already gone from
 // the database, still answers 200. A connection the database doesn't list as
-// the caller's (linked but never synced) is removed at SnapTrade only. The
-// caller's SnapTrade credentials (in personal mode, the owner's key) scope what
-// that call can reach, and the database delete only ever matches the caller's
-// own rows.
+// the caller's (linked but never synced) is removed at SnapTrade only. Only the personal
+// key's owner reaches this route, and the database delete only ever matches
+// the caller's own rows.
 //
 // Responses: 200 { ok: true, removed: boolean } | 400 invalid_request | 401 |
 //            403 linking_unavailable | 502/503 snaptrade_* | 503 db_unavailable.
@@ -38,7 +37,7 @@ export function createDeleteConnectionHandler(deps: LinkingDeps) {
     const link = await linkingContext(request, ctx, deps);
     const id = connectionIdFrom(request);
     const stored = await link.db.ownsLogin(link.userId, id);
-    const removedAtSnapTrade = await link.api.deleteConnection(await link.creds(), id);
+    const removedAtSnapTrade = await link.api.deleteConnection(id);
     const removedHere = stored ? await link.db.deleteLogin(id) : false;
     return json({ ok: true, removed: removedAtSnapTrade || removedHere });
   };

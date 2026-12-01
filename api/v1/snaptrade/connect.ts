@@ -48,8 +48,7 @@ export function createConnectHandler(deps: LinkingDeps) {
     if (reconnect !== undefined && !(await link.db.ownsLogin(link.userId, reconnect))) {
       throw new HttpError(404, 'not_found');
     }
-    const creds = await link.creds({ create: true });
-    const url = await link.api.connectUrl(creds, {
+    const url = await link.api.connectUrl({
       reconnect,
       customRedirect: new URL(RETURN_PATH, request.url).toString(),
     });

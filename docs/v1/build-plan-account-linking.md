@@ -250,12 +250,12 @@ Tracked in #272. Decisions (2026-11-29): sign-in stays **unlisted** until open s
 Useful on its own: cross-device Drift with CSV import.
 
 ### M5 — Linking
-Tracked in #286. Decisions (2026-12-01): SnapTrade stays **production-only** (D19; a Personal key is one SnapTrade user, so a preview would pull real holdings into staging), so previews answer `403 linking_unavailable` and tests mock SnapTrade; the server writes logins and accounts as the caller through new linker-only RPCs, not the secret key; duplicate-account suggestions move to M5b, where households make them possible; four PRs: server foundation, sync, client data, Linked accounts UI.
+Tracked in #286. Decisions (2026-12-01): SnapTrade stays **production-only** (D19; a Personal key is one SnapTrade user, so a preview would pull real holdings into staging), so previews answer `403 linking_unavailable` and tests mock SnapTrade; personal mode only, with commercial mode deferred to M9, so linking never uses the secret key; the server writes logins and accounts as the caller through new linker-only RPCs, not the secret key; duplicate-account suggestions move to M5b, where households make them possible; four PRs: server foundation, sync, client data, Linked accounts UI.
 
 | Owner | Task |
 |---|---|
 | 👤 | SnapTrade Personal key into Vercel env vars for **Production only**, plus `SNAPTRADE_MODE=personal` and `SNAPTRADE_PERSONAL_OWNER` (checklist 11) |
-| 🤖 | `api/v1/snaptrade/*` with sync leases, the time budget, `sync_runs` logging (§6); Personal-key mode with the single linking owner (§6.4), Commercial mode kept behind tests |
+| 🤖 | `api/v1/snaptrade/*` with sync leases, the time budget, `sync_runs` logging (§6); Personal-key mode with the single linking owner (§6.4); Commercial mode deferred to M9 (#286) |
 | 🤖 | Positions tab "Linked accounts": connect, assign, sync, mapping, auto-sync on open, connection list, reconnect (§5.5) |
 | 🤖 | Engine input switches to `composePositions(state, linked)` |
 | 🤖 | Handler tests with mocked SnapTrade, including a killed sync and lease expiry |
@@ -391,7 +391,7 @@ role).
 |---|---|
 | 🤝 | Agent runs a short Plaid spike (coverage, production-access review, real per-login rate) and computes the break-even against SnapTrade (spec §10); you pick the provider |
 | 👤 | Buy the plan, request production access, keys into Vercel env vars (checklist 17) |
-| 🤖 | Commercial mode: per-user SnapTrade registration (or the Plaid adapter, D20); SnapTrade end-user consent step (§10); Premium entitlement on the profile |
+| 🤖 | Commercial mode: per-user SnapTrade registration (or the Plaid adapter, D20); SnapTrade end-user consent step (§10); Premium entitlement on the profile. M5 built personal mode only (#286). Preferred design for per-user credentials: caller-scoped RPCs that read and write only the caller's own `snaptrade_users` row, still encrypted with `TOKEN_ENC_KEYS` on the server, so linking never needs the secret key. That needs a D18/§4.2 spec change, decided at the start of M9 |
 | 🤖 | If Premium is paid from day one: billing (spec §10) |
 | 👤 | Invite the Premium waitlist in batches; re-link your own logins under the new key |
 

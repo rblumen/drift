@@ -1,5 +1,5 @@
-// api/v1/snaptrade/* foundation (#286): linking access, the SDK wrapper, commercial
-// credentials, and the connect / connections routes, with SnapTrade mocked.
+// api/v1/snaptrade/* foundation (#286): linking access, the SDK wrapper (personal key only),
+// and the connect / connections routes, with SnapTrade mocked.
 // Synthetic IDs only.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -46,7 +46,6 @@ import {
   snaptradeMode,
   type SnapTradeApi,
 } from '../_lib/snaptrade.js';
-import { snapTradeCreds, type SnapTradeUserRow, type SnapTradeUserStore } from '../_lib/snaptradeUsers.js';
 import { createConnectHandler, RETURN_PATH } from '../v1/snaptrade/connect.js';
 import { createConnectionsHandler } from '../v1/snaptrade/connections/index.js';
 import { connectionIdFrom, createDeleteConnectionHandler } from '../v1/snaptrade/connections/[id].js';
@@ -89,15 +88,13 @@ describe('snaptradeMode', () => {
     expect(snaptradeMode()).toBeNull();
   });
 
-  it('reads personal and commercial, case-insensitively', () => {
+  it('reads personal, case-insensitively', () => {
     process.env.SNAPTRADE_MODE = 'Personal';
     expect(snaptradeMode()).toBe('personal');
-    process.env.SNAPTRADE_MODE = 'commercial';
-    expect(snaptradeMode()).toBe('commercial');
   });
 
-  it('rejects anything else as a configuration error', async () => {
-    process.env.SNAPTRADE_MODE = 'sandbox';
+  it.each(['commercial', 'sandbox'])('rejects %s as a configuration error (commercial mode is M9)', async value => {
+    process.env.SNAPTRADE_MODE = value;
     expect(await httpCode(() => snaptradeMode())).toBe('500 config_invalid');
   });
 });
@@ -105,10 +102,9 @@ describe('snaptradeMode', () => {
 describe('requireLinkingAccess', () => {
   it.each([
     ['linking off', OWNER, null, OWNER, '403 linking_unavailable'],
-    ['personal, not the owner', OTHER, 'personal', OWNER, '403 linking_unavailable'],
-    ['personal, no owner configured', OWNER, 'personal', undefined, '403 linking_unavailable'],
-    ['personal, the owner', OWNER, 'personal', OWNER, 'ok'],
-    ['commercial, anyone signed in', OTHER, 'commercial', undefined, 'ok'],
+    ['not the owner', OTHER, 'personal', OWNER, '403 linking_unavailable'],
+    ['no owner configured', OWNER, 'personal', undefined, '403 linking_unavailable'],
+    ['the owner', OWNER, 'personal', OWNER, 'ok'],
   ] as const)('%s → %s', async (_n, user, mode, owner, expected) => {
     expect(await httpCode(() => requireLinkingAccess(user, mode, owner))).toBe(expected);
   });
@@ -122,9 +118,9 @@ describe('createSnapTradeApi', () => {
     process.env.SNAPTRADE_CONSUMER_KEY = 'test-consumer-key';
   });
 
-  it('personal mode: read-only portal link, no user credentials sent', async () => {
+  it('read-only portal link with the personal key, no user credentials sent', async () => {
     sdkBehaviour.data = { redirectURI: 'https://portal.example.test/abc' };
-    const url = await createSnapTradeApi('personal').connectUrl(null, {
+    const url = await createSnapTradeApi().connectUrl({
       customRedirect: 'https://drift.example.test/?linked=1',
     });
     expect(url).toBe('https://portal.example.test/abc');
@@ -134,43 +130,38 @@ describe('createSnapTradeApi', () => {
     }]);
   });
 
-  it('commercial mode: sends the user credentials; reconnect passes through', async () => {
+  it('reconnect passes through', async () => {
     sdkBehaviour.data = { redirectURI: 'https://portal.example.test/abc' };
-    await createSnapTradeApi('commercial').connectUrl({ userId: 'u1', userSecret: 's1' }, { reconnect: LOGIN });
-    expect(sdkCalls[0].args).toEqual({ userId: 'u1', userSecret: 's1', connectionType: 'read', reconnect: LOGIN });
-  });
-
-  it('commercial mode without credentials is a server error, not an unauthenticated call', async () => {
-    expect(await httpCode(createSnapTradeApi('commercial').listAccounts(null))).toBe('500 snaptrade_user_missing');
-    expect(sdkCalls).toEqual([]);
+    await createSnapTradeApi().connectUrl({ reconnect: LOGIN });
+    expect(sdkCalls[0].args).toEqual({ connectionType: 'read', reconnect: LOGIN });
   });
 
   it('rejects a portal response without an https URL', async () => {
     sdkBehaviour.data = { redirectURI: 'javascript:alert(1)' };
-    expect(await httpCode(createSnapTradeApi('personal').connectUrl(null))).toBe('502 snaptrade_unavailable');
+    expect(await httpCode(createSnapTradeApi().connectUrl())).toBe('502 snaptrade_unavailable');
   });
 
   it('passes the account ID to positions and balances; non-arrays become []', async () => {
-    const api = createSnapTradeApi('personal');
+    const api = createSnapTradeApi();
     sdkBehaviour.data = { results: [] };
-    expect(await api.positions(null, 'acct-1')).toEqual({ results: [] });
+    expect(await api.positions('acct-1')).toEqual({ results: [] });
     sdkBehaviour.data = null;
-    expect(await api.balances(null, 'acct-1')).toEqual([]);
+    expect(await api.balances('acct-1')).toEqual([]);
     expect(sdkCalls.map(c => c.args)).toEqual([{ accountId: 'acct-1' }, { accountId: 'acct-1' }]);
   });
 
   it('deleteConnection: true when removed, false when SnapTrade has no such connection', async () => {
-    const api = createSnapTradeApi('personal');
-    expect(await api.deleteConnection(null, LOGIN)).toBe(true);
+    const api = createSnapTradeApi();
+    expect(await api.deleteConnection(LOGIN)).toBe(true);
     expect(sdkCalls[0].args).toEqual({ connectionId: LOGIN });
     sdkBehaviour.fail = { status: 404 };
-    expect(await api.deleteConnection(null, LOGIN)).toBe(false);
+    expect(await api.deleteConnection(LOGIN)).toBe(false);
   });
 
   it('needs the keys only when a call is made', async () => {
     delete process.env.SNAPTRADE_CLIENT_ID;
-    const api = createSnapTradeApi('personal');
-    expect(await httpCode(api.listConnections(null))).toMatch(/^other: .*SNAPTRADE_CLIENT_ID/);
+    const api = createSnapTradeApi();
+    expect(await httpCode(api.listConnections())).toMatch(/^other: .*SNAPTRADE_CLIENT_ID/);
   });
 
   it('SnapTrade failures become fixed codes, without SnapTrade text or request config', async () => {
@@ -178,7 +169,7 @@ describe('createSnapTradeApi', () => {
       response: { status: 500, config: { headers: { Signature: 'sig' } } },
     });
     sdkBehaviour.fail = leaky;
-    const err = (await createSnapTradeApi('personal').listAccounts(null).catch(e => e)) as HttpError;
+    const err = (await createSnapTradeApi().listAccounts().catch(e => e)) as HttpError;
     expect(err).toBeInstanceOf(HttpError);
     expect(err.code).toBe('snaptrade_unavailable');
     expect(err.message).not.toMatch(/consumer|sig/i);
@@ -195,23 +186,7 @@ describe('createSnapTradeApi', () => {
   });
 });
 
-// ─── Commercial credentials ──────────────────────────────────────────────────
-
-function memoryStore(initial: Record<string, SnapTradeUserRow> = {}): SnapTradeUserStore & { rows: Record<string, SnapTradeUserRow>; touched: string[] } {
-  const rows = { ...initial };
-  const touched: string[] = [];
-  return {
-    rows,
-    touched,
-    async get(userId) { return rows[userId] ?? null; },
-    async insert(userId, row) {
-      if (rows[userId]) return false;
-      rows[userId] = row;
-      return true;
-    },
-    async touch(userId) { touched.push(userId); },
-  };
-}
+// ─── Routes ──────────────────────────────────────────────────────────────────
 
 const fakeApi = (overrides: Partial<SnapTradeApi> = {}): SnapTradeApi => ({
   connectUrl: vi.fn(async () => 'https://portal.example.test/x'),
@@ -220,76 +195,15 @@ const fakeApi = (overrides: Partial<SnapTradeApi> = {}): SnapTradeApi => ({
   positions: vi.fn(async () => ({ results: [] })),
   balances: vi.fn(async () => []),
   deleteConnection: vi.fn(async () => true),
-  registerUser: vi.fn(async (id: string) => ({ userId: id, userSecret: 'secret-1' })),
   ...overrides,
 });
-
-const fakeCrypto = {
-  encryptSecret: (p: string, aad: string) => `v1:${Buffer.from(`${aad}|${p}`).toString('base64')}`,
-  decryptSecret: (p: string, aad: string) => {
-    const [boundTo, secret] = Buffer.from(p.slice(3), 'base64').toString().split('|');
-    if (boundTo !== aad) throw new Error('decrypt_failed');
-    return secret;
-  },
-};
-
-describe('snapTradeCreds', () => {
-  it('personal mode has no credentials and touches no storage', async () => {
-    const store = memoryStore();
-    const api = fakeApi();
-    expect(await snapTradeCreds('personal', OWNER, api, { create: true, store })).toBeNull();
-    expect(api.registerUser).not.toHaveBeenCalled();
-  });
-
-  it('commercial: registers a random SnapTrade user once and stores the secret encrypted, bound to the user', async () => {
-    const store = memoryStore();
-    const api = fakeApi();
-    const creds = await snapTradeCreds('commercial', OWNER, api, { create: true, store, ...fakeCrypto });
-    const registeredAs = (api.registerUser as ReturnType<typeof vi.fn>).mock.calls[0][0] as string;
-    expect(registeredAs).toMatch(/^drift-[0-9a-f-]{36}$/);
-    expect(registeredAs).not.toContain(OWNER);
-    expect(creds).toEqual({ userId: registeredAs, userSecret: 'secret-1' });
-    expect(store.rows[OWNER].user_secret_enc).not.toContain('secret-1');
-
-    const again = await snapTradeCreds('commercial', OWNER, api, { create: true, store, ...fakeCrypto });
-    expect(again).toEqual(creds);
-    expect(api.registerUser).toHaveBeenCalledTimes(1);
-    expect(store.touched).toEqual([OWNER]);
-  });
-
-  it('commercial without a row and without create: 409 snaptrade_not_connected', async () => {
-    expect(await httpCode(snapTradeCreds('commercial', OWNER, fakeApi(), { store: memoryStore(), ...fakeCrypto })))
-      .toBe('409 snaptrade_not_connected');
-  });
-
-  it('commercial: a concurrent connect that stored first wins', async () => {
-    const winner = { snaptrade_user_id: 'drift-winner', user_secret_enc: fakeCrypto.encryptSecret('secret-w', OWNER) };
-    const store = memoryStore();
-    let first = true;
-    const racing: SnapTradeUserStore = {
-      ...store,
-      async get(id) {
-        if (first) { first = false; return null; }
-        return store.get(id);
-      },
-      async insert(id) {
-        store.rows[id] = winner;
-        return false;
-      },
-    };
-    const creds = await snapTradeCreds('commercial', OWNER, fakeApi(), { create: true, store: racing, ...fakeCrypto });
-    expect(creds).toEqual({ userId: 'drift-winner', userSecret: 'secret-w' });
-  });
-});
-
-// ─── Routes ──────────────────────────────────────────────────────────────────
 
 const login = (over: Partial<LoginSummary> = {}): LoginSummary => ({
   id: LOGIN, institution: 'Brokerage A', status: 'ok', created_at: '2026-12-01T00:00:00Z',
   accounts: 2, last_synced_at: '2026-12-01T01:00:00Z', ...over,
 });
 
-function setup(opts: { user?: string; mode?: 'personal' | 'commercial' | null; db?: Partial<LinkingDb>; api?: Partial<SnapTradeApi> } = {}) {
+function setup(opts: { user?: string; mode?: 'personal' | null; db?: Partial<LinkingDb>; api?: Partial<SnapTradeApi> } = {}) {
   const api = fakeApi(opts.api);
   const db: LinkingDb = {
     ownLogins: vi.fn(async () => [login()]),
@@ -297,7 +211,6 @@ function setup(opts: { user?: string; mode?: 'personal' | 'commercial' | null; d
     deleteLogin: vi.fn(async () => true),
     ...opts.db,
   };
-  const creds = vi.fn(async () => null);
   const deps: LinkingDeps = {
     verifyToken: vi.fn(async token => {
       if (token !== 'good-token') throw new HttpError(401, 'auth_invalid');
@@ -306,7 +219,6 @@ function setup(opts: { user?: string; mode?: 'personal' | 'commercial' | null; d
     mode: () => (opts.mode === undefined ? 'personal' : opts.mode),
     personalOwner: () => OWNER,
     api: () => api,
-    creds,
     db: () => db,
   };
   const lines: string[] = [];
@@ -325,7 +237,7 @@ function setup(opts: { user?: string; mode?: 'personal' | 'commercial' | null; d
     }));
     return { status: res.status, body: await res.json(), log: lines[lines.length - 1] };
   };
-  return { api, db, deps, creds, call, lines };
+  return { api, db, deps, call, lines };
 }
 
 describe('every linking route is gated', () => {
@@ -362,14 +274,13 @@ describe('every linking route is gated', () => {
 
 describe('POST /api/v1/snaptrade/connect', () => {
   it('returns a portal URL that comes back to this deployment', async () => {
-    const { call, api, creds } = setup();
+    const { call, api } = setup();
     const res = await call('connect');
     expect(res).toMatchObject({ status: 200, body: { url: 'https://portal.example.test/x' } });
-    expect(api.connectUrl).toHaveBeenCalledWith(null, {
+    expect(api.connectUrl).toHaveBeenCalledWith({
       reconnect: undefined,
       customRedirect: `https://drift.example.test${RETURN_PATH}`,
     });
-    expect(creds).toHaveBeenCalledWith('personal', OWNER, api, { create: true });
   });
 
   it('never logs the portal URL', async () => {
@@ -382,7 +293,7 @@ describe('POST /api/v1/snaptrade/connect', () => {
     const { call, api } = setup();
     const res = await call('connect', { body: JSON.stringify({ reconnect: LOGIN }) });
     expect(res.status).toBe(200);
-    expect((api.connectUrl as ReturnType<typeof vi.fn>).mock.calls[0][1]).toMatchObject({ reconnect: LOGIN });
+    expect((api.connectUrl as ReturnType<typeof vi.fn>).mock.calls[0][0]).toMatchObject({ reconnect: LOGIN });
   });
 
   it('404 for a reconnect of a login that is not the caller\'s', async () => {
@@ -444,7 +355,7 @@ describe('DELETE /api/v1/snaptrade/connections/:id', () => {
   it('a connection never synced (not in the database) is removed at SnapTrade only', async () => {
     const { call, db, api } = setup({ db: { ownsLogin: vi.fn(async () => false) } });
     expect((await call('remove', { method: 'DELETE', path })).body).toEqual({ ok: true, removed: true });
-    expect(api.deleteConnection).toHaveBeenCalledWith(null, LOGIN);
+    expect(api.deleteConnection).toHaveBeenCalledWith(LOGIN);
     expect(db.deleteLogin).not.toHaveBeenCalled();
   });
 
@@ -510,7 +421,7 @@ describe('linkingContext', () => {
     const ctx = { requestId: 'r', route: 'x', setUserId: (id: string) => ids.push(id), setErrorCode: () => {} };
     const req = new Request('https://drift.example.test/', { headers: { Authorization: 'Bearer good-token' } });
     const link = await linkingContext(req, ctx, deps);
-    expect(link.mode).toBe('personal');
+    expect(link.userId).toBe(OWNER);
     expect(ids).toEqual([OWNER]);
   });
 });
