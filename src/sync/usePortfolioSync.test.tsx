@@ -139,4 +139,18 @@ describe('usePortfolioSync', () => {
     // No upload offer, no portfolio created: the empty-looking account is never acted on.
     expect(server.current!.portfolios.size).toBe(0);
   });
+
+  it('sign-out saves an edit still waiting for the debounce', async () => {
+    const { saveBeforeSignOut } = await import('./localData');
+    await signIn();
+    await render(false);
+    await until(() => latest!.snapshot?.status === 'synced');
+    state = { ...DEFAULT_APP_STATE, freeCash: 42 };
+    latest!.schedule(state);
+    let saved: boolean | null = null;
+    await act(async () => { saved = await saveBeforeSignOut(); });
+    expect(saved).toBe(true);
+    const row = [...server.current!.portfolios.values()][0];
+    expect(row.revision).toBe(1);
+  });
 });

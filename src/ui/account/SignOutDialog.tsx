@@ -7,14 +7,15 @@
 // download one first. It finishes with a full page load of "/", so nothing
 // from the signed-in session stays in memory.
 //
-// When it opens, it signs out right away. It asks first only when this browser
-// has changes the account may not have yet, since signing out would lose them.
-// If signing out fails, it says so and offers to try again.
+// When it opens, it first saves any changes still waiting to reach the
+// account, then signs out. Only if that save fails (offline, a conflict to
+// resolve, or too slow) does it ask, since signing out would lose them. If
+// signing out itself fails, it says so and offers to try again.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { btnDanger, btnGhost } from '../buttons';
 import { signOut } from '../../sync/session';
-import { clearLocalPortfolio, hasUnsyncedLocalEdits } from '../../sync/localData';
+import { clearLocalPortfolio, saveBeforeSignOut } from '../../sync/localData';
 
 /** Where the app goes after signing out: a full load of "/". Tests replace it
  *  (jsdom can't navigate). */
@@ -47,8 +48,11 @@ export function SignOutDialog({ open, onClose }: Props) {
     if (!open) { started.current = false; return; }
     if (started.current) return;
     started.current = true;
-    if (hasUnsyncedLocalEdits()) setPhase('confirm-unsynced');
-    else finish();
+    setPhase('signing-out');
+    void saveBeforeSignOut().then(saved => {
+      if (saved) finish();
+      else setPhase('confirm-unsynced');
+    });
   }, [open, finish]);
 
   const asking = open && phase !== 'signing-out';
@@ -64,7 +68,14 @@ export function SignOutDialog({ open, onClose }: Props) {
   if (!open) return null;
 
   if (!asking) {
-    return <p role="status" className="sr-only">Signing out…</p>;
+    return (
+      <p
+        role="status"
+        className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-full bg-brand-ink px-4 py-2 text-[13px] text-white shadow-lg"
+      >
+        Signing out…
+      </p>
+    );
   }
 
   const unsynced = phase === 'confirm-unsynced';
@@ -87,8 +98,9 @@ export function SignOutDialog({ open, onClose }: Props) {
             <div id="signout-desc" className="text-[13px] text-muted-1 leading-[1.55] mt-1.5">
               {unsynced ? (
                 <p>
-                  Some recent changes haven't reached your Drift account yet. Signing out removes them
-                  from this browser. To keep them, cancel and wait until Drift shows they're saved, or
+                  Drift couldn't save your latest changes to your account. You may be offline, or
+                  another device changed the portfolio too. Signing out now removes those changes from
+                  this browser. To keep them, cancel and try again once Drift shows they're saved, or
                   download the portfolio first.
                 </p>
               ) : (
