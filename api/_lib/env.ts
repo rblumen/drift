@@ -18,6 +18,10 @@ export type EnvName =
   | 'TICKER_REF_KEY'
   | 'TOKEN_ENC_KEYS'
   | 'CRON_SECRET'
+  | 'SNAPTRADE_MODE'
+  | 'SNAPTRADE_CLIENT_ID'
+  | 'SNAPTRADE_CONSUMER_KEY'
+  | 'SNAPTRADE_PERSONAL_OWNER'
   | 'VERCEL_GIT_COMMIT_SHA';
 
 /** Server-only names: must never appear in the browser bundle (CI scans dist/). */
@@ -30,6 +34,10 @@ export const SERVER_ONLY_ENV_NAMES = [
   'TICKER_REF_KEY',
   'TOKEN_ENC_KEYS',
   'CRON_SECRET',
+  'SNAPTRADE_MODE',
+  'SNAPTRADE_CLIENT_ID',
+  'SNAPTRADE_CONSUMER_KEY',
+  'SNAPTRADE_PERSONAL_OWNER',
 ] as const satisfies readonly EnvName[];
 
 export class MissingEnvError extends Error {
@@ -72,6 +80,12 @@ export const env = {
   tickerRefKey: () => requireEnv('TICKER_REF_KEY'),
   tokenEncKeys: () => requireEnv('TOKEN_ENC_KEYS'),
   cronSecret: () => optionalEnv('CRON_SECRET'),
+  /** `personal` | `commercial`; unset means linking is off (previews, local). */
+  snaptradeMode: () => optionalEnv('SNAPTRADE_MODE'),
+  snaptradeClientId: () => requireEnv('SNAPTRADE_CLIENT_ID'),
+  snaptradeConsumerKey: () => requireEnv('SNAPTRADE_CONSUMER_KEY'),
+  /** Personal mode: the one Drift user ID that may link (spec §6.4). */
+  snaptradePersonalOwner: () => optionalEnv('SNAPTRADE_PERSONAL_OWNER'),
   /** Short commit SHA of this deployment (Vercel system variable), or 'unknown'. */
   gitShaShort: () => optionalEnv('VERCEL_GIT_COMMIT_SHA')?.slice(0, 7) ?? 'unknown',
 };

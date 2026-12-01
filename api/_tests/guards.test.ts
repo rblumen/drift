@@ -18,6 +18,8 @@ const THIS_FILE = 'api/_tests/guards.test.ts';
 const ADMIN_IMPORT_ALLOWLIST = new Set<string>([
   'api/_lib/rateLimit.ts',
   'api/v1/waitlist.ts',
+  // snaptrade_users: commercial-mode SnapTrade credentials (M9). Personal mode never reads it.
+  'api/_lib/snaptradeUsers.ts',
 ]);
 
 /** SnapTrade's order/trade surface. Read-only calls (positions, balances,

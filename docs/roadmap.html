@@ -65,8 +65,15 @@
         { "text": "A waitlist entry arrives in production", "done": true, "owner": "you" },
         { "text": "Production /api/v1/health reports production, db ok", "done": true, "owner": "you" }
       ] },
-    { "id": "M5", "type": "milestone", "phase": "personal", "title": "Linking", "status": "next",
+    { "id": "M5", "type": "milestone", "phase": "personal", "title": "Linking", "status": "active",
       "summary": "SnapTrade connect, assign, sync and reconnect in the Positions tab; engine runs on composed positions.",
+      "links": [{ "label": "#286", "url": "/issues/286" }],
+      "work": [
+        { "text": "Server foundation: linker RPCs, SnapTrade client, connect and connections", "done": false, "ref": "PR 1" },
+        { "text": "Sync: leases, time budget, partial runs, needs re-authentication", "done": false },
+        { "text": "Client data: engine runs on composed positions", "done": false },
+        { "text": "Linked accounts UI in the Positions tab", "done": false }
+      ],
       "landmark": {
         "label": "Personal linking",
         "headline": "You can use Drift with your own linked accounts",
@@ -104,6 +111,7 @@
       "summary": "Only if Gate 3 says go: pick the aggregator on real prices, Commercial mode, consent step, billing if paid." }
   ],
   "planChanges": [
+    { "date": "2026-12-01", "text": "M5 planned in #286: SnapTrade stays production-only (previews have linking off), and duplicate-account suggestions move to M5b with households." },
     { "date": "2026-12-01", "text": "Stages renamed for what they deliver (Personal Drift, Ready for others, Demand check, Premium linking). Alpha and beta now name testing periods only." },
     { "date": "2026-11-30", "text": "M5b now opens with a design step: household flows and mockups you approve before any build." },
     { "date": "2026-11-29", "text": "M4 decisions: sign-in stays unlisted through the alpha; no terms gate until M6; guest loads no Supabase code." },

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Server groundwork for brokerage linking** ([#286](https://github.com/rblumen/drift/issues/286), signed-in alpha) — new endpoints open SnapTrade's connection page for a read-only link (or to reconnect a lapsed one), list your brokerage connections with their status, and remove a connection along with its accounts and holdings. Linking is limited to the developer's own account during the alpha and is switched off on preview builds, so no real brokerage data reaches the test database. Nothing in the app uses these endpoints yet, and guest mode is unchanged.
+
 ## [0.7.0] - 2026-12-01
 
 ### Added

@@ -185,6 +185,7 @@ select set_eq(
     'public.assign_account', 'public.unassign_account', 'public.move_account',
     'public.map_account', 'public.set_account_owners',
     'public.replace_holdings', 'public.begin_sync', 'public.finish_sync',
+    'public.upsert_brokerage_data', 'public.set_login_status', 'public.delete_brokerage_login',
     'private.household_role', 'private.visible_linked_account_ids', 'private.visible_login_ids',
     'private.mfa_satisfied'
   ],

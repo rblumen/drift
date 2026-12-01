@@ -29,6 +29,7 @@
     "papaparse": "^5.4.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "snaptrade-typescript-sdk": "13.2.2",
     "zod": "^3.23.8"
   },
   "devDependencies": {
