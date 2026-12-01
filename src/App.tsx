@@ -36,6 +36,8 @@ import SAMPLE_PORTFOLIO from './data/sample-portfolio.json';
 import { usePortfolioSync } from './sync/usePortfolioSync';
 import { SyncStatusBadge } from './ui/sync/SyncStatusBadge';
 import { SyncDialogs } from './ui/sync/SyncDialogs';
+import { AccountMenu } from './ui/account/AccountMenu';
+import { getSessionState, useSession } from './sync/session';
 
 type Tab = 'overview' | 'accounts' | 'positions' | 'classify' | 'strategy' | 'results';
 
@@ -86,8 +88,12 @@ export default function App() {
   const [isDemoMode,        setIsDemoMode]        = useState<boolean>(_isDemoInit);
   // Returning users (saved state already on this device) and the ?demo deep
   // link both skip the marketing landing page and go straight to the app
-  // (#147). First-run users with nothing saved still see it.
-  const [showLanding,      setShowLanding]       = useState(!_isDemoInit && loadResult === null);
+  // (#147). First-run users with nothing saved still see it. So do signed-in
+  // users (or a stored session still loading) on a browser with nothing saved:
+  // their portfolio comes from the account, not the guest landing (#272).
+  const [showLanding,      setShowLanding]       = useState(
+    !_isDemoInit && loadResult === null && getSessionState().status === 'guest',
+  );
   const [restoredFromBackup, setRestoredFromBackup] = useState<number | null>(
     loadResult?.source === 'backup' ? (loadResult.backupTs ?? Date.now()) : null,
   );
@@ -132,6 +138,7 @@ export default function App() {
 
   // Signed-in mode only (no-op for guests and in demo mode): also save the
   // portfolio to the account and follow other devices' saves (src/sync/).
+  const signedIn = useSession().status === 'signedIn';
   const sync = usePortfolioSync({
     isDemoMode,
     getState: () => {
@@ -485,6 +492,7 @@ export default function App() {
             <DriftWordmark height={26} />
           </button>
           <div className="flex items-center gap-1.5">
+            <AccountMenu placement="header" />
             <button
               onClick={handleSave}
               title="Save portfolio as JSON"
@@ -707,8 +715,12 @@ export default function App() {
       <ConfirmDialog
         open={resetConfirmOpen}
         title="Clear all data?"
-        message="This clears all accounts, positions, and strategy settings. This cannot be undone."
-        confirmLabel="Reset"
+        message={
+          signedIn
+            ? 'This clears all accounts, positions, and strategy settings from your Drift account, on every device you use, not just this one. This cannot be undone.'
+            : 'This clears all accounts, positions, and strategy settings. This cannot be undone.'
+        }
+        confirmLabel={signedIn ? 'Clear everywhere' : 'Reset'}
         destructive
         onConfirm={confirmReset}
         onCancel={() => setResetConfirmOpen(false)}
