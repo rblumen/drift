@@ -107,3 +107,12 @@ describe('emailRedirectBase', () => {
     expect(emailRedirectBase({ origin: 'https://drift-git-x-team.vercel.app' })).toBe('https://drift-git-x-team.vercel.app');
   });
 });
+
+describe('totpIssuer', () => {
+  it('names production plainly and everything else as staging', async () => {
+    const { totpIssuer } = await import('./mfa');
+    expect(totpIssuer('drift.bayleaflabs.com')).toBe('Drift');
+    expect(totpIssuer('localhost')).toBe('[staging] Drift');
+    expect(totpIssuer('drift-git-main-team.vercel.app')).toBe('[staging] Drift');
+  });
+});

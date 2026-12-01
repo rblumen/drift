@@ -1,9 +1,11 @@
 // Shared layout for the M4 pages (sign-in, confirm, set password, profile,
-// waitlist): wordmark, a centered card, a way back to the app. Mobile-first
+// waitlist): wordmark, a centered card, and a visible "Back to Drift" link
+// (the wordmark also goes home, but people don't expect it to). Mobile-first
 // (spec §5.10). Brand tokens from tailwind.config.js.
 
 import type { ReactNode } from 'react';
 import { DriftWordmark } from '../Logo';
+import { IconChevronRight } from '../icons';
 import { navigate } from '../../routes';
 
 export function AuthShell({ title, children }: { title: string; children: ReactNode }) {
@@ -18,6 +20,14 @@ export function AuthShell({ title, children }: { title: string; children: ReactN
             onClick={e => { e.preventDefault(); navigate('home'); }}
           >
             <DriftWordmark height={26} />
+          </a>
+          <a
+            href="/"
+            className="ml-auto inline-flex items-center gap-1 rounded px-1.5 py-1 text-[13px] font-medium text-brand hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-300"
+            onClick={e => { e.preventDefault(); navigate('home'); }}
+          >
+            <IconChevronRight size={14} className="rotate-180" />
+            Back to Drift
           </a>
         </div>
       </header>

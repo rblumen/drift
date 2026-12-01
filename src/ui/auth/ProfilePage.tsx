@@ -18,6 +18,7 @@ import {
 import { NewPasswordForm } from './NewPasswordForm';
 import { QrCode } from './QrCode';
 import { useTotpGate } from './useTotpGate';
+import { totpIssuer } from './mfa';
 import { SignOutDialog } from '../account/SignOutDialog';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -153,7 +154,7 @@ function AuthenticatorApp() {
           await client.auth.mfa.unenroll({ factorId: f.id });
         }
       }
-      const { data, error: err } = await client.auth.mfa.enroll({ factorType: 'totp' });
+      const { data, error: err } = await client.auth.mfa.enroll({ factorType: 'totp', issuer: totpIssuer() });
       if (err) throw err;
       setEnrollment({ factorId: data.id, qrCode: data.totp.qr_code, secret: data.totp.secret });
     });

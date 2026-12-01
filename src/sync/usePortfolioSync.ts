@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useSession } from './session';
 import { getSupabase } from './supabaseClient';
+import { registerSaveBeforeSignOut } from './localData';
 import type { AppState } from '../ingest/schema';
 import type { MergeSection, MergeSide } from './merge';
 import type { RemoteStore, SyncSnapshot } from './remoteStore';
@@ -65,6 +66,7 @@ export function usePortfolioSync({ isDemoMode, getState, applyState }: Options):
     if (!active || userId === null) return;
     let cancelled = false;
     let created: RemoteStore | null = null;
+    let unregisterSave: (() => void) | null = null;
 
     void (async () => {
       const [mod, client] = await Promise.all([import('./remoteStore'), getSupabase()]);
@@ -83,7 +85,13 @@ export function usePortfolioSync({ isDemoMode, getState, applyState }: Options):
       });
       storeRef.current = created;
       setStore(created);
-      await created.start();
+      const store = created;
+      unregisterSave = registerSaveBeforeSignOut(async () => {
+        await store.flushNow();
+        // 'synced': started, nothing waiting, no failed save, no open conflict.
+        return store.getSnapshot().status === 'synced';
+      });
+      await store.start();
     })().catch(() => { /* client unavailable: the app stays local-only */ });
 
     const onOnline = () => { void storeRef.current?.retryNow(); };
@@ -97,6 +105,7 @@ export function usePortfolioSync({ isDemoMode, getState, applyState }: Options):
       cancelled = true;
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisible);
+      unregisterSave?.();
       created?.dispose();
       storeRef.current = null;
       setStore(null);
