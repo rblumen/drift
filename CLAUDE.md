@@ -47,6 +47,11 @@ A tool that rebalances investment holdings across multiple accounts (Empower, Sc
 - Keep the `[Unreleased]` section of `CHANGELOG.md` current. After any substantive change (new feature, bug fix, behavior change, notable refactor), add a brief entry under the appropriate subsection (`Added`, `Changed`, `Fixed`, `Removed`). Do this as part of the same commit as the code change — not as a separate step later.
 - Follow [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) format. Entries should describe user-visible impact, not implementation detail (e.g. "Add wash-sale warning flag to Results panel" not "added WASH_SALE_RISK to engine flags map").
 
+## Roadmap hygiene
+- `docs/roadmap.html` is the visual roadmap; its JSON data block is the only part to edit. It is also published as a private Artifact: https://claude.ai/artifact/FAG8Puj81gKefCb7tsa2jj
+- Update it in the same PR whenever a milestone or gate changes status, a milestone PR merges or opens, an exit criterion is met, or `docs/v1/` changes the plan (add a dated `planChanges` entry for plan changes). Bump `updated`. Tick the M5 `landmark.needs` items (`"done": true`) as they land: that banner tells the user when personal-use account linking is ready.
+- After the PR merges, republish the Artifact from the merged file (Artifact tool, `url` above). `docs/roadmap.test.ts` fails if the track drifts from the build plan's milestone/gate headings.
+
 ## Test hygiene
 - **Every engine bug fix adds a regression scenario.** When you fix an engine bug, add a `*.scenario.json` fixture under `src/engine/scenarios/regressions/`, named for the issue (e.g. `issue-57-projected-off-target.scenario.json`). It must fail on the pre-fix engine and pass after — the scenario encodes the corrected behavior so the bug can never silently return. Add it in the same commit/PR as the fix. See `src/engine/scenarios/README.md` for the fixture format.
 
