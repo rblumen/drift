@@ -8,6 +8,10 @@ resources, and have no tracking.
 
 **Supabase → Authentication → Emails → Templates.** For each row, set the
 subject and paste the whole file into the message body (Source / HTML view).
+Copy from VS Code or GitHub's Raw view, not through Windows PowerShell 5.1,
+which reads the files in the wrong encoding. The files are plain ASCII
+(punctuation is written as HTML entities such as `&rsquo;`), so keep them that
+way when editing.
 
 | Supabase template | Subject | File |
 |---|---|---|
