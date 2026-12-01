@@ -125,3 +125,14 @@ describe('AccountsPanel owner labels', () => {
     expect(text()).toContain('Add the people in your household');
   });
 });
+
+describe('AccountsPanel with no accounts', () => {
+  it('offers + Add account, which opens the new-account form', async () => {
+    await render([], []);
+    expect(text()).toContain('No accounts yet');
+    await act(async () => { button('+ Add account').click(); });
+    expect(text()).toContain('New account');
+    expect(container!.querySelector('input[aria-label="Account name"]')).not.toBeNull();
+    expect(text()).not.toContain('No accounts yet');
+  });
+});

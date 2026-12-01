@@ -692,9 +692,14 @@ export function AccountsPanel({ accounts, setAccounts, people, setPeople, onDele
       {accounts.length === 0 && !showAdd && (
         <div className="py-8 text-center border border-dashed border-line rounded-xl flex flex-col items-center gap-3">
           <p className="text-sm text-muted-1">No accounts yet. Add one to get started.</p>
-          <button onClick={onLoadSample} className={btnTintedInfo}>
-            Load sample portfolio
-          </button>
+          <div className="flex flex-wrap justify-center gap-2">
+            <button onClick={() => { setShowAdd(true); setEditingId(null); }} className={btnTintedInfo}>
+              + Add account
+            </button>
+            <button onClick={onLoadSample} className={btnGhostCompact}>
+              Load sample portfolio
+            </button>
+          </div>
         </div>
       )}
 
