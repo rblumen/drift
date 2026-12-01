@@ -371,17 +371,24 @@ describe('profile page', () => {
     expect(container.textContent).toContain(EMAIL);
     const go = vi.spyOn(afterSignOut, 'go').mockImplementation(() => {});
     await click('Sign out');
-    await click('Keep copy and sign out');
     expect(client.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
     expect(go).toHaveBeenCalled();
     go.mockRestore();
+  });
+
+  it('has a visible way back to the app', async () => {
+    await signedIn();
+    await render(<ProfilePage />);
+    const back = [...container.querySelectorAll('a')].find(l => l.textContent?.trim() === 'Back to Drift')!;
+    await act(async () => { back.click(); });
+    expect(window.location.pathname).toBe('/');
   });
 
   it('enrolls an authenticator app: QR code, secret, then a code', async () => {
     await signedIn();
     await render(<ProfilePage />);
     await click('Add an authenticator app');
-    expect(client.auth.mfa.enroll).toHaveBeenCalledWith({ factorType: 'totp' });
+    expect(client.auth.mfa.enroll).toHaveBeenCalledWith({ factorType: 'totp', issuer: '[staging] Drift' });
     expect(container.textContent).toContain('JBSWY3DPEHPK3PXP');
     const qr = container.querySelector('[role="img"] svg');
     expect(qr?.querySelector('rect')?.getAttribute('fill')).toBe('black');

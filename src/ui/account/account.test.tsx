@@ -111,32 +111,22 @@ describe('AccountMenu', () => {
 });
 
 describe('sign out', () => {
-  async function openSignOut() {
+  async function clickSignOut() {
     await render();
     await act(async () => { menuButton()!.click(); });
     await act(async () => { buttonNamed('Sign out')!.click(); });
-    expect(document.querySelector('[role="alertdialog"]')).not.toBeNull();
-  }
-
-  it('keep copy: signs out and leaves this browser’s portfolio', async () => {
-    saveState({ ...DEFAULT_APP_STATE, freeCash: 5 });
-    await openSignOut();
-    await act(async () => { buttonNamed('Keep copy and sign out')!.click(); });
     await flush();
-    expect(signOut).toHaveBeenCalled();
-    expect(localStorage.getItem('rebalancer-v1')).not.toBeNull();
-    expect(go).toHaveBeenCalled();
-  });
+  }
+  const dialog = () => document.querySelector('[role="alertdialog"]');
 
-  it('remove copy: signs out and clears the portfolio, backups and sync data', async () => {
+  it('signs out at once and clears the portfolio, backups and sync data', async () => {
     saveState({ ...DEFAULT_APP_STATE, freeCash: 5 });
     saveBackup({ ...DEFAULT_APP_STATE, freeCash: 5 });
-    writeSyncMeta({ userId: 'u1', portfolioId: 'p1', revision: 1, base: DEFAULT_APP_STATE });
+    writeSyncMeta({ userId: 'u1', portfolioId: 'p1', revision: 1, base: { ...DEFAULT_APP_STATE, freeCash: 5 } });
     localStorage.setItem('some-ui-preference', '1');
-    await openSignOut();
-    await act(async () => { buttonNamed('Remove copy and sign out')!.click(); });
-    await flush();
-    expect(signOut).toHaveBeenCalled();
+    await clickSignOut();
+    expect(dialog()).toBeNull();
+    expect(signOut).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem('rebalancer-v1')).toBeNull();
     expect(localStorage.getItem('rebalancer-v1-backups')).toBeNull();
     expect(localStorage.getItem(SYNC_META_KEY)).toBeNull();
@@ -145,29 +135,39 @@ describe('sign out', () => {
     expect(go).toHaveBeenCalled();
   });
 
-  it('a failed sign-out keeps everything and says so', async () => {
+  it('a failed sign-out keeps everything, says so, and can try again', async () => {
     saveState({ ...DEFAULT_APP_STATE, freeCash: 5 });
     signOut.mockRejectedValueOnce(new Error('offline'));
-    await openSignOut();
-    await act(async () => { buttonNamed('Remove copy and sign out')!.click(); });
-    await flush();
+    await clickSignOut();
     expect(localStorage.getItem('rebalancer-v1')).not.toBeNull();
     expect(go).not.toHaveBeenCalled();
-    expect(document.querySelector('[role="alert"]')?.textContent).toMatch(/Couldn't sign out/);
+    expect(dialog()!.textContent).toMatch(/Couldn't sign out/);
+    await act(async () => { buttonNamed('Try again')!.click(); });
+    await flush();
+    expect(localStorage.getItem('rebalancer-v1')).toBeNull();
+    expect(go).toHaveBeenCalled();
   });
 
-  it('warns when this browser has changes the account may not have', async () => {
+  it('asks first when this browser has changes the account may not have', async () => {
     writeSyncMeta({ userId: 'u1', portfolioId: 'p1', revision: 1, base: DEFAULT_APP_STATE });
     saveState({ ...DEFAULT_APP_STATE, freeCash: 5 });
-    await openSignOut();
-    expect(document.querySelector('[role="alertdialog"]')!.textContent).toMatch(/haven't reached your account/);
+    await clickSignOut();
+    expect(signOut).not.toHaveBeenCalled();
+    expect(dialog()!.textContent).toMatch(/haven't reached your Drift account/);
+    await act(async () => { buttonNamed('Sign out anyway')!.click(); });
+    await flush();
+    expect(signOut).toHaveBeenCalled();
+    expect(localStorage.getItem('rebalancer-v1')).toBeNull();
   });
 
-  it('Cancel closes without signing out', async () => {
-    await openSignOut();
+  it('Cancel on the warning keeps you signed in', async () => {
+    writeSyncMeta({ userId: 'u1', portfolioId: 'p1', revision: 1, base: DEFAULT_APP_STATE });
+    saveState({ ...DEFAULT_APP_STATE, freeCash: 5 });
+    await clickSignOut();
     await act(async () => { buttonNamed('Cancel')!.click(); });
-    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(dialog()).toBeNull();
     expect(signOut).not.toHaveBeenCalled();
+    expect(localStorage.getItem('rebalancer-v1')).not.toBeNull();
   });
 });
 
