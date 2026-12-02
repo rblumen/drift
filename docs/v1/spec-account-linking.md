@@ -389,8 +389,11 @@ secret key.
   - `user_secret_enc` (`v<n>:` + base64 of iv + ciphertext + tag);
   - `created_at`, `last_active_at`.
 - `removed_logins`: (`user_id`, `login_id`) PK, `removed_at`. Connections the user
-  removed. SnapTrade deletes asynchronously, so a sync may still see one; it is
-  skipped, so removed data never comes back.
+  removed. SnapTrade deletes asynchronously and de-dupes, so a sync may still see
+  one, and linking the same brokerage again before the deletion finishes returns
+  the old ID. It is skipped, and reported, until SnapTrade stops listing it;
+  then the record is dropped. After a day the sync asks SnapTrade to delete it
+  again. The UI asks the user to wait before re-linking.
 - `waitlist`: `id` PK, `email` citext, `interest` (`beta` | `premium`),
   unique (`email`, `interest`), `user_id` null → `auth.users` on delete set
   null, `price_variant` null, `note`, `heard_from`, `heard_from_detail`,
@@ -429,7 +432,7 @@ atomically.
 | `save_portfolio(portfolio_id, seen_revision, state, mappings jsonb)` | editor+ | Updates `state` only if `revision = seen_revision`, applies mapping changes (`account_id` per linked account), sets `updated_by`, increments revision. Returns the new revision, or a conflict carrying the current row. Creating an account and mapping to it are one call, so no mapping is orphaned |
 | `assign_account(linked_account_id, portfolio_id, owner_person_ids)` / `unassign_account(…)` | linker, editor+ in target | |
 | `move_account(linked_account_id, portfolio_id)` | editor+ (same household) or linker | |
-| `upsert_brokerage_data(user_id, logins jsonb, accounts jsonb)` | server (secret key) | Inserts or updates the user's logins and accounts. Another user's row fails the call; removed logins are skipped. Returns the account IDs written |
+| `upsert_brokerage_data(user_id, logins jsonb, accounts jsonb, listed_at)` | server (secret key) | Inserts or updates the user's logins and accounts. Another user's row fails the call; logins being removed are skipped. With a complete list (`listed_at`), removals SnapTrade no longer lists settle, and stored logins it no longer lists become `error` (holdings kept). Returns the IDs written, and what is missing, being removed or overdue |
 | `replace_holdings(user_id, linked_account_id, rows jsonb, as_of)` | server (secret key) | Checks the user is the linker. Deletes the account's holdings, inserts the new set and sets `last_synced_at`, in one transaction |
 | `delete_brokerage_login(user_id, login_id)` | server (secret key) | Records the removal in `removed_logins` and deletes the login (cascades) |
 | `require_session()` | user | The caller's ID, if the session satisfies MFA. Linking routes call it before any SnapTrade call, which RLS can't protect |
@@ -802,8 +805,8 @@ All endpoints except waitlist:
 
 | Endpoint | Behavior |
 |---|---|
-| `POST /snaptrade/connect` | Check the session (`require_session`). Commercial mode (M9): ensure a `snaptrade_users` row (register + store encrypted secret if missing). Return `{ url }` for the SnapTrade portal, read-only connection |
-| `POST /snaptrade/sync` | `begin_sync`; list the caller's logins and accounts; fetch positions (`getAllAccountPositions`) and balances (`getUserAccountBalance`) per account (accounts in parallel, max 4 at a time; never the deprecated `getUserHoldings`, §6.3); normalize (§6.1); upsert `brokerage_logins`/`linked_accounts` (server-written columns only); `replace_holdings` per account, **skipping any account the normalizer returned with `last_synced_at: null`** (positions or balances missing), so a partial fetch never empties an account; a malformed reply counts as a failed fetch; `finish_sync`. Duplicate suggestions are M5b's (#286). Return `{ accounts, holdings, run }`. If the time budget (§6.2) runs out, finish as `partial`; the next run picks up the rest |
+| `POST /snaptrade/connect` | Check the session (`require_session`). Commercial mode (M9): ensure a `snaptrade_users` row (register + store encrypted secret if missing). Return `{ url }` for the SnapTrade portal, read-only connection. Body `{ reconnect? }` re-authenticates one of the caller's logins (404 if it isn't theirs) |
+| `POST /snaptrade/sync` | `begin_sync`; list the caller's logins and accounts; fetch positions (`getAllAccountPositions`) and balances (`getUserAccountBalance`) per account (accounts in parallel, max 4 at a time; never the deprecated `getUserHoldings`, §6.3); normalize (§6.1); upsert `brokerage_logins`/`linked_accounts` (server-written columns only); `replace_holdings` per account, **skipping any account the normalizer returned with `last_synced_at: null`** (positions or balances missing), so a partial fetch never empties an account; a malformed reply, or an account SnapTrade marks `holdings_unavailable` or whose first sync isn't finished, counts as unread; accounts longest without a sync go first, and a rate limit stops the run; `finish_sync`. Duplicate suggestions are M5b's (#286). Return `{ accounts, holdings, run }`. If the time budget (§6.2) runs out, finish as `partial`; the next run picks up the rest |
 | `GET /snaptrade/connections` | The caller's brokerage logins with status |
 | `DELETE /snaptrade/connections/:id` | Remove a login at SnapTrade, then record the removal and delete its rows (cascades accounts, assignments, holdings) |
 | `POST /households/:id/invites` | Owner only. Create invite (hashed token), send email. Body: `email`, `role` |
@@ -1043,8 +1046,8 @@ through logged maintainer access (D22).
   - **Role matrix:** for every table and RPC, actors non-member, viewer,
     editor, owner, and former member get exactly the access in
     `spec-households.md` R1.
-  - Nobody reads `snaptrade_users`, `waitlist`, `household_invites`, or
-    `rate_limits`.
+  - Nobody reads `snaptrade_users`, `waitlist`, `household_invites`,
+    `removed_logins`, or `rate_limits`.
   - A linked account can't be assigned to two portfolios in one household,
     but can be assigned in two households.
   - Duplicates from the same login, or spanning households, are rejected.
