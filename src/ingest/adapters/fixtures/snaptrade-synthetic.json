@@ -57,10 +57,6 @@
           {
             "instrument": { "kind": "option", "id": "sec-opt-1", "symbol": "VTI 261218C00300000" },
             "units": "1", "price": "2.5", "cost_basis": "250", "currency": "USD"
-          },
-          {
-            "instrument": { "kind": "stock", "id": "sec-bad-units", "symbol": "BADU", "description": "Bad units" },
-            "units": "N/A", "price": "10", "cost_basis": null, "currency": "USD"
           }
         ],
         "data_freshness": { "as_of": "2026-11-20T12:00:00Z" }

@@ -477,11 +477,12 @@ describe('brokerageWriter', () => {
     const account = { id: 'a1', login_id: LOGIN, institution: 'A', name: null, account_type: null, mask: null, last_synced_at: 'x', p_user_id: OTHER };
     expect(await w.upsert([], [account], 't')).toEqual({ loginIds: ['l1'], accountIds: ['a1'], missing: 2, removing: ['r1'], overdue: [] });
     expect(calls[0][1].p_listed_at).toBe('t');
-    await w.replaceHoldings('a1', [], '2026-12-01T00:00:00Z');
+    await w.replaceHoldings('a1', [], '2026-12-01T00:00:00Z', false);
     expect(await w.deleteLogin(LOGIN)).toBe(true);
     expect(calls.map(([fn, a]) => [fn, a.p_user_id])).toEqual([
       ['upsert_brokerage_data', OWNER], ['replace_holdings', OWNER], ['delete_brokerage_login', OWNER],
     ]);
+    expect(calls[1][1].p_complete).toBe(false);
     expect(calls[0][1].p_accounts).toEqual([{ id: 'a1', login_id: LOGIN, institution: 'A', name: null, account_type: null, mask: null }]);
   });
 

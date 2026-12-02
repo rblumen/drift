@@ -14,17 +14,22 @@
 // 3. normalizeSnapTrade; the server writes logins and accounts
 //    (upsert_brokerage_data, skipping connections the user removed), then
 //    replace_holdings for each account that normalized cleanly, which also moves
-//    its last_synced_at. An account whose
+//    its last_synced_at and whether they are complete. An account with anything
+//    unreadable in it, or whose
 //    positions or balances are missing keeps its stored holdings, so a partial
 //    fetch never empties an account.
 // 4. finish_sync with counts and a fixed error code: never amounts, tickers,
 //    names or SnapTrade text (§4.2 sync_runs, §8).
-// 5. Return the caller's linked accounts and holdings as now stored, plus the
-//    run, so the panel updates without a second request.
+// 5. Return the caller's linked accounts and holdings as now stored (null if only
+//    the read-back failed: they are saved, refresh), plus the run, so the panel updates without a second request.
 //
 // A connection SnapTrade reports as disabled is stored as `needs_reauth`, and one it
 // no longer lists as `error` (its holdings are kept). A connection the user removed
 // is skipped until SnapTrade finishes deleting it (`removal_pending`).
+// Something Drift doesn't support (options, crypto, shorts, margin debt, other
+// currencies) is left out: the account is stored with holdings_complete = false and
+// the run is `partial` (`positions_skipped`), never `ok`. An account that drops off
+// SnapTrade's list keeps its holdings (`account_missing`).
 // Duplicate-account suggestions are M5b's (#286).
 //
 // Responses: 200 { run, accounts, holdings } | 400 invalid_request | 401 |
@@ -51,6 +56,11 @@ import { userClient } from '../../_lib/supabase.js';
 export const SYNC_BUDGET_MS = 45_000;
 /** §6: accounts fetched in parallel, at most this many at a time. */
 export const SYNC_CONCURRENCY = 4;
+/** No holdings write starts later than this into the run. With the 15 s database
+ *  timeout, the run is finished inside its 120 s lease. */
+export const WRITE_DEADLINE_MS = 80_000;
+/** Overdue deletions retried per run, after it is finished. */
+const MAX_DELETION_RETRIES = 2;
 
 export type SyncTrigger = 'manual' | 'auto_on_open';
 export type SyncStatus = 'ok' | 'partial' | 'error';
@@ -63,7 +73,7 @@ export interface SyncRun {
 }
 
 /** A linked account as returned to the client. */
-export type StoredAccount = LinkedAccountRow;
+export type StoredAccount = LinkedAccountRow & { holdings_complete: boolean };
 /** A holding as returned to the client (as stored: no price). */
 export type StoredHolding = HoldingRow;
 
@@ -71,8 +81,8 @@ export type StoredHolding = HoldingRow;
  *  link.writer (the server, D7). */
 export interface SyncDb {
   beginSync(trigger: SyncTrigger, portfolioId: string | null): Promise<SyncRun>;
-  /** Account ID → last_synced_at, for the caller's stored accounts. */
-  lastSynced(userId: string): Promise<Map<string, string | null>>;
+  /** The caller's stored accounts, by ID. */
+  lastSynced(userId: string): Promise<Map<string, { lastSyncedAt: string | null; loginId: string }>>;
   finishSync(runId: number, status: SyncStatus, accountsSynced: number, snaptradeCalls: number, errorCode: string | null): Promise<void>;
   /** The caller's own linked accounts and their holdings, as stored. */
   stored(userId: string): Promise<{ accounts: StoredAccount[]; holdings: StoredHolding[] }>;
@@ -112,9 +122,10 @@ export async function parseSyncBody(request: Request): Promise<{ trigger: SyncTr
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
 
-/** Logins for connections that have no account in this run (no accounts at all,
- *  or every account skipped by the budget), so their status still updates. */
-function connectionOnlyLogins(connections: SnapTradeConnection[], known: Set<string>): BrokerageLoginRow[] {
+/** Logins come from the connection list alone, so one SnapTrade doesn't list is
+ *  never marked ok because an account still mentions it. */
+function connectionLogins(connections: SnapTradeConnection[]): BrokerageLoginRow[] {
+  const known = new Set<string>();
   const out: BrokerageLoginRow[] = [];
   for (const c of connections) {
     const id = str(c?.id);
@@ -134,8 +145,11 @@ export interface SyncOutcome {
   errorCode: string | null;
   accountsTotal: number;
   accountsSynced: number;
-  /** Accounts not started because the time budget or rate limit was hit. */
+  /** Accounts not fetched or not written because the time or rate limit was hit. */
   accountsDeferred: number;
+  /** Accounts stored without something Drift doesn't support. */
+  accountsIncomplete: number;
+  overdue: string[];
   snaptradeCalls: number;
 }
 
@@ -166,11 +180,13 @@ export function createSyncHandler(deps: SyncDeps) {
       }
       // Longest-waiting first (never synced before all), so accounts left out when
       // the budget runs out are not left out again.
-      const age = (a: SnapTradeAccount) => Date.parse(lastSynced.get(a.id) ?? '') || 0;
-      const queue = accounts
-        .filter((a): a is SnapTradeAccount => str(a?.id) !== null)
-        .sort((a, b) => age(a) - age(b));
+      const age = (a: SnapTradeAccount) => Date.parse(lastSynced.get(a.id)?.lastSyncedAt ?? '') || 0;
       const loginOf = (a: SnapTradeAccount) => str(a.brokerage_authorization) ?? '';
+      const listed = accounts.filter((a): a is SnapTradeAccount => str(a?.id) !== null);
+      // The two lists are separate calls and can disagree. An account whose
+      // connection isn't listed waits, and then neither list counts as complete.
+      const queue = listed.filter(a => connById.has(loginOf(a))).sort((a, b) => age(a) - age(b));
+      const unlisted = listed.length - queue.length;
 
       // Fetch, SYNC_CONCURRENCY accounts at a time; stop starting new ones when
       // the budget is spent.
@@ -193,7 +209,7 @@ export function createSyncHandler(deps: SyncDeps) {
           }
           fetched.push({
             account,
-            connection: connById.get(loginOf(account)) ?? null,
+            connection: connById.get(loginOf(account)),
             positions: positions.status === 'fulfilled' ? positions.value : null,
             balances: balances.status === 'fulfilled' ? balances.value : null,
             fetchedAt: new Date(deps.now()).toISOString(),
@@ -203,23 +219,31 @@ export function createSyncHandler(deps: SyncDeps) {
       await Promise.all(Array.from({ length: Math.min(SYNC_CONCURRENCY, queue.length) }, worker));
 
       const normalized = normalizeSnapTrade(fetched);
-      const loginIds = new Set(normalized.logins.map(l => l.id));
-      const logins = [...normalized.logins, ...connectionOnlyLogins(connections, loginIds)];
-      const stored = await link.writer.upsert(logins, normalized.accounts, listedAt);
+      const logins = connectionLogins(connections);
+      const stored = await link.writer.upsert(logins, normalized.accounts, unlisted === 0 ? listedAt : null);
       const written = new Set(stored.accountIds);
       // Connections the user removed: SnapTrade may still list them for a while. The
       // database skips them, and they don't count towards the result.
       const removing = new Set(stored.removing);
       const gone = new Set(queue.filter(a => removing.has(loginOf(a))).map(a => a.id));
+      for (const id of normalized.excluded) gone.add(id); // practice accounts, lines of credit
+      const incomplete = new Set(normalized.incomplete);
 
       let synced = 0;
       let writeFailures = 0;
+      let unwritten = 0;
+      let incompleteStored = 0;
       for (const account of normalized.accounts) {
         if (account.last_synced_at === null || !written.has(account.id)) continue; // keep what's stored
+        if (deps.now() - started > WRITE_DEADLINE_MS) {
+          unwritten++;
+          continue;
+        }
         const rows = normalized.holdings.filter(h => h.linked_account_id === account.id);
         try {
-          await link.writer.replaceHoldings(account.id, rows, account.last_synced_at);
+          await link.writer.replaceHoldings(account.id, rows, account.last_synced_at, !incomplete.has(account.id));
           synced++;
+          if (incomplete.has(account.id)) incompleteStored++;
         } catch (err) {
           // Forbidden: the user removed the connection since the upsert above.
           if (err instanceof HttpError && err.code === 'forbidden') gone.add(account.id);
@@ -227,30 +251,36 @@ export function createSyncHandler(deps: SyncDeps) {
         }
       }
 
-      // Ask again for deletions SnapTrade hasn't finished after a day; the next sync
-      // retries a failure.
-      for (const id of stored.overdue) {
-        calls++;
-        await link.api.deleteConnection(id).catch(() => false);
-      }
+      // Stored accounts that dropped off SnapTrade's list while their connection is
+      // still on it (closed, or no longer readable). Their holdings are kept.
+      const listedIds = new Set(listed.map(a => a.id));
+      const missing = [...lastSynced].filter(([id, a]) =>
+        !listedIds.has(id) && connById.has(a.loginId) && !removing.has(a.loginId)).length;
 
-      const deferred = queue.slice(next).filter(a => !gone.has(a.id)).length;
-      const total = queue.length - gone.size;
+      const deferred = queue.slice(next).filter(a => !gone.has(a.id)).length + unwritten;
+      const total = queue.length - gone.size + unlisted;
       const notSynced = total - synced;
-      const status: SyncStatus = notSynced === 0 ? 'ok' : synced > 0 ? 'partial' : 'error';
+      const status: SyncStatus =
+        notSynced === 0 && missing === 0 && incompleteStored === 0 ? 'ok'
+        : synced > 0 || total === 0 ? 'partial'
+        : 'error';
       const errorCode =
         rateLimited ? 'snaptrade_rate_limited'
         : deferred > 0 ? 'time_budget'
         : writeFailures > 0 ? 'holdings_write_failed'
         : [...failed].some(id => !gone.has(id)) ? 'account_fetch_failed'
+        : unlisted > 0 ? 'lists_disagree'
         : notSynced > 0 ? 'account_unreadable'
+        : missing > 0 ? 'account_missing'
+        : incompleteStored > 0 ? 'positions_skipped'
         : logins.some(l => l.status === 'needs_reauth' && stored.loginIds.includes(l.id)) ? 'needs_reauth'
         : stored.missing > 0 ? 'connection_missing'
         : removing.size > 0 ? 'removal_pending'
         : null;
       outcome = {
         status, errorCode, accountsTotal: total, accountsSynced: synced,
-        accountsDeferred: deferred, snaptradeCalls: calls,
+        accountsDeferred: deferred, accountsIncomplete: incompleteStored, snaptradeCalls: calls,
+        overdue: stored.overdue,
       };
     } catch (err) {
       // Record the failure, then answer with the original error. If even this
@@ -264,17 +294,27 @@ export function createSyncHandler(deps: SyncDeps) {
       throw err;
     }
 
-    await db.finishSync(run.run_id, outcome.status, outcome.accountsSynced, outcome.snaptradeCalls, outcome.errorCode);
-    if (outcome.errorCode) ctx.setErrorCode(outcome.errorCode);
-    const stored = await db.stored(link.userId);
+    // The holdings are saved: from here, a failure must not look as if they weren't.
+    const finish = () =>
+      db.finishSync(run.run_id, outcome.status, outcome.accountsSynced, outcome.snaptradeCalls, outcome.errorCode);
+    let errorCode = outcome.errorCode;
+    await finish().catch(finish).catch(() => { errorCode ??= 'finish_failed'; });
+    // Ask again for deletions SnapTrade hasn't finished after a day; the next sync
+    // retries the rest.
+    for (const id of outcome.overdue.slice(0, MAX_DELETION_RETRIES)) {
+      await link.api.deleteConnection(id).catch(() => false);
+    }
+    if (errorCode) ctx.setErrorCode(errorCode);
+    const stored = await db.stored(link.userId).catch(() => ({ accounts: null, holdings: null }));
     return json({
       run: {
         id: run.run_id,
         status: outcome.status,
-        error_code: outcome.errorCode,
+        error_code: errorCode,
         accounts_total: outcome.accountsTotal,
         accounts_synced: outcome.accountsSynced,
         accounts_deferred: outcome.accountsDeferred,
+        accounts_incomplete: outcome.accountsIncomplete,
       },
       accounts: stored.accounts,
       holdings: stored.holdings,
@@ -284,7 +324,7 @@ export function createSyncHandler(deps: SyncDeps) {
 
 // ─── Supabase implementation (as the caller) ─────────────────────────────────
 
-const ACCOUNT_COLUMNS = 'id, login_id, institution, name, account_type, mask, last_synced_at';
+const ACCOUNT_COLUMNS = 'id, login_id, institution, name, account_type, mask, last_synced_at, holdings_complete';
 const HOLDING_COLUMNS =
   'linked_account_id, security_id, ticker, figi, kind, cusip, description, units, market_value, cost_basis, as_of';
 
@@ -295,6 +335,22 @@ const num = (v: unknown): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
+const PAGE = 1000;
+
+/** Every row: the API returns at most 1,000 at a time, without saying so. */
+async function allRows(
+  page: (from: number, to: number) => PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }>,
+): Promise<Record<string, unknown>[]> {
+  const out: Record<string, unknown>[] = [];
+  for (;;) {
+    const { data, error } = await page(out.length, out.length + PAGE - 1);
+    if (error) throw dbError(error);
+    const rows = (data ?? []) as Record<string, unknown>[];
+    out.push(...rows);
+    if (rows.length < PAGE) return out;
+  }
+}
+
 export function supabaseSyncDb(client: SupabaseClient): SyncDb {
   return {
     async beginSync(trigger, portfolioId) {
@@ -303,9 +359,10 @@ export function supabaseSyncDb(client: SupabaseClient): SyncDb {
       return data as SyncRun;
     },
     async lastSynced(userId) {
-      const { data, error } = await client.from('linked_accounts').select('id, last_synced_at').eq('user_id', userId);
+      const { data, error } = await client.from('linked_accounts').select('id, login_id, last_synced_at').eq('user_id', userId);
       if (error) throw dbError(error);
-      return new Map(((data ?? []) as { id: string; last_synced_at: string | null }[]).map(a => [a.id, a.last_synced_at]));
+      return new Map(((data ?? []) as { id: string; login_id: string; last_synced_at: string | null }[])
+        .map(a => [a.id, { lastSyncedAt: a.last_synced_at, loginId: a.login_id }]));
     },
     async finishSync(runId, status, accountsSynced, snaptradeCalls, errorCode) {
       const { error } = await client.rpc('finish_sync', {
@@ -315,24 +372,17 @@ export function supabaseSyncDb(client: SupabaseClient): SyncDb {
       if (error) throw dbError(error);
     },
     async stored(userId) {
-      const { data: accounts, error } = await client
-        .from('linked_accounts')
-        .select(ACCOUNT_COLUMNS)
-        .eq('user_id', userId)
-        .order('id');
-      if (error) throw dbError(error);
-      const ids = (accounts ?? []).map(a => (a as { id: string }).id);
+      const accounts = await allRows((from, to) => client
+        .from('linked_accounts').select(ACCOUNT_COLUMNS).eq('user_id', userId)
+        .order('id').range(from, to));
+      const ids = accounts.map(a => a.id as string);
       if (ids.length === 0) return { accounts: [], holdings: [] };
-      const { data: holdings, error: hErr } = await client
-        .from('holdings')
-        .select(HOLDING_COLUMNS)
-        .in('linked_account_id', ids)
-        .order('linked_account_id')
-        .order('security_id');
-      if (hErr) throw dbError(hErr);
+      const holdings = await allRows((from, to) => client
+        .from('holdings').select(HOLDING_COLUMNS).in('linked_account_id', ids)
+        .order('linked_account_id').order('security_id').range(from, to));
       return {
-        accounts: (accounts ?? []) as StoredAccount[],
-        holdings: ((holdings ?? []) as Record<string, unknown>[]).map(h => ({
+        accounts: accounts as unknown as StoredAccount[],
+        holdings: holdings.map(h => ({
           ...(h as unknown as StoredHolding),
           units: num(h.units),
           market_value: num(h.market_value) ?? 0,

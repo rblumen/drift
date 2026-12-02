@@ -29,8 +29,9 @@ export interface BrokerageWriter {
    *  SnapTrade listed at that time, so removals can settle and vanished logins be
    *  flagged; null for an incomplete list. */
   upsert(logins: BrokerageLoginRow[], accounts: LinkedAccountRow[], listedAt: string | null): Promise<UpsertResult>;
-  /** Replaces one account's holdings and its last_synced_at, together. */
-  replaceHoldings(accountId: string, rows: HoldingRow[], asOf: string): Promise<void>;
+  /** Replaces one account's holdings, its last_synced_at and whether they are
+   *  complete, together. Data older than what is stored is ignored. */
+  replaceHoldings(accountId: string, rows: HoldingRow[], asOf: string, complete: boolean): Promise<void>;
   /** Removes a login; true when a row was deleted. */
   deleteLogin(loginId: string): Promise<boolean>;
 }
@@ -68,7 +69,7 @@ export function brokerageWriter(
         overdue: ids(r?.overdue),
       };
     },
-    async replaceHoldings(accountId, rows, asOf) {
+    async replaceHoldings(accountId, rows, asOf, complete) {
       await call('replace_holdings', {
         p_linked_account_id: accountId,
         p_rows: rows.map(h => ({
@@ -76,6 +77,7 @@ export function brokerageWriter(
           description: h.description, units: h.units, market_value: h.market_value, cost_basis: h.cost_basis,
         })),
         p_as_of: asOf,
+        p_complete: complete,
       });
     },
     async deleteLogin(loginId) {

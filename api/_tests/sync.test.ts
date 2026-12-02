@@ -20,6 +20,7 @@ import {
   parseSyncBody,
   SYNC_BUDGET_MS,
   SYNC_CONCURRENCY,
+  supabaseSyncDb,
   type SyncDb,
   type SyncDeps,
   type SyncStatus,
@@ -32,9 +33,9 @@ const T0 = Date.parse('2026-12-01T12:00:00Z');
 
 interface SyncBody {
   error?: string;
-  run: { id: number; status: string; error_code: string | null; accounts_total: number; accounts_synced: number; accounts_deferred: number };
-  accounts: unknown[];
-  holdings: unknown[];
+  run: { id: number; status: string; error_code: string | null; accounts_total: number; accounts_synced: number; accounts_deferred: number; accounts_incomplete: number };
+  accounts: unknown[] | null;
+  holdings: unknown[] | null;
 }
 
 // ─── Fakes ───────────────────────────────────────────────────────────────────
@@ -62,7 +63,7 @@ class FakeDb implements SyncDb, BrokerageWriter {
   overdue: string[] = [];
   deleted: string[] = [];
   async lastSynced() {
-    return new Map([...this.accounts.values()].map(a => [a.id, a.last_synced_at] as const));
+    return new Map([...this.accounts.values()].map(a => [a.id, { lastSyncedAt: a.last_synced_at, loginId: a.login_id }] as const));
   }
   async upsert(logins: BrokerageLoginRow[], accounts: LinkedAccountRow[], listedAt: string | null) {
     this.upserts++;
@@ -82,7 +83,11 @@ class FakeDb implements SyncDb, BrokerageWriter {
     };
   }
   async deleteLogin(id: string) { this.deleted.push(id); return true; }
-  async replaceHoldings(accountId: string, rows: HoldingRow[], asOf: string) {
+  complete = new Map<string, boolean>();
+  async replaceHoldings(accountId: string, rows: HoldingRow[], asOf: string, complete: boolean) {
+    const prev = this.accounts.get(accountId)?.last_synced_at ?? null;
+    if (prev !== null && Date.parse(asOf) < Date.parse(prev)) return; // as the database does
+    this.complete.set(accountId, complete);
     if (this.failReplaceFor.has(accountId)) throw new HttpError(503, 'db_unavailable');
     this.holdings.set(accountId, rows);
     this.accounts.get(accountId)!.last_synced_at = asOf;
@@ -94,7 +99,7 @@ class FakeDb implements SyncDb, BrokerageWriter {
   }
   async stored() {
     return {
-      accounts: [...this.accounts.values()],
+      accounts: [...this.accounts.values()].map(a => ({ ...a, holdings_complete: this.complete.get(a.id) ?? true })),
       holdings: [...this.holdings.values()].flat(),
     };
   }
@@ -173,7 +178,7 @@ describe('POST /api/v1/snaptrade/sync', () => {
     expect(res.body.run).toMatchObject({ id: 1, status: 'ok', error_code: null, accounts_total: 2, accounts_synced: 2, accounts_deferred: 0 });
     expect(db.runs[0]).toMatchObject({ status: 'ok', accountsSynced: 2, calls: 6, errorCode: null });
     expect([...db.logins.values()]).toEqual([{ id: 'login-1', institution: 'Brokerage A', status: 'ok' }]);
-    expect(db.accounts.get('a1')).toMatchObject({ login_id: 'login-1', mask: '00a1', last_synced_at: '2026-12-01T11:00:00Z' });
+    expect(db.accounts.get('a1')).toMatchObject({ login_id: 'login-1', mask: '00a1', last_synced_at: '2026-12-01T11:00:00.000Z' });
     expect(db.holdings.get('a1')!.map(h => [h.security_id, h.market_value])).toEqual([['CASH:USD', 50], ['sec-a1', 1000]]);
     expect(res.body.accounts).toHaveLength(2);
     expect(res.body.holdings).toHaveLength(4);
@@ -305,18 +310,20 @@ describe('POST /api/v1/snaptrade/sync', () => {
   it('a holdings write failure for one account leaves the others synced', async () => {
     const clock = { now: T0 };
     const db = new FakeDb(clock);
+    await setup({ db, clock }).sync();
     db.failReplaceFor.add('a1');
-    const { sync } = setup({ db, clock });
+    const { sync } = setup({ db, clock, api: { positions: vi.fn(async (id: string) => ({ ...positionsFor(id), data_freshness: { as_of: '2026-12-01T11:30:00Z' } })) } });
     const res = await sync();
     expect(res.body.run).toMatchObject({ status: 'partial', error_code: 'holdings_write_failed', accounts_synced: 1 });
-    expect(db.accounts.get('a1')!.last_synced_at).toBeNull(); // never claims holdings that weren't written
+    expect(db.holdings.get('a1')).toHaveLength(2);
+    expect(db.accounts.get('a1')!.last_synced_at).toBe('2026-12-01T11:00:00.000Z'); // never claims holdings that weren't written
   });
 
   it('a connection the user removed stays removed, and the rest syncs ok', async () => {
     const clock = { now: T0 };
     const db = new FakeDb(clock);
     db.removedLogins.add('login-gone');
-    const { sync } = setup({ db, clock, accounts: [account('a1'), account('a2', 'login-gone')] });
+    const { sync } = setup({ db, clock, accounts: [account('a1'), account('a2', 'login-gone')], connections: [{ id: 'login-1' }, { id: 'login-gone' }] });
     const res = await sync();
     expect(res.body.run).toMatchObject({ status: 'ok', accounts_total: 1, accounts_synced: 1 });
     expect(db.accounts.has('a2') || db.holdings.has('a2') || db.logins.has('login-gone')).toBe(false);
@@ -336,7 +343,7 @@ describe('POST /api/v1/snaptrade/sync', () => {
     const res = await sync();
     expect(res.body.run).toMatchObject({ status: 'error', error_code: 'account_unreadable' });
     expect(db.holdings.get('a1')).toHaveLength(2);
-    expect(db.accounts.get('a1')!.last_synced_at).toBe('2026-12-01T11:00:00Z');
+    expect(db.accounts.get('a1')!.last_synced_at).toBe('2026-12-01T11:00:00.000Z');
   });
 
   it('a connection SnapTrade no longer lists is marked error, and reported', async () => {
@@ -390,6 +397,100 @@ describe('POST /api/v1/snaptrade/sync', () => {
     expect(positions.mock.calls.length).toBeLessThanOrEqual(SYNC_CONCURRENCY);
   });
 
+  it('one unreadable position keeps the whole account as it was, and the run says so', async () => {
+    const clock = { now: T0 };
+    const db = new FakeDb(clock);
+    await setup({ db, clock, accounts: [account('a1')] }).sync();
+    const before = db.holdings.get('a1');
+    const bad = { results: [...positionsFor('a1').results, { instrument: { kind: 'etf', id: 'x', symbol: 'X' }, units: '5', price: null }], data_freshness: { as_of: '2026-12-01T11:30:00Z' } };
+    const res = await setup({ db, clock, accounts: [account('a1')], api: { positions: vi.fn(async () => bad) } }).sync();
+    expect(res.body.run).toMatchObject({ status: 'error', error_code: 'account_unreadable' });
+    expect(db.holdings.get('a1')).toBe(before);
+    expect(db.accounts.get('a1')!.last_synced_at).toBe('2026-12-01T11:00:00.000Z');
+  });
+
+  it('an account with something unsupported is stored but incomplete, and the run is never ok', async () => {
+    const opt = { results: [...positionsFor('a1').results, { instrument: { kind: 'option', id: 'o' }, units: '1', price: '5' }], data_freshness: { as_of: '2026-12-01T11:00:00Z' } };
+    const { sync, db } = setup({ api: { positions: vi.fn(async (id: string) => (id === 'a1' ? opt : positionsFor(id))) } });
+    const res = await sync();
+    expect(res.body.run).toMatchObject({ status: 'partial', error_code: 'positions_skipped', accounts_synced: 2, accounts_incomplete: 1 });
+    expect(Object.fromEntries(db.complete)).toEqual({ a1: false, a2: true });
+    expect(res.body.accounts).toContainEqual(expect.objectContaining({ id: 'a1', holdings_complete: false }));
+  });
+
+  it('paper and credit accounts are ignored, not failures', async () => {
+    const { sync, db } = setup({ accounts: [account('a1'), { ...account('p'), is_paper: true }] });
+    expect((await sync()).body.run).toMatchObject({ status: 'ok', accounts_total: 1 });
+    expect(db.accounts.has('p')).toBe(false);
+  });
+
+  it('an account that drops off SnapTrade\'s list is reported, with its holdings kept', async () => {
+    const clock = { now: T0 };
+    const db = new FakeDb(clock);
+    await setup({ db, clock }).sync();
+    for (const accounts of [[account('a1')], []]) {
+      const res = await setup({ db, clock, accounts }).sync();
+      expect(res.body.run).toMatchObject({ status: 'partial', error_code: 'account_missing' });
+    }
+    expect(db.holdings.get('a2')).toHaveLength(2);
+  });
+
+  it('lists that disagree: nothing is marked ok, missing or settled', async () => {
+    const clock = { now: T0 };
+    const db = new FakeDb(clock);
+    await setup({ db, clock, accounts: [account('a1')] }).sync();
+    db.logins.set('login-1', { id: 'login-1', institution: 'Brokerage A', status: 'needs_reauth' });
+    const { sync } = setup({ db, clock, accounts: [account('a1'), account('b1', 'login-2')], connections: [{ id: 'login-2' }] });
+    expect((await sync()).body.run).toMatchObject({ status: 'partial', error_code: 'lists_disagree', accounts_synced: 1 });
+    expect(db.logins.get('login-1')!.status).toBe('needs_reauth');
+    expect(db.listedAt).toBeNull();
+  });
+
+  it('no timestamp from SnapTrade: the account is unread, never stamped with our own time', async () => {
+    const { sync, db } = setup({ accounts: [account('a1')], api: { positions: vi.fn(async () => ({ results: [] })) } });
+    expect((await sync()).body.run).toMatchObject({ status: 'error', error_code: 'account_unreadable' });
+    expect(db.holdings.has('a1')).toBe(false);
+  });
+
+  it('stops writing well before its lease ends', async () => {
+    const clock = { now: T0 };
+    const db = new FakeDb(clock);
+    const accounts = Array.from({ length: 8 }, (_, i) => account(`a${i}`));
+    const write = db.replaceHoldings.bind(db);
+    let last = 0;
+    db.replaceHoldings = async (...args) => { last = clock.now; clock.now += 14_000; await write(...args); };
+    const res = await setup({ db, clock, accounts }).sync();
+    expect(last - T0).toBeLessThan(LEASE_MS - 25_000);
+    expect(res.body.run).toMatchObject({ status: 'partial', error_code: 'time_budget' });
+    expect(res.body.run.accounts_synced + res.body.run.accounts_deferred).toBe(8);
+  });
+
+  it('retries overdue deletions only after the run is finished, and only a few', async () => {
+    const clock = { now: T0 };
+    const db = new FakeDb(clock);
+    db.overdue = ['x1', 'x2', 'x3', 'x4'];
+    const deleteConnection = vi.fn(async () => { expect(db.runs[0].status).not.toBe('running'); return true; });
+    await setup({ db, clock, api: { deleteConnection } }).sync();
+    expect(deleteConnection).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failed finish or read-back does not hide that holdings were saved', async () => {
+    const clock = { now: T0 };
+    const once = new FakeDb(clock);
+    const finish = once.finishSync.bind(once);
+    let tries = 0;
+    once.finishSync = async (...args) => { if (++tries === 1) throw new HttpError(503, 'db_unavailable'); await finish(...args); };
+    expect((await setup({ db: once, clock }).sync()).body.run).toMatchObject({ status: 'ok', error_code: null });
+
+    const down = new FakeDb(clock);
+    down.finishSync = async () => { throw new HttpError(503, 'db_unavailable'); };
+    expect(await setup({ db: down, clock }).sync()).toMatchObject({ status: 200, body: { run: { status: 'ok', error_code: 'finish_failed' } } });
+
+    const blind = new FakeDb(clock);
+    blind.stored = async () => { throw new HttpError(503, 'db_unavailable'); };
+    expect(await setup({ db: blind, clock }).sync()).toMatchObject({ status: 200, body: { run: { status: 'ok' }, accounts: null, holdings: null } });
+  });
+
   it('no accounts is a clean, empty sync', async () => {
     const { sync } = setup({ accounts: [], connections: [] });
     const res = await sync();
@@ -400,6 +501,28 @@ describe('POST /api/v1/snaptrade/sync', () => {
     const { sync, db } = setup();
     expect((await sync(undefined, 'forged')).status).toBe(401);
     expect(db.runs).toEqual([]);
+  });
+});
+
+describe('supabaseSyncDb.stored', () => {
+  it('reads every row past the 1,000-row limit', async () => {
+    const total = 2300;
+    const client = {
+      from: (table: string) => {
+        const b = {
+          select: () => b, eq: () => b, in: () => b, order: () => b,
+          range: async (from: number, to: number) => ({
+            data: table === 'linked_accounts'
+              ? (from === 0 ? [{ id: 'a1' }] : [])
+              : Array.from({ length: Math.max(0, Math.min(to + 1, total, from + 1000) - from) }, (_, i) => ({ linked_account_id: 'a1', security_id: `s${from + i}`, market_value: '1' })),
+            error: null,
+          }),
+        };
+        return b;
+      },
+    } as unknown as Parameters<typeof supabaseSyncDb>[0];
+    const out = await supabaseSyncDb(client).stored(OWNER);
+    expect(new Set(out.holdings.map(h => h.security_id)).size).toBe(total);
   });
 });
 
