@@ -20,6 +20,44 @@ function oneAccount(
   };
 }
 
+describe('cost basis', () => {
+  it('SnapTrade reports it per share; the position total is stored', () => {
+    const out = normalizeSnapTrade([oneAccount([
+      { instrument: { kind: 'etf', id: 's1', symbol: 'VTI' }, units: '50', price: '200', cost_basis: '160' },
+    ])]);
+    expect(out.holdings[0]).toMatchObject({ market_value: 10000, cost_basis: 8000 });
+  });
+});
+
+describe('money-market funds also counted in cash', () => {
+  const fund = (value: number, o: object = { cash_equivalent: true }) => ({
+    instrument: { kind: 'mutualfund', id: `mm${value}`, symbol: 'MMKT' }, units: String(value), price: '1', ...o,
+  });
+  const run = (positions: SnapTradePosition[], cash: number) => {
+    const out = normalizeSnapTrade([oneAccount(positions, { balances: [{ currency: { code: 'USD' }, cash }] })]);
+    const of = (f: (h: { kind: string }) => boolean) => out.holdings.filter(f).reduce((s, h) => s + h.market_value, 0);
+    return { cash: of(h => h.kind === 'cash'), funds: of(h => h.kind !== 'cash'), incomplete: out.incomplete.length };
+  };
+
+  it.each([
+    ['cash equal to the fund', [fund(50000)], 50000, { cash: 0, funds: 50000, incomplete: 0 }],
+    ['cash beyond the fund', [fund(50000)], 50010.25, { cash: 10.25, funds: 50000, incomplete: 0 }],
+    ['two funds', [fund(300), fund(200)], 600, { cash: 100, funds: 500, incomplete: 0 }],
+    ['cash a rounding short of the fund', [fund(50000)], 49999.4, { cash: 0, funds: 50000, incomplete: 0 }],
+    ['cash clearly not including the fund', [fund(50000)], 0, { cash: 0, funds: 50000, incomplete: 0 }],
+    ['cash less than the fund: can\'t tell, so say so', [fund(50000)], 2000, { cash: 2000, funds: 50000, incomplete: 1 }],
+    ['flag missing, but cash equals the fund to the cent', [fund(50000, {})], 50000, { cash: 0, funds: 50000, incomplete: 0 }],
+    ['flag missing, cash differs', [fund(50000, {})], 700, { cash: 700, funds: 50000, incomplete: 0 }],
+    ['flagged false', [fund(500, { cash_equivalent: false })], 500, { cash: 500, funds: 500, incomplete: 0 }],
+  ] as [string, SnapTradePosition[], number, object][])('%s', (_n, positions, cash, expected) => {
+    expect(run(positions, cash)).toEqual(expected);
+  });
+
+  it('margin debt beside a fund is still reported', () => {
+    expect(run([fund(500)], -100)).toEqual({ cash: 0, funds: 500, incomplete: 1 });
+  });
+});
+
 describe('holdings SnapTrade has not read', () => {
   it.each([{ holdings_unavailable: true }, { initial_sync_completed: false }])('%j: the account keeps its stored holdings', flags => {
     const data = oneAccount([]);
@@ -90,7 +128,7 @@ describe('normalizeSnapTrade — synthetic fixture', () => {
     expect(vti).toEqual({
       linked_account_id: 'acct-roth-0001', security_id: 'sec-vti', ticker: 'VTI',
       figi: 'BBG000000VTI', kind: 'etf', cusip: null, description: 'Total Stock Market ETF',
-      units: 50.5, market_value: 10100, cost_basis: 8000, as_of: '2026-11-20T12:00:00.000Z',
+      units: 50.5, market_value: 10100, cost_basis: 8080, as_of: '2026-11-20T12:00:00.000Z',
     });
     expect(vti).not.toHaveProperty('price');
   });
@@ -135,7 +173,7 @@ describe('normalizeSnapTrade — synthetic fixture', () => {
 
   it('keeps errors free of amounts, names and account numbers', () => {
     const text = out.errors.join('\n');
-    for (const secret of ['Alex', 'Sam', '1234', 'XX0000', '50.5', '8000', 'Bad units', 'BADU']) {
+    for (const secret of ['Alex', 'Sam', '1234', 'XX0000', '50.5', '8080', 'Bad units', 'BADU']) {
       expect(text).not.toContain(secret);
     }
   });
@@ -260,7 +298,7 @@ describe('normalizeSnapTrade — edge cases', () => {
       { instrument: { kind: 'etf', id: 's2', symbol: 'BND' }, units: '1', price: '70' },
     ])]);
     expect(out.holdings).toEqual([
-      expect.objectContaining({ security_id: 's1', units: 3, market_value: 300, cost_basis: 240 }),
+      expect.objectContaining({ security_id: 's1', units: 3, market_value: 300, cost_basis: 390 }),
       // One lot without a basis: the aggregate is unknown.
       expect.objectContaining({ security_id: 's2', units: 2, market_value: 140, cost_basis: null }),
     ]);

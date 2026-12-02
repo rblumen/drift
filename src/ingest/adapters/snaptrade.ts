@@ -36,9 +36,10 @@ export interface SnapTradePosition {
   instrument?: SnapTradeInstrument | null;
   units?: SnapTradeDecimal;
   price?: SnapTradeDecimal;
+  /** Per share, not the position's total (checked on real accounts, #286). */
   cost_basis?: SnapTradeDecimal;
   currency?: string | null;
-  /** Sometimes missing; missing means false. Not used for classification. */
+  /** True: a money-market fund SnapTrade also counts in the cash balance. */
   cash_equivalent?: boolean | null;
 }
 
@@ -249,6 +250,38 @@ function combine(a: HoldingRow, b: HoldingRow): HoldingRow {
   };
 }
 
+/**
+ * What is left of a dollar cash balance once money-market funds SnapTrade also
+ * counts in it are taken out; the funds stay as positions. SnapTrade flags them
+ * `cash_equivalent`. An unflagged $1 fund counts too when it matches the cash to the
+ * cent. `unclear` when the cash covers only part of the flagged funds.
+ */
+function cashBeyondFunds(cash: number, results: SnapTradePosition[]): { cash: number; unclear: boolean } {
+  let flagged = 0;
+  let unflagged = 0;
+  for (const p of results) {
+    const kind = str(p?.instrument?.kind)?.toLowerCase();
+    const ccy = str(p?.currency);
+    if (kind === 'cash' || (ccy !== null && ccy.toUpperCase() !== 'USD')) continue;
+    const units = parseDecimal(p?.units);
+    const price = parseDecimal(p?.price);
+    const value = (units ?? NaN) * (price ?? NaN);
+    if (!(value > 0)) continue;
+    if (p.cash_equivalent === true) flagged += value;
+    else if (p.cash_equivalent !== false && kind === 'mutualfund' && price === 1) unflagged += value;
+  }
+  if (cash <= 0) return { cash, unclear: false };
+  let left = cash;
+  if (flagged > 0) {
+    left = cash - flagged;
+    if (left < -Math.max(1, flagged * 0.001)) return { cash, unclear: true };
+    // Rounding: funds and cash are priced separately.
+    if (left < 0.005) left = 0;
+  }
+  if (unflagged > 0 && Math.abs(left - unflagged) < 0.005) left = 0;
+  return { cash: left, unclear: false };
+}
+
 // ─── Normalization ───────────────────────────────────────────────────────────
 
 /**
@@ -263,7 +296,7 @@ function combine(a: HoldingRow, b: HoldingRow): HoldingRow {
  *   makes the whole account unread: dropping one position would look like a sale.
  *   An unreadable cost basis is only dropped, since values don't depend on it.
  * - Cash comes from the balances response, one `CASH:<currency>` holding per
- *   currency with non-zero cash. A `kind: cash` position is used only for a currency
+ *   currency with non-zero cash, less any money-market funds it also counts. A `kind: cash` position is used only for a currency
  *   the balances response doesn't report, so cash is never counted twice.
  * - An account whose positions or balances response is missing, whose holdings
  *   SnapTrade says it can't read or hasn't read yet, or that has no usable
@@ -397,10 +430,13 @@ export function normalizeSnapTrade(accounts: SnapTradeAccountData[]): SnapTradeN
         skip(`account ${accountId}: ${cashKey(ccy)} is not in dollars; skipped`);
         continue;
       }
+      const beyond = cashBeyondFunds(cash, positions.results);
+      if (beyond.unclear) skip(`account ${accountId}: ${cashKey(ccy)} may include part of a money-market fund`);
+      if (beyond.cash === 0) continue;
       const row: HoldingRow = {
         linked_account_id: accountId, security_id: cashKey(ccy), ticker: cashKey(ccy),
         figi: null, kind: 'cash', cusip: null, description: null,
-        units: cash, market_value: cash, cost_basis: null, as_of: asOf,
+        units: beyond.cash, market_value: beyond.cash, cost_basis: null, as_of: asOf,
       };
       if (failsPositionSchema(row)) {
         skip(`account ${accountId}: ${cashKey(ccy)} cash is negative; skipped`);
@@ -471,7 +507,7 @@ export function normalizeSnapTrade(accounts: SnapTradeAccountData[]): SnapTradeN
         description: str(inst?.description),
         units,
         market_value: units * price,
-        cost_basis: costBasis,
+        cost_basis: costBasis === null ? null : costBasis * units,
         as_of: asOf,
       };
       if (failsPositionSchema(row)) {
