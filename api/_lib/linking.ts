@@ -57,6 +57,8 @@ export interface LinkingContext {
   api: SnapTradeApi;
   db: LinkingDb;
   writer: BrokerageWriter;
+  /** The caller's verified access token, for other caller-scoped clients. */
+  accessToken: string;
 }
 
 /** Authenticate the caller and check linking access; 401 / 403 otherwise. */
@@ -72,7 +74,7 @@ export async function linkingContext(
   requireLinkingAccess(userId, deps.mode(), deps.personalOwner());
   const db = deps.db(token);
   if ((await db.requireSession()) !== userId) throw new HttpError(401, 'auth_invalid');
-  return { userId, api: deps.api(), db, writer: deps.writer(userId) };
+  return { userId, api: deps.api(), db, writer: deps.writer(userId), accessToken: token };
 }
 
 export function supabaseLinkingDb(client: SupabaseClient): LinkingDb {

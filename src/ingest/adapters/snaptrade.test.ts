@@ -20,6 +20,23 @@ function oneAccount(
   };
 }
 
+describe('holdings SnapTrade has not read', () => {
+  it.each([{ holdings_unavailable: true }, { initial_sync_completed: false }])('%j: the account keeps its stored holdings', flags => {
+    const data = oneAccount([]);
+    data.account.sync_status = { holdings: { last_successful_sync: '2026-11-20T00:00:00Z', ...flags } };
+    const out = normalizeSnapTrade([data]);
+    expect(out.accounts[0].last_synced_at).toBeNull();
+    expect(out.errors).toHaveLength(1);
+  });
+
+  it.each([{ holdings_unavailable: false, initial_sync_completed: true }, { holdings_unavailable: null, initial_sync_completed: null }, {}])(
+    '%j: an empty account is really empty', flags => {
+      const data = oneAccount([]);
+      data.account.sync_status = { holdings: flags };
+      expect(normalizeSnapTrade([data]).accounts[0].last_synced_at).toBe('2026-11-20T00:00:00Z');
+    });
+});
+
 describe('parseDecimal', () => {
   it('parses decimal strings and finite numbers', () => {
     expect(parseDecimal('161.803')).toBe(161.803);

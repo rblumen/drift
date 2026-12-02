@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import type { AssetClass, Position, Account, Strategy } from '../engine/types';
-import { ALL_ASSET_CLASSES } from '../engine/types';
-import { CLASS_HIERARCHY } from '../engine/hierarchy';
-import { DEFAULT_PLACEMENT as ENGINE_DEFAULT_PLACEMENT } from '../engine/strategy';
+import { ALL_ASSET_CLASSES } from '../engine/types.js';
+import { CLASS_HIERARCHY } from '../engine/hierarchy.js';
+import { DEFAULT_PLACEMENT as ENGINE_DEFAULT_PLACEMENT } from '../engine/strategy.js';
 
 const ACCOUNT_TYPES = [
   'TAXABLE', 'TRADITIONAL_IRA', 'ROTH_IRA', 'FOUR_OH_ONE_K',

@@ -13,7 +13,7 @@
 // Error strings carry only IDs, kinds and reasons — never amounts, names, account
 // numbers or descriptions — so they are safe to put in `sync_runs` or a log (D21/D22).
 
-import { positionSchema } from '../schema';
+import { positionSchema } from '../schema.js';
 
 // ─── Input: minimal SnapTrade shapes ─────────────────────────────────────────
 
@@ -65,7 +65,13 @@ export interface SnapTradeAccount {
   /** Account status; can be null in real responses. Not used. */
   status?: string | null;
   sync_status?: {
-    holdings?: { last_successful_sync?: string | null } | null;
+    holdings?: {
+      last_successful_sync?: string | null;
+      /** False until SnapTrade has read the account once. */
+      initial_sync_completed?: boolean | null;
+      /** True when SnapTrade can't read the holdings: empty replies don't mean empty. */
+      holdings_unavailable?: boolean | null;
+    } | null;
   } | null;
 }
 
@@ -236,8 +242,9 @@ function combine(a: HoldingRow, b: HoldingRow): HoldingRow {
  * - Cash comes from the balances response, one `CASH:<currency>` holding per
  *   currency with non-zero cash. A `kind: cash` position is used only for a currency
  *   the balances response doesn't report, so cash is never counted twice.
- * - An account whose positions or balances response is missing, or that has no
- *   usable timestamp, gets its `linked_accounts` row (with `last_synced_at: null`)
+ * - An account whose positions or balances response is missing, whose holdings
+ *   SnapTrade says it can't read or hasn't read yet, or that has no usable
+ *   timestamp, gets its `linked_accounts` row (with `last_synced_at: null`)
  *   but no holdings, and an error, so a partial sync never looks like an emptied account.
  */
 export function normalizeSnapTrade(accounts: SnapTradeAccountData[]): SnapTradeNormalized {
@@ -288,6 +295,16 @@ export function normalizeSnapTrade(accounts: SnapTradeAccountData[]): SnapTradeN
       last_synced_at: null,
     };
     outAccounts.push(accountRow);
+
+    const holdingsStatus = acct.sync_status?.holdings;
+    if (holdingsStatus?.holdings_unavailable === true) {
+      errors.push(`account ${accountId}: holdings unavailable at SnapTrade; holdings not updated`);
+      continue;
+    }
+    if (holdingsStatus?.initial_sync_completed === false) {
+      errors.push(`account ${accountId}: first sync not finished at SnapTrade; holdings not updated`);
+      continue;
+    }
 
     const positions = data.positions;
     const balances = data.balances;
