@@ -75,7 +75,7 @@ docs, the UI, and the schema:
 |---|---|---|
 | D1 | Data + auth | **Supabase**: Postgres, Supabase Auth, Row-Level Security (RLS). Auth and the database are one system, so RLS enforces household isolation in the database itself. Standard Postgres keeps data portable. Open source and self-hostable |
 | D2 | Server code | **Vercel Functions** in `api/`: same project, repo, CI, and preview deploys as today. Vercel Cron available for later scheduled jobs. Function region co-located with the Supabase region |
-| D3 | Aggregator | **SnapTrade** for alpha and beta, on the free **Personal** key: the key belongs to the developer, so only the developer's Drift user can link, and the household's logins are linked through it (§6.4). Accepted limitation: beta users import or enter holdings by hand; linking is a Premium waitlist (D24). The server code keeps the Commercial design (one SnapTrade user per Drift user, `snaptrade_users`, D10), so switching is configuration plus registering users, not a rewrite. M0 confirmed coverage, workplace 401(k)s included (§6.3). Opening linking to anyone else needs a paid plan; which aggregator to use is decided at Gate 3 (D24, §10) |
+| D3 | Aggregator | **SnapTrade** for alpha and beta, on the free **Personal** key: the key belongs to the developer, so only the developer's Drift user can link, and the household's logins are linked through it (§6.4). Accepted limitation: beta users import or enter holdings by hand; linking is a Premium waitlist (D24). The data model keeps the Commercial design (one SnapTrade user per Drift user, `snaptrade_users`, D10); the code for it is built in M9 (#286). M0 confirmed coverage, workplace 401(k)s included (§6.3). Opening linking to anyone else needs a paid plan; which aggregator to use is decided at Gate 3 (D24, §10) |
 | D4 | Brokerage access | Read-only holdings, balances, and positions. No trading endpoints are called, and the code must not include them |
 | D5 | Login | **Email + password, plus magic link** (Supabase Auth). Password reset by email. **TOTP MFA available as an opt-in during the beta** (free in Supabase, and expected by the FTC Safeguards Rule; exploration §8). Required MFA is a public-launch decision |
 | D6 | Signup | **Alpha:** public signups disabled in Supabase; you invite yourself, and a **household owner** invites members into their own household (`spec-households.md` R2). The invite link lets them set a password. **Open beta (Gate 2):** public signup on, with email confirmation and Cloudflare Turnstile on the signup form, plus the per-IP rate limit. Household invites work the same way in both. Before Gate 2, visitors can leave their email to hear when the beta opens (§5.2) |
@@ -90,7 +90,7 @@ docs, the UI, and the schema:
 | D15 | Budget ceiling | **Alpha:** up to **$20/mo** (domain, plus room for a paid tier if a free one pauses or limits). **Beta:** confirmed at Gate 2; expect about **$50–65/mo** (Supabase Pro $25, Vercel Pro $20 because Hobby is for non-commercial use, postal address $5–15), with no aggregator cost because linking stays on the Personal key. **Premium:** set at Gate 3, where the paid aggregator plan (SnapTrade from $100/mo, or Plaid usage) is the main line item |
 | D16 | Households | Access is granted per **household** (owner / editor / viewer). A Drift user can belong to several households. A hard privacy boundary means a separate household under the same Drift user. Mine/hers/joint is a label, never an access boundary. Requirements: `spec-households.md` |
 | D17 | Supabase keys & tokens | Use the **new API keys** (`sb_publishable_…` in the browser, `sb_secret_…` on the server) and **asymmetric JWT signing keys** from day one. The legacy `anon`/`service_role` keys are being retired and can't be rotated. Functions verify access tokens locally against the project's JWKS (`jose`) |
-| D18 | Least privilege on the server | Functions act **as the user** (a Supabase client carrying the caller's token, so RLS applies). The secret key is used only for `snaptrade_users`, `waitlist`, rate limits, profile deletion, and the alert cron (§5.13), which has no user token |
+| D18 | Least privilege on the server | Functions act **as the user** (a Supabase client carrying the caller's token, so RLS applies). The secret key is used only for **writing synced brokerage rows** (D7), `snaptrade_users`, `waitlist`, rate limits, profile deletion, and the alert cron (§5.13), which has no user token. Synced rows come from a third party, so users can read theirs but never write them. That use is kept narrow: one server file may use the key for it, only to call three functions that check row ownership themselves, with the user ID from the verified token and never from a request body |
 | D19 | Environments | Two Supabase projects: **staging** (local dev and Vercel preview deploys) and **production** (production deploys only). Preview URLs are allowed as auth redirects in staging only. Real brokerage data only in production |
 | D20 | Second aggregator | **Plaid Investments** is the named alternative adapter. M0 removed the coverage trigger, but Plaid's pay-as-you-go pricing (no monthly minimum, billed per linked login; unverified until a spike) may beat SnapTrade's $100/mo floor at small scale; compared at Gate 3 (D24, §10). The pure-adapter design (§6.1) keeps a switch, or running both, to a new adapter plus server routes. Accounts no aggregator covers stay on CSV |
 | D21 | Error monitoring | **Sentry for `api/` only**, with `sendDefaultPii: false`, no request or response bodies, and a `beforeSend` that keeps only route, status, error type, and stack. No client-side SDK in the beta |
@@ -116,7 +116,7 @@ Browser (existing SPA)
 Vercel Functions (api/v1/)
  ├─ verify the JWT locally (JWKS); act as the user (RLS applies)
  ├─ SnapTrade calls with the server-only consumer key
- ├─ write brokerage data via security-definer RPCs (replace_holdings, …)
+ ├─ write brokerage data via server-only RPCs (replace_holdings, …)
  ├─ invites, membership, waitlist
  └─ Sentry (scrubbed)
             │
@@ -388,6 +388,9 @@ secret key.
   - `snaptrade_user_id` (random, never the email);
   - `user_secret_enc` (`v<n>:` + base64 of iv + ciphertext + tag);
   - `created_at`, `last_active_at`.
+- `removed_logins`: (`user_id`, `login_id`) PK, `removed_at`. Connections the user
+  removed. SnapTrade deletes asynchronously, so a sync may still see one; it is
+  skipped, so removed data never comes back.
 - `waitlist`: `id` PK, `email` citext, `interest` (`beta` | `premium`),
   unique (`email`, `interest`), `user_id` null → `auth.users` on delete set
   null, `price_variant` null, `note`, `heard_from`, `heard_from_detail`,
@@ -426,7 +429,10 @@ atomically.
 | `save_portfolio(portfolio_id, seen_revision, state, mappings jsonb)` | editor+ | Updates `state` only if `revision = seen_revision`, applies mapping changes (`account_id` per linked account), sets `updated_by`, increments revision. Returns the new revision, or a conflict carrying the current row. Creating an account and mapping to it are one call, so no mapping is orphaned |
 | `assign_account(linked_account_id, portfolio_id, owner_person_ids)` / `unassign_account(…)` | linker, editor+ in target | |
 | `move_account(linked_account_id, portfolio_id)` | editor+ (same household) or linker | |
-| `replace_holdings(linked_account_id, rows jsonb, as_of)` | server (user's token) | Checks the caller is the linker. Deletes the account's holdings and inserts the new set in one transaction |
+| `upsert_brokerage_data(user_id, logins jsonb, accounts jsonb)` | server (secret key) | Inserts or updates the user's logins and accounts. Another user's row fails the call; removed logins are skipped. Returns the account IDs written |
+| `replace_holdings(user_id, linked_account_id, rows jsonb, as_of)` | server (secret key) | Checks the user is the linker. Deletes the account's holdings, inserts the new set and sets `last_synced_at`, in one transaction |
+| `delete_brokerage_login(user_id, login_id)` | server (secret key) | Records the removal in `removed_logins` and deletes the login (cascades) |
+| `require_session()` | user | The caller's ID, if the session satisfies MFA. Linking routes call it before any SnapTrade call, which RLS can't protect |
 | `begin_sync(trigger, portfolio_id)` / `finish_sync(run_id, …)` | server (user's token) | Returns an existing unexpired `running` run instead of starting another |
 
 `composePositions` treats a `account_id` that no longer exists in
@@ -796,10 +802,10 @@ All endpoints except waitlist:
 
 | Endpoint | Behavior |
 |---|---|
-| `POST /snaptrade/connect` | Ensure a `snaptrade_users` row (register + store encrypted secret if missing; secret key). Return `{ url }` for the SnapTrade portal, read-only connection |
-| `POST /snaptrade/sync` | `begin_sync`; list the caller's logins and accounts; fetch positions (`getAllAccountPositions`) and balances (`getUserAccountBalance`) per account (accounts in parallel, max 4 at a time; never the deprecated `getUserHoldings`, §6.3); normalize (§6.1); upsert `brokerage_logins`/`linked_accounts` (server-written columns only); `replace_holdings` per account, **skipping any account the normalizer returned with `last_synced_at: null`** (positions or balances missing), so a partial fetch never empties an account; refresh duplicate suggestions; `finish_sync`. Return `{ accounts, holdings, run }`. If the time budget (§6.2) runs out, finish as `partial`; the next run picks up the rest |
+| `POST /snaptrade/connect` | Check the session (`require_session`). Commercial mode (M9): ensure a `snaptrade_users` row (register + store encrypted secret if missing). Return `{ url }` for the SnapTrade portal, read-only connection |
+| `POST /snaptrade/sync` | `begin_sync`; list the caller's logins and accounts; fetch positions (`getAllAccountPositions`) and balances (`getUserAccountBalance`) per account (accounts in parallel, max 4 at a time; never the deprecated `getUserHoldings`, §6.3); normalize (§6.1); upsert `brokerage_logins`/`linked_accounts` (server-written columns only); `replace_holdings` per account, **skipping any account the normalizer returned with `last_synced_at: null`** (positions or balances missing), so a partial fetch never empties an account; a malformed reply counts as a failed fetch; `finish_sync`. Duplicate suggestions are M5b's (#286). Return `{ accounts, holdings, run }`. If the time budget (§6.2) runs out, finish as `partial`; the next run picks up the rest |
 | `GET /snaptrade/connections` | The caller's brokerage logins with status |
-| `DELETE /snaptrade/connections/:id` | Remove a login at SnapTrade, then delete its rows (cascades accounts, assignments, holdings) |
+| `DELETE /snaptrade/connections/:id` | Remove a login at SnapTrade, then record the removal and delete its rows (cascades accounts, assignments, holdings) |
 | `POST /households/:id/invites` | Owner only. Create invite (hashed token), send email. Body: `email`, `role` |
 | `DELETE /households/:id/invites/:inviteId` | Owner only. Revoke |
 | `POST /invites/accept` | Body: token. Validates, adds membership, admits to the beta if the user is new |
@@ -817,7 +823,7 @@ All endpoints except waitlist:
 
 Helpers in `api/_lib/`: `auth.ts` (JWKS verification), `supabase.ts` (user-scoped
 client; separate `supabaseAdmin.ts` for the secret key, imported only by the
-connect, waitlist, rate-limit, and deletion routes), `snaptrade.ts`,
+brokerage writer, waitlist, rate-limit, and deletion code), `brokerageWriter.ts`, `snaptrade.ts`,
 `crypto.ts`, `rateLimit.ts`, `sentry.ts`.
 
 ### 6.1 Normalization: `src/ingest/adapters/snaptrade.ts`
@@ -912,7 +918,8 @@ Commercial link.
 D3 starts on SnapTrade's free Personal key, where the key itself is the
 SnapTrade user: calls take no `userId`/`userSecret`, and there is no
 register or delete-user call. The server supports this as a mode, set by
-`SNAPTRADE_MODE=personal`, without changing the data model:
+`SNAPTRADE_MODE=personal`, without changing the data model (the only mode built
+in M5; any other value is a configuration error):
 - **One linking user.** Only the Drift user named by
   `SNAPTRADE_PERSONAL_OWNER` (the developer's internal user ID) may call
   `/snaptrade/*`. Everyone else gets `403 linking_unavailable`, and the UI hides
@@ -927,7 +934,7 @@ register or delete-user call. The server supports this as a mode, set by
   use (§11 Q6). The Personal plan allows **20 accounts** in total.
 - **Deletion:** `DELETE /me` for the owner deletes their connections at
   SnapTrade (there is no SnapTrade user to delete).
-- **Switch to Commercial (M9, if Gate 3 opens Premium):** set `SNAPTRADE_MODE=commercial` and the Commercial
+- **Switch to Commercial (M9, if Gate 3 opens Premium):** build the mode, set `SNAPTRADE_MODE=commercial` and the Commercial
   keys, register a SnapTrade user per linking Drift user, and have each re-link.
   Logins linked under the Personal key don't carry over.
 
@@ -984,7 +991,7 @@ runbook §2); revisit it at Gate 2, when public signup opens.
 | Requirement | How |
 |---|---|
 | Household isolation | RLS on every table via `private.household_role`; writes through role-checking RPCs; CI role matrix (§9) |
-| Least privilege | Functions act as the user (D18). The secret key is imported only by the connect, waitlist, rate-limit, deletion, and alert-cron routes, and a CI grep enforces it |
+| Least privilege | Functions act as the user (D18). The secret key is imported only by the brokerage writer, waitlist, rate-limit, deletion, and alert-cron code, and a CI test enforces it |
 | Secrets never reach the browser | Only `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` are `VITE_`-prefixed. CI fails if `dist/` contains `sb_secret_`, a server env var name, or a key-shaped value |
 | Token verification | Local JWKS verification (D17); asymmetric signing keys, so the signing key can be rotated |
 | `userSecret` at rest | AES-256-GCM, random IV each time, versioned keyring `TOKEN_ENC_KEYS` (`v1:…,v2:…`). A re-encryption script runs on rotation. **Threat model:** this protects against a database-only leak (backups, dashboard access, SQL injection). It does **not** protect against a compromised Vercel project, which holds both the database secret and the encryption key |
@@ -1045,7 +1052,8 @@ through logged maintainer access (D22).
     the same account (no rows, counts, or duplicate suggestions).
   - Concurrent `save_portfolio` with the same revision: one wins, one gets a
     conflict.
-  - `replace_holdings` is atomic, and only the linker may call it.
+  - `replace_holdings` is atomic, only the server may call it, and only for the
+    linker's accounts.
   - An expired sync lease doesn't block a new run.
   - Deletion is idempotent and unassigns the user's accounts from shared
     households.
