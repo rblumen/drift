@@ -1,5 +1,6 @@
 // The secret-key Supabase client. It bypasses RLS, so it is for the D18 list only:
-// `snaptrade_users`, `waitlist`, rate limits, profile deletion, and the alert cron.
+// synced brokerage writes (brokerageWriter.ts), `snaptrade_users`, `waitlist`, rate
+// limits, profile deletion, and the alert cron.
 //
 // Only the files in ADMIN_IMPORT_ALLOWLIST (api/_tests/guards.test.ts) may import
 // this module; CI fails otherwise. Add a file there only with a D18 reason.

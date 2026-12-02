@@ -331,7 +331,7 @@ login.
 | `TICKER_REF_KEY` | generate (§6) | generate (§6) | no | M3 |
 | `TOKEN_ENC_KEYS` | generate (§6) | generate (§6) | no | M3 (used from M5) |
 | `CRON_SECRET` | generate (§6) | generate (§6) | no | M3 (`/health` cron), M6c |
-| `SNAPTRADE_MODE` | `personal` | `personal` | no | M5 |
+| `SNAPTRADE_MODE` | — | `personal` | no | M5 |
 | `SNAPTRADE_CLIENT_ID` | — | Personal key client ID | no | M5 |
 | `SNAPTRADE_CONSUMER_KEY` | — | Personal key consumer key | no | M5 |
 | `SNAPTRADE_PERSONAL_OWNER` | — | your production Drift user ID | no | M5, after M4 creates your user |

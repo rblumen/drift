@@ -11,7 +11,7 @@
 -->
 <script type="application/json" id="roadmap-data">
 {
-  "updated": "2026-12-01",
+  "updated": "2026-12-02",
   "repo": "https://github.com/rblumen/drift",
   "goal": "Drift v1.0: sign-in, cross-device sync, brokerage linking and shared households, while guest mode keeps working with no signup.",
   "phases": [
@@ -65,15 +65,22 @@
         { "text": "A waitlist entry arrives in production", "done": true, "owner": "you" },
         { "text": "Production /api/v1/health reports production, db ok", "done": true, "owner": "you" }
       ] },
-    { "id": "M5", "type": "milestone", "phase": "personal", "title": "Linking", "status": "next",
+    { "id": "M5", "type": "milestone", "phase": "personal", "title": "Linking", "status": "active",
       "summary": "SnapTrade connect, assign, sync and reconnect in the Positions tab; engine runs on composed positions.",
+      "links": [{ "label": "#286", "url": "/issues/286" }],
+      "work": [
+        { "text": "Server foundation: server-only writes, SnapTrade client, connect and connections", "done": false, "ref": "PR 287" },
+        { "text": "Sync: leases, time budget, partial runs, needs re-authentication", "done": false },
+        { "text": "Client data: engine runs on composed positions", "done": false },
+        { "text": "Linked accounts UI in the Positions tab", "done": false }
+      ],
       "landmark": {
         "label": "Personal linking",
         "headline": "You can use Drift with your own linked accounts",
         "text": "When M5 exits, you link your own brokerages (SnapTrade Personal key) and rebalance from synced holdings in production, on desktop and phone.",
         "needs": [
           { "text": "M4 released to production; you sign in there", "owner": "you", "done": true },
-          { "text": "SnapTrade Personal key in Vercel env vars", "owner": "you" },
+          { "text": "SnapTrade Personal key in Vercel env vars (Production only)", "owner": "you", "done": true },
           { "text": "Linking built: connect, assign, sync, map, reconnect", "owner": "agent" },
           { "text": "Link → assign → sync → map → rebalance works with your real brokerages", "owner": "you" }
         ]
@@ -104,6 +111,8 @@
       "summary": "Only if Gate 3 says go: pick the aggregator on real prices, Commercial mode, consent step, billing if paid." }
   ],
   "planChanges": [
+    { "date": "2026-12-02", "text": "M5: after an independent review, only the server writes synced brokerage rows, through three narrow database functions (D18 amended)." },
+    { "date": "2026-12-01", "text": "M5 planned in #286: SnapTrade stays production-only (previews have linking off), duplicate-account suggestions move to M5b with households, and commercial mode waits for M9." },
     { "date": "2026-12-01", "text": "Stages renamed for what they deliver (Personal Drift, Ready for others, Demand check, Premium linking). Alpha and beta now name testing periods only." },
     { "date": "2026-11-30", "text": "M5b now opens with a design step: household flows and mockups you approve before any build." },
     { "date": "2026-11-29", "text": "M4 decisions: sign-in stays unlisted through the alpha; no terms gate until M6; guest loads no Supabase code." },
