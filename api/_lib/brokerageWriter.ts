@@ -13,13 +13,25 @@ import type { BrokerageLoginRow, HoldingRow, LinkedAccountRow } from '../../src/
 import { dbError } from './dbError.js';
 import { supabaseAdmin } from './supabaseAdmin.js';
 
+export interface UpsertResult {
+  /** What was written. Connections being removed are skipped. */
+  loginIds: string[];
+  accountIds: string[];
+  /** Stored logins SnapTrade no longer lists (now `error`). */
+  missing: number;
+  /** Removed logins SnapTrade still lists, and those to delete again. */
+  removing: string[];
+  overdue: string[];
+}
+
 export interface BrokerageWriter {
-  /** Stores logins and accounts; resolves with the account IDs written. Removed
-   *  connections are skipped, so they may be missing from the result. */
-  upsert(logins: BrokerageLoginRow[], accounts: LinkedAccountRow[]): Promise<string[]>;
+  /** Stores logins and accounts. `listedAt` says `logins` is every connection
+   *  SnapTrade listed at that time, so removals can settle and vanished logins be
+   *  flagged; null for an incomplete list. */
+  upsert(logins: BrokerageLoginRow[], accounts: LinkedAccountRow[], listedAt: string | null): Promise<UpsertResult>;
   /** Replaces one account's holdings and its last_synced_at, together. */
   replaceHoldings(accountId: string, rows: HoldingRow[], asOf: string): Promise<void>;
-  /** Removes a login for good; true when a row was deleted. */
+  /** Removes a login; true when a row was deleted. */
   deleteLogin(loginId: string): Promise<boolean>;
 }
 
@@ -37,16 +49,24 @@ export function brokerageWriter(
     return data;
   };
   return {
-    async upsert(logins, accounts) {
+    async upsert(logins, accounts, listedAt) {
       const data = await call('upsert_brokerage_data', {
         p_logins: logins.map(l => ({ id: l.id, institution: l.institution, status: l.status })),
         p_accounts: accounts.map(a => ({
           id: a.id, login_id: a.login_id, institution: a.institution,
           name: a.name, account_type: a.account_type, mask: a.mask,
         })),
+        p_listed_at: listedAt,
       });
-      const ids = (data as { account_ids?: unknown } | null)?.account_ids;
-      return Array.isArray(ids) ? (ids as string[]) : [];
+      const r = data as Record<string, unknown> | null;
+      const ids = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
+      return {
+        loginIds: ids(r?.login_ids),
+        accountIds: ids(r?.account_ids),
+        missing: Number(r?.missing ?? 0),
+        removing: ids(r?.removing),
+        overdue: ids(r?.overdue),
+      };
     },
     async replaceHoldings(accountId, rows, asOf) {
       await call('replace_holdings', {

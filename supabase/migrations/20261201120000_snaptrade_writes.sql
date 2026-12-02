@@ -13,7 +13,7 @@
 --   require_session()           authenticated: the caller's ID, MFA satisfied
 --   upsert_brokerage_data(...)  insert or update a user's logins and accounts
 --   replace_holdings(...)       replaces the M3 version (which used the user's token)
---   delete_brokerage_login(...) remove a login for good
+--   delete_brokerage_login(...) remove a login
 --
 -- Errors: 'forbidden' (42501) for a row that isn't p_user_id's, 'invalid_rows'
 -- / 'invalid_as_of' (22023) for bad input. Messages carry no user data.
@@ -40,8 +40,10 @@ $$;
 -- removed_logins: connections the user removed (server-only)
 -- ---------------------------------------------------------------------------
 -- SnapTrade deletes asynchronously, so a sync can still see a connection the
--- user just removed. upsert_brokerage_data skips these IDs, so removed data
--- never comes back. Linking again gives the connection a new ID.
+-- user just removed. upsert_brokerage_data skips these IDs while SnapTrade still
+-- lists them, and drops the record once it doesn't. SnapTrade de-dupes: linking
+-- the same brokerage again before its deletion finishes returns the old ID, which
+-- stays skipped (and is reported) until the removal settles.
 create table public.removed_logins (
   user_id uuid not null references auth.users (id) on delete cascade,
   login_id text not null,
@@ -75,23 +77,40 @@ $$;
 -- * A login or account belonging to another user fails the call ('forbidden').
 -- * An account's login must be the user's, in this call or already stored.
 -- * Removed logins, and their accounts, are skipped.
--- * Rows not in the payload are left alone.
--- Returns {"logins": n, "account_ids": [...]}: what was written.
-create function public.upsert_brokerage_data(p_user_id uuid, p_logins jsonb, p_accounts jsonb)
+-- * Rows not in the payload keep their data.
+-- * p_listed_at: p_logins is every connection SnapTrade listed at that time (null:
+--   not a complete list). Then removals SnapTrade no longer lists are settled, and
+--   stored logins it no longer lists become 'error' (kept, never deleted). Both
+--   ignore rows newer than 5 minutes before the list (clock skew, changes during
+--   the sync), and an empty list settles no removals.
+-- Returns what was written, and what needs attention:
+--   {"login_ids": [...], "account_ids": [...], "missing": n,
+--    "removing": [...], "overdue": [...]}
+-- removing: removed logins SnapTrade still lists. overdue: those removed over a
+-- day ago, whose deletion the server should request again.
+create function public.upsert_brokerage_data(
+  p_user_id uuid, p_logins jsonb, p_accounts jsonb, p_listed_at timestamptz)
 returns jsonb
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  v_logins integer;
+  v_login_ids jsonb;
   v_expected integer;
   v_ids jsonb;
+  v_missing integer := 0;
+  v_removing jsonb;
+  v_overdue jsonb;
+  v_before timestamptz := p_listed_at - interval '5 minutes';
 begin
   if p_user_id is null then
     raise exception 'forbidden' using errcode = '42501';
   end if;
   if coalesce(jsonb_typeof(p_logins), '') <> 'array' or coalesce(jsonb_typeof(p_accounts), '') <> 'array' then
+    raise exception 'invalid_rows' using errcode = '22023';
+  end if;
+  if p_listed_at is not null and not isfinite(p_listed_at) then
     raise exception 'invalid_rows' using errcode = '22023';
   end if;
   if jsonb_array_length(p_logins) > 200 or jsonb_array_length(p_accounts) > 1000
@@ -136,15 +155,30 @@ begin
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
-  insert into public.brokerage_logins as bl (id, user_id, institution, status)
-  select r.id, p_user_id, left(r.institution, 200), r.status
-  from jsonb_to_recordset(p_logins) as r(id text, institution text, status text)
-  where not exists (
-    select 1 from public.removed_logins rl where rl.user_id = p_user_id and rl.login_id = r.id)
-  on conflict (id) do update
-    set institution = excluded.institution, status = excluded.status
-    where bl.user_id = p_user_id;
-  get diagnostics v_logins = row_count;
+  if v_before is not null then
+    if jsonb_array_length(p_logins) > 0 then
+      delete from public.removed_logins rl
+      where rl.user_id = p_user_id and rl.removed_at < v_before
+        and not exists (select 1 from jsonb_to_recordset(p_logins) as l(id text) where l.id = rl.login_id);
+    end if;
+    update public.brokerage_logins bl set status = 'error'
+    where bl.user_id = p_user_id and bl.created_at < v_before
+      and not exists (select 1 from jsonb_to_recordset(p_logins) as l(id text) where l.id = bl.id);
+    get diagnostics v_missing = row_count;
+  end if;
+
+  with written as (
+    insert into public.brokerage_logins as bl (id, user_id, institution, status)
+    select r.id, p_user_id, left(r.institution, 200), r.status
+    from jsonb_to_recordset(p_logins) as r(id text, institution text, status text)
+    where not exists (
+      select 1 from public.removed_logins rl where rl.user_id = p_user_id and rl.login_id = r.id)
+    on conflict (id) do update
+      set institution = excluded.institution, status = excluded.status
+      where bl.user_id = p_user_id
+    returning bl.id
+  )
+  select coalesce(jsonb_agg(w.id order by w.id), '[]'::jsonb) into v_login_ids from written w;
 
   -- A row another user's sync stored after the check above is skipped by the
   -- conflict clause: fail the call rather than report success.
@@ -152,7 +186,7 @@ begin
   from jsonb_to_recordset(p_logins) as r(id text)
   where not exists (
     select 1 from public.removed_logins rl where rl.user_id = p_user_id and rl.login_id = r.id);
-  if v_logins <> v_expected then
+  if jsonb_array_length(v_login_ids) <> v_expected then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -181,7 +215,17 @@ begin
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
-  return jsonb_build_object('logins', v_logins, 'account_ids', v_ids);
+  select coalesce(jsonb_agg(rl.login_id order by rl.login_id), '[]'::jsonb),
+         coalesce(jsonb_agg(rl.login_id order by rl.login_id)
+           filter (where rl.removed_at < now() - interval '1 day'), '[]'::jsonb)
+  into v_removing, v_overdue
+  from public.removed_logins rl
+  where rl.user_id = p_user_id
+    and exists (select 1 from jsonb_to_recordset(p_logins) as l(id text) where l.id = rl.login_id);
+
+  return jsonb_build_object(
+    'login_ids', v_login_ids, 'account_ids', v_ids, 'missing', v_missing,
+    'removing', v_removing, 'overdue', v_overdue);
 end;
 $$;
 
@@ -271,7 +315,7 @@ $$;
 -- ---------------------------------------------------------------------------
 revoke all on function
   public.require_session(),
-  public.upsert_brokerage_data(uuid, jsonb, jsonb),
+  public.upsert_brokerage_data(uuid, jsonb, jsonb, timestamptz),
   public.replace_holdings(uuid, text, jsonb, timestamptz),
   public.delete_brokerage_login(uuid, text),
   private.lock_brokerage(uuid)
@@ -279,7 +323,7 @@ from public, anon, authenticated, service_role;
 
 grant execute on function public.require_session() to authenticated;
 grant execute on function
-  public.upsert_brokerage_data(uuid, jsonb, jsonb),
+  public.upsert_brokerage_data(uuid, jsonb, jsonb, timestamptz),
   public.replace_holdings(uuid, text, jsonb, timestamptz),
   public.delete_brokerage_login(uuid, text)
 to service_role;

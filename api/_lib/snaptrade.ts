@@ -174,5 +174,6 @@ export function createSnapTradeApi(opts: { basePath?: string; timeoutMs?: number
   };
 }
 
-/** SnapTrade connection IDs are UUIDs; accept a conservative superset. */
-export const CONNECTION_ID = /^[A-Za-z0-9-]{1,64}$/;
+/** SnapTrade connection IDs are UUIDs; accept a conservative superset. Lower case
+ *  only: stored IDs compare case-sensitively, so another spelling would miss. */
+export const CONNECTION_ID = /^[a-z0-9-]{1,64}$/;

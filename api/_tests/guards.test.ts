@@ -65,6 +65,20 @@ describe('API guardrails', () => {
     expect(offenders, 'supabaseAdmin imported outside the D18 allowlist').toEqual([]);
   });
 
+  it('the secret key is reachable only through its own files, however it is imported', () => {
+    // Plain text, comments stripped, so no import style slips past a pattern.
+    const code = (f: string) => read(join(ROOT, f)).replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$|\s\/\/ .*$/gm, '');
+    const server = apiFiles.map(rel).filter(f => !f.includes('.test.'));
+    const using = (re: RegExp, allowed: string[]) => server.filter(f => re.test(code(f)) && !allowed.includes(f));
+    expect(using(/supabaseSecretKey|SUPABASE_SECRET_KEY/, ['api/_lib/env.ts', 'api/_lib/supabaseAdmin.ts'])).toEqual([]);
+    expect(using(/supabaseAdmin/, ['api/_lib/supabaseAdmin.ts', ...ADMIN_IMPORT_ALLOWLIST])).toEqual([]);
+    expect(using(/createClient\s*\(/, ['api/_lib/supabase.ts', 'api/_lib/supabaseAdmin.ts'])).toEqual([]);
+    expect(using(/process\s*\.\s*env/, ['api/_lib/env.ts'])).toEqual([]);
+    // Only linkingContext builds a writer, from the verified token's user ID.
+    expect(using(/brokerageWriter\s*\(/, ['api/_lib/brokerageWriter.ts', 'api/_lib/linking.ts'])).toEqual([]);
+    expect(code('api/_lib/linking.ts').match(/deps\.writer\([^)]*\)/g)).toEqual(['deps.writer(userId)']);
+  });
+
   it('the allowlist names real files', () => {
     const existing = new Set(apiFiles.map(rel));
     for (const f of ADMIN_IMPORT_ALLOWLIST) expect(existing.has(f), f).toBe(true);
@@ -97,9 +111,10 @@ describe('API guardrails', () => {
 
   it('brokerageWriter uses the secret key only for its three functions', () => {
     const src = read(join(ROOT, 'api/_lib/brokerageWriter.ts'));
-    expect([...src.matchAll(/call\('(\w+)'/g)].map(m => m[1]).sort())
+    expect([...src.matchAll(/\bcall\(\s*['"`](\w+)['"`]/g)].map(m => m[1]).sort())
       .toEqual(['delete_brokerage_login', 'replace_holdings', 'upsert_brokerage_data']);
     expect([...src.matchAll(/supabaseAdmin\(\)\.(\w+)/g)].map(m => m[1])).toEqual(['rpc']);
+    expect(src.match(/\brpc\(/g)).toHaveLength(2); // the default, and the one call inside call()
   });
 
   it('the health route does not touch the secret key', () => {

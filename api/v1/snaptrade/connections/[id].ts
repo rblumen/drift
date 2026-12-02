@@ -3,8 +3,8 @@
 // Removes one of the caller's brokerage logins: first at SnapTrade (so the
 // brokerage access ends), then in the database, which cascades its linked
 // accounts, assignments and holdings (delete_brokerage_login). SnapTrade deletes
-// asynchronously, so the database also records the removal and later syncs skip
-// the connection.
+// asynchronously, so the database also records the removal and syncs skip the
+// connection until SnapTrade stops listing it.
 //
 // Idempotent: a connection SnapTrade no longer has, or a login already gone from
 // the database, still answers 200. If SnapTrade succeeds and the database fails,

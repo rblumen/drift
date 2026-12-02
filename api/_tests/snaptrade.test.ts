@@ -224,7 +224,7 @@ function setup(opts: { user?: string; mode?: 'personal' | null; db?: Partial<Lin
     ...opts.db,
   };
   const writer: BrokerageWriter = {
-    upsert: vi.fn(async () => []),
+    upsert: vi.fn(async () => ({ loginIds: [], accountIds: [], missing: 0, removing: [], overdue: [] })),
     replaceHoldings: vi.fn(async () => {}),
     deleteLogin: vi.fn(async () => true),
     ...opts.writer,
@@ -413,6 +413,7 @@ describe('DELETE /api/v1/snaptrade/connections/:id', () => {
   it.each([
     '/api/v1/snaptrade/connections/',
     '/api/v1/snaptrade/connections/a%2Fb',
+    `/api/v1/snaptrade/connections/${'0A1B2C3D-0000-4000-8000-000000000001'}`,
     '/api/v1/snaptrade/connections/%E0%A4%A',
     `/api/v1/snaptrade/connections/${'x'.repeat(65)}`,
   ])('400 for a bad id: %s', path => {
@@ -471,10 +472,11 @@ describe('brokerageWriter', () => {
     const calls: [string, Record<string, unknown>][] = [];
     const w = brokerageWriter(OWNER, async (fn, args) => {
       calls.push([fn, args]);
-      return { data: fn === 'upsert_brokerage_data' ? { logins: 0, account_ids: ['a1'] } : true, error: null };
+      return { data: fn === 'upsert_brokerage_data' ? { login_ids: ['l1'], account_ids: ['a1'], missing: 2, removing: ['r1'], overdue: [] } : true, error: null };
     });
     const account = { id: 'a1', login_id: LOGIN, institution: 'A', name: null, account_type: null, mask: null, last_synced_at: 'x', p_user_id: OTHER };
-    expect(await w.upsert([], [account])).toEqual(['a1']);
+    expect(await w.upsert([], [account], 't')).toEqual({ loginIds: ['l1'], accountIds: ['a1'], missing: 2, removing: ['r1'], overdue: [] });
+    expect(calls[0][1].p_listed_at).toBe('t');
     await w.replaceHoldings('a1', [], '2026-12-01T00:00:00Z');
     expect(await w.deleteLogin(LOGIN)).toBe(true);
     expect(calls.map(([fn, a]) => [fn, a.p_user_id])).toEqual([
