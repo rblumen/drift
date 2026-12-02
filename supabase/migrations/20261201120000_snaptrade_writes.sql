@@ -1,198 +1,285 @@
--- M5 (#286): server writes for SnapTrade connections, as the linker.
--- Spec: docs/v1/spec-account-linking.md §4.2, §4.3, §6 (connect, sync,
--- connections), D7, D18.
+-- M5 (#286): server-only writes of synced brokerage data.
+-- Spec: docs/v1/spec-account-linking.md §4.2, §4.3, §6, D7, D18.
 --
--- brokerage_logins and linked_accounts are server-written (D7), but the M3
--- schema gave the server no way to write them with the caller's token: the
--- tables have no authenticated write grants, and D18 keeps the secret key off
--- these routes. These functions are that path. Like replace_holdings they are
--- called by api/v1/ with the user's token, so the caller is always the linker
--- (auth.uid(), never an argument) and can only touch their own rows.
+-- brokerage_logins, linked_accounts and holdings are written by the server only
+-- (D7). Signed-in users read their rows under RLS and can't write them, so
+-- nobody can make up an account or claim another user's connection ID.
 --
---   upsert_brokerage_data(logins, accounts)  insert or update the caller's
---                                            logins and accounts (sync)
---   set_login_status(login_id, status)       ok | needs_reauth | error (sync)
---   delete_brokerage_login(login_id)         remove a login; cascades its
---                                            accounts, assignments, holdings
+-- The write functions below are executable by service_role alone. api/ calls
+-- them from one file (api/_lib/brokerageWriter.ts), with p_user_id taken from
+-- the caller's verified token. The secret key bypasses RLS, so each function
+-- checks ownership itself and touches only p_user_id's rows.
 --
--- Errors follow 20261128120300_rpcs.sql: 'forbidden' (42501) for a row that
--- belongs to someone else or doesn't exist, 'invalid_rows' / 'invalid_status'
--- (22023) for bad input. Messages carry no user data.
--- Re-runnable: create or replace.
+--   require_session()           authenticated: the caller's ID, MFA satisfied
+--   upsert_brokerage_data(...)  insert or update a user's logins and accounts
+--   replace_holdings(...)       replaces the M3 version (which used the user's token)
+--   delete_brokerage_login(...) remove a login for good
+--
+-- Errors: 'forbidden' (42501) for a row that isn't p_user_id's, 'invalid_rows'
+-- / 'invalid_as_of' (22023) for bad input. Messages carry no user data.
+
+-- ---------------------------------------------------------------------------
+-- require_session: the MFA check for routes that act outside the database
+-- ---------------------------------------------------------------------------
+-- A valid access token isn't enough for a user with a verified MFA factor: the
+-- session must be aal2 (20261130120000_require_aal2.sql). Table policies and
+-- RPCs enforce that, but calls to SnapTrade never reach them, so linking routes
+-- call this first.
+create function public.require_session()
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  return private.require_uid();
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- removed_logins: connections the user removed (server-only)
+-- ---------------------------------------------------------------------------
+-- SnapTrade deletes asynchronously, so a sync can still see a connection the
+-- user just removed. upsert_brokerage_data skips these IDs, so removed data
+-- never comes back. Linking again gives the connection a new ID.
+create table public.removed_logins (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  login_id text not null,
+  removed_at timestamptz not null default now(),
+  primary key (user_id, login_id)
+);
+alter table public.removed_logins enable row level security;
+revoke all on public.removed_logins from public, anon, authenticated, service_role;
+grant select, insert, update, delete on public.removed_logins to service_role;
+
+-- One brokerage write per user at a time, so a removal and a sync can't
+-- interleave.
+create function private.lock_brokerage(p_user_id uuid)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+begin
+  perform pg_advisory_xact_lock(hashtextextended('drift.brokerage:' || p_user_id::text, 0));
+end;
+$$;
 
 -- ---------------------------------------------------------------------------
 -- upsert_brokerage_data
 -- ---------------------------------------------------------------------------
 -- p_logins:   [{ id, institution, status }]
--- p_accounts: [{ id, login_id, institution, name, account_type, mask, last_synced_at }]
--- Shapes match BrokerageLoginRow / LinkedAccountRow in
--- src/ingest/adapters/snaptrade.ts. Other keys are ignored.
+-- p_accounts: [{ id, login_id, institution, name, account_type, mask }]
+-- Other keys are ignored. last_synced_at is replace_holdings' to set, so it
+-- never claims holdings that weren't written.
 --
--- * Every login and account must be new or already the caller's; one that
---   belongs to another user fails the whole call ('forbidden').
--- * An account's login must be the caller's, in this call or already stored.
--- * An account's last_synced_at is only ever moved by a non-null value: a sync
---   that couldn't read an account keeps its last good timestamp.
--- * Logins and accounts not in the payload are left alone (a partial sync
---   never removes anything; removal is delete_brokerage_login).
--- Returns {"logins": n, "accounts": n}, the rows written.
-create or replace function public.upsert_brokerage_data(p_logins jsonb, p_accounts jsonb)
+-- * A login or account belonging to another user fails the call ('forbidden').
+-- * An account's login must be the user's, in this call or already stored.
+-- * Removed logins, and their accounts, are skipped.
+-- * Rows not in the payload are left alone.
+-- Returns {"logins": n, "account_ids": [...]}: what was written.
+create function public.upsert_brokerage_data(p_user_id uuid, p_logins jsonb, p_accounts jsonb)
 returns jsonb
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  v_uid uuid := private.require_uid();
   v_logins integer;
-  v_accounts integer;
+  v_expected integer;
+  v_ids jsonb;
 begin
-  if p_logins is null or jsonb_typeof(p_logins) <> 'array'
-     or p_accounts is null or jsonb_typeof(p_accounts) <> 'array' then
+  if p_user_id is null then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  if coalesce(jsonb_typeof(p_logins), '') <> 'array' or coalesce(jsonb_typeof(p_accounts), '') <> 'array' then
     raise exception 'invalid_rows' using errcode = '22023';
   end if;
-  if exists (select 1 from jsonb_array_elements(p_logins) as e(v) where jsonb_typeof(e.v) <> 'object')
+  if jsonb_array_length(p_logins) > 200 or jsonb_array_length(p_accounts) > 1000
+     or exists (select 1 from jsonb_array_elements(p_logins) as e(v) where jsonb_typeof(e.v) <> 'object')
      or exists (select 1 from jsonb_array_elements(p_accounts) as e(v) where jsonb_typeof(e.v) <> 'object') then
     raise exception 'invalid_rows' using errcode = '22023';
   end if;
 
-  -- Logins: required fields, known status, no repeated id.
   if exists (
-    select 1
-    from jsonb_to_recordset(p_logins) as r(id text, institution text, status text)
-    where coalesce(r.id, '') = '' or coalesce(r.institution, '') = ''
+    select 1 from jsonb_to_recordset(p_logins) as r(id text, institution text, status text)
+    where coalesce(r.id, '') = '' or length(r.id) > 128 or coalesce(r.institution, '') = ''
        or r.status is null or r.status not in ('ok', 'needs_reauth', 'error')
   ) or (
-    select count(*) <> count(distinct r.id)
-    from jsonb_to_recordset(p_logins) as r(id text)
-  ) then
-    raise exception 'invalid_rows' using errcode = '22023';
-  end if;
-
-  -- Accounts: required fields, no repeated id.
-  if exists (
-    select 1
-    from jsonb_to_recordset(p_accounts) as r(id text, login_id text, institution text)
-    where coalesce(r.id, '') = '' or coalesce(r.login_id, '') = '' or coalesce(r.institution, '') = ''
+    select count(*) <> count(distinct r.id) from jsonb_to_recordset(p_logins) as r(id text)
+  ) or exists (
+    select 1 from jsonb_to_recordset(p_accounts) as r(id text, login_id text, institution text, mask text)
+    where coalesce(r.id, '') = '' or length(r.id) > 128 or coalesce(r.login_id, '') = ''
+       or coalesce(r.institution, '') = '' or length(r.mask) > 4
   ) or (
-    select count(*) <> count(distinct r.id)
-    from jsonb_to_recordset(p_accounts) as r(id text)
+    select count(*) <> count(distinct r.id) from jsonb_to_recordset(p_accounts) as r(id text)
   ) then
     raise exception 'invalid_rows' using errcode = '22023';
   end if;
 
-  -- Nobody else's rows, and every account under one of the caller's logins.
+  perform private.lock_brokerage(p_user_id);
+
   if exists (
-    select 1
-    from jsonb_to_recordset(p_logins) as r(id text)
-    join public.brokerage_logins bl on bl.id = r.id
-    where bl.user_id <> v_uid
+    select 1 from jsonb_to_recordset(p_logins) as r(id text)
+    join public.brokerage_logins bl on bl.id = r.id where bl.user_id <> p_user_id
   ) or exists (
-    select 1
-    from jsonb_to_recordset(p_accounts) as r(id text)
-    join public.linked_accounts la on la.id = r.id
-    where la.user_id <> v_uid
+    select 1 from jsonb_to_recordset(p_accounts) as r(id text)
+    join public.linked_accounts la on la.id = r.id where la.user_id <> p_user_id
   ) or exists (
-    select 1
-    from jsonb_to_recordset(p_accounts) as r(login_id text)
+    select 1 from jsonb_to_recordset(p_accounts) as r(login_id text)
     where not exists (
-      select 1 from jsonb_to_recordset(p_logins) as l(id text) where l.id = r.login_id
-    )
+      select 1 from jsonb_to_recordset(p_logins) as l(id text) where l.id = r.login_id)
     and not exists (
-      select 1 from public.brokerage_logins bl where bl.id = r.login_id and bl.user_id = v_uid
-    )
+      select 1 from public.brokerage_logins bl where bl.id = r.login_id and bl.user_id = p_user_id)
+    and not exists (
+      select 1 from public.removed_logins rl where rl.login_id = r.login_id and rl.user_id = p_user_id)
   ) then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
   insert into public.brokerage_logins as bl (id, user_id, institution, status)
-  select r.id, v_uid, r.institution, r.status
+  select r.id, p_user_id, left(r.institution, 200), r.status
   from jsonb_to_recordset(p_logins) as r(id text, institution text, status text)
+  where not exists (
+    select 1 from public.removed_logins rl where rl.user_id = p_user_id and rl.login_id = r.id)
   on conflict (id) do update
-    set institution = excluded.institution,
-        status = excluded.status
-    where bl.user_id = v_uid;
+    set institution = excluded.institution, status = excluded.status
+    where bl.user_id = p_user_id;
   get diagnostics v_logins = row_count;
 
-  insert into public.linked_accounts as la
-    (id, login_id, user_id, institution, name, account_type, mask, last_synced_at)
-  select r.id, r.login_id, v_uid, r.institution, r.name, r.account_type, r.mask, r.last_synced_at
-  from jsonb_to_recordset(p_accounts) as r(
-    id text, login_id text, institution text, name text, account_type text, mask text,
-    last_synced_at timestamptz
-  )
-  on conflict (id) do update
-    set login_id = excluded.login_id,
-        institution = excluded.institution,
-        name = excluded.name,
-        account_type = excluded.account_type,
-        mask = excluded.mask,
-        last_synced_at = coalesce(excluded.last_synced_at, la.last_synced_at)
-    where la.user_id = v_uid;
-  get diagnostics v_accounts = row_count;
+  -- A row another user's sync stored after the check above is skipped by the
+  -- conflict clause: fail the call rather than report success.
+  select count(*) into v_expected
+  from jsonb_to_recordset(p_logins) as r(id text)
+  where not exists (
+    select 1 from public.removed_logins rl where rl.user_id = p_user_id and rl.login_id = r.id);
+  if v_logins <> v_expected then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
 
-  return jsonb_build_object('logins', v_logins, 'accounts', v_accounts);
+  with written as (
+    insert into public.linked_accounts as la
+      (id, login_id, user_id, institution, name, account_type, mask)
+    select r.id, r.login_id, p_user_id, left(r.institution, 200), left(r.name, 200),
+           left(r.account_type, 100), r.mask
+    from jsonb_to_recordset(p_accounts) as r(
+      id text, login_id text, institution text, name text, account_type text, mask text)
+    where not exists (
+      select 1 from public.removed_logins rl where rl.user_id = p_user_id and rl.login_id = r.login_id)
+    on conflict (id) do update
+      set login_id = excluded.login_id, institution = excluded.institution, name = excluded.name,
+          account_type = excluded.account_type, mask = excluded.mask
+      where la.user_id = p_user_id
+    returning la.id
+  )
+  select coalesce(jsonb_agg(w.id order by w.id), '[]'::jsonb) into v_ids from written w;
+
+  select count(*) into v_expected
+  from jsonb_to_recordset(p_accounts) as r(login_id text)
+  where not exists (
+    select 1 from public.removed_logins rl where rl.user_id = p_user_id and rl.login_id = r.login_id);
+  if jsonb_array_length(v_ids) <> v_expected then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+
+  return jsonb_build_object('logins', v_logins, 'account_ids', v_ids);
 end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- set_login_status
+-- replace_holdings: server-only, and sets last_synced_at with the holdings
 -- ---------------------------------------------------------------------------
-create or replace function public.set_login_status(p_login_id text, p_status text)
-returns void
+drop function public.replace_holdings(text, jsonb, timestamptz);
+
+-- Deletes the account's holdings, inserts the new set and stamps the account's
+-- last_synced_at, all in one transaction: any bad row leaves everything as it
+-- was. Keys other than the holdings columns (e.g. a price) are ignored; price
+-- is never stored. Returns the number of rows stored.
+create function public.replace_holdings(
+  p_user_id uuid, p_linked_account_id text, p_rows jsonb, p_as_of timestamptz)
+returns integer
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  v_uid uuid := private.require_uid();
+  v_count integer;
 begin
-  if p_status is null or p_status not in ('ok', 'needs_reauth', 'error') then
-    raise exception 'invalid_status' using errcode = '22023';
-  end if;
-  update public.brokerage_logins
-  set status = p_status
-  where id = p_login_id and user_id = v_uid;
+  -- Lock the account row so two replaces of one account run one after the other.
+  perform 1 from public.linked_accounts la
+  where la.id = p_linked_account_id and la.user_id = p_user_id
+  for update;
   if not found then
     raise exception 'forbidden' using errcode = '42501';
   end if;
+  if p_as_of is null or not isfinite(p_as_of) then
+    raise exception 'invalid_as_of' using errcode = '22023';
+  end if;
+  if coalesce(jsonb_typeof(p_rows), '') <> 'array' then
+    raise exception 'invalid_rows' using errcode = '22023';
+  end if;
+  if exists (select 1 from jsonb_array_elements(p_rows) as e(v) where jsonb_typeof(e.v) <> 'object') then
+    raise exception 'invalid_rows' using errcode = '22023';
+  end if;
+
+  delete from public.holdings where linked_account_id = p_linked_account_id;
+
+  insert into public.holdings
+    (linked_account_id, security_id, ticker, figi, kind, cusip, description,
+     units, market_value, cost_basis, as_of)
+  select p_linked_account_id, r.security_id, r.ticker, r.figi, r.kind, r.cusip, r.description,
+         r.units, r.market_value, r.cost_basis, p_as_of
+  from jsonb_to_recordset(p_rows) as r(
+    security_id text, ticker text, figi text, kind text, cusip text, description text,
+    units numeric, market_value numeric, cost_basis numeric
+  );
+  get diagnostics v_count = row_count;
+
+  update public.linked_accounts set last_synced_at = p_as_of where id = p_linked_account_id;
+  return v_count;
 end;
 $$;
 
 -- ---------------------------------------------------------------------------
 -- delete_brokerage_login
 -- ---------------------------------------------------------------------------
--- Removes one of the caller's logins. The foreign keys cascade to its
--- linked_accounts, and from there to account_assignments, account_duplicates
--- and holdings. Idempotent: returns false when there was nothing of the
--- caller's to delete (also for another user's login, so IDs can't be probed).
--- The route removes the connection at SnapTrade first (spec §6).
-create or replace function public.delete_brokerage_login(p_login_id text)
+-- Records the removal, then deletes the user's login; foreign keys cascade to
+-- its accounts, assignments, duplicates and holdings. Idempotent. Returns true
+-- when a row was deleted; another user's login is never touched.
+create function public.delete_brokerage_login(p_user_id uuid, p_login_id text)
 returns boolean
 language plpgsql
 security definer
 set search_path = ''
 as $$
-declare
-  v_uid uuid := private.require_uid();
 begin
-  delete from public.brokerage_logins
-  where id = p_login_id and user_id = v_uid;
+  if p_user_id is null then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  if coalesce(p_login_id, '') = '' or length(p_login_id) > 128 then
+    raise exception 'invalid_rows' using errcode = '22023';
+  end if;
+  perform private.lock_brokerage(p_user_id);
+  insert into public.removed_logins (user_id, login_id) values (p_user_id, p_login_id)
+  on conflict do nothing;
+  delete from public.brokerage_logins where id = p_login_id and user_id = p_user_id;
   return found;
 end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- Grants (20261128120400_grants.sql starts every function from zero)
+-- Grants
 -- ---------------------------------------------------------------------------
 revoke all on function
-  public.upsert_brokerage_data(jsonb, jsonb),
-  public.set_login_status(text, text),
-  public.delete_brokerage_login(text)
+  public.require_session(),
+  public.upsert_brokerage_data(uuid, jsonb, jsonb),
+  public.replace_holdings(uuid, text, jsonb, timestamptz),
+  public.delete_brokerage_login(uuid, text),
+  private.lock_brokerage(uuid)
 from public, anon, authenticated, service_role;
 
+grant execute on function public.require_session() to authenticated;
 grant execute on function
-  public.upsert_brokerage_data(jsonb, jsonb),
-  public.set_login_status(text, text),
-  public.delete_brokerage_login(text)
-to authenticated;
+  public.upsert_brokerage_data(uuid, jsonb, jsonb),
+  public.replace_holdings(uuid, text, jsonb, timestamptz),
+  public.delete_brokerage_login(uuid, text)
+to service_role;

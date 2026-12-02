@@ -9,8 +9,7 @@
 //
 // Commercial mode (one SnapTrade user per Drift user, credentials in
 // `snaptrade_users`) is deliberately not built: it is M9's, and #286 deferred
-// it along with how its credentials are read (preferably caller-scoped RPCs
-// rather than the secret key). SNAPTRADE_MODE=commercial is a configuration
+// it along with how its credentials are read. SNAPTRADE_MODE=commercial is a configuration
 // error until then.
 //
 // Read-only (D4): the portal is opened with connectionType 'read', and this
@@ -89,24 +88,35 @@ export function snapTradeHttpError(err: unknown): HttpError {
   if (err instanceof HttpError) return err;
   if (err instanceof MissingEnvError) throw err;
   const status = snapTradeStatus(err);
-  if (status === 429) return new HttpError(503, 'snaptrade_rate_limited');
+  if (status === 404) return new HttpError(502, 'snaptrade_not_found');
   if (status === 401 || status === 403) return new HttpError(502, 'snaptrade_auth_failed');
   return new HttpError(502, 'snaptrade_unavailable');
 }
 
-async function call<T>(fn: () => Promise<{ data: T }>): Promise<T> {
+async function call(fn: () => Promise<{ data: unknown; status: number }>): Promise<unknown> {
+  let res: { data: unknown; status: number };
   try {
-    return (await fn()).data;
+    res = await fn();
   } catch (err) {
     throw snapTradeHttpError(err);
   }
+  if (res.status === 429) throw new HttpError(503, 'snaptrade_rate_limited');
+  return res.data;
 }
 
-const asArray = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+/** A reply of the wrong shape is a failed read, never "nothing there": treating it
+ *  as empty would wipe an account's stored holdings. */
+function list<T>(v: unknown): T[] {
+  if (!Array.isArray(v)) throw new HttpError(502, 'snaptrade_unavailable');
+  return v as T[];
+}
+
+/** Per call; the SDK sets none, so a stalled call would hang the function. */
+export const CALL_TIMEOUT_MS = 10_000;
 
 /** The SDK-backed implementation. The client is built on first use, so a route
- *  that answers 403 never needs the keys. */
-export function createSnapTradeApi(): SnapTradeApi {
+ *  that answers 403 never needs the keys. `opts` is for tests. */
+export function createSnapTradeApi(opts: { basePath?: string; timeoutMs?: number } = {}): SnapTradeApi {
   let client: Snaptrade<ReturnType<typeof SnaptradeAuth.personalApiKey>> | null = null;
   const sdk = () => {
     client ??= new Snaptrade({
@@ -114,16 +124,23 @@ export function createSnapTradeApi(): SnapTradeApi {
         clientId: env.snaptradeClientId(),
         consumerKey: env.snaptradeConsumerKey(),
       }),
+      ...(opts.basePath ? { basePath: opts.basePath } : {}),
+      baseOptions: {
+        timeout: opts.timeoutMs ?? CALL_TIMEOUT_MS,
+        // The SDK retries a rejected 429 for 35 s, then throws an error with no
+        // status. Letting 429 resolve skips that; call() turns it into a code.
+        validateStatus: (s: number) => (s >= 200 && s < 300) || s === 429,
+      },
     });
     return client;
   };
 
   return {
-    async connectUrl(opts = {}) {
+    async connectUrl(connect = {}) {
       const data = await call(() => sdk().authentication.loginSnapTradeUser({
         connectionType: 'read',
-        ...(opts.reconnect ? { reconnect: opts.reconnect } : {}),
-        ...(opts.customRedirect ? { customRedirect: opts.customRedirect } : {}),
+        ...(connect.reconnect ? { reconnect: connect.reconnect } : {}),
+        ...(connect.customRedirect ? { customRedirect: connect.customRedirect } : {}),
       }));
       const url = (data as { redirectURI?: unknown } | null)?.redirectURI;
       if (typeof url !== 'string' || !url.startsWith('https://')) {
@@ -132,25 +149,26 @@ export function createSnapTradeApi(): SnapTradeApi {
       return url;
     },
     async listConnections() {
-      return asArray<SnapTradeConnection>(await call(() => sdk().connections.listBrokerageAuthorizations({})));
+      return list<SnapTradeConnection>(await call(() => sdk().connections.listBrokerageAuthorizations({})));
     },
     async listAccounts() {
-      return asArray<SnapTradeAccount>(await call(() => sdk().accountInformation.listUserAccounts({})));
+      return list<SnapTradeAccount>(await call(() => sdk().accountInformation.listUserAccounts({})));
     },
     async positions(accountId) {
       const data = await call(() => sdk().accountInformation.getAllAccountPositions({ accountId }));
-      return (data ?? {}) as SnapTradePositionsResponse;
+      list((data as SnapTradePositionsResponse | null)?.results);
+      return data as SnapTradePositionsResponse;
     },
     async balances(accountId) {
-      return asArray<SnapTradeBalance>(await call(() => sdk().accountInformation.getUserAccountBalance({ accountId })));
+      return list<SnapTradeBalance>(await call(() => sdk().accountInformation.getUserAccountBalance({ accountId })));
     },
     async deleteConnection(connectionId) {
       try {
-        await sdk().connections.deleteConnection({ connectionId });
+        await call(() => sdk().connections.deleteConnection({ connectionId }));
         return true;
       } catch (err) {
-        if (snapTradeStatus(err) === 404) return false;
-        throw snapTradeHttpError(err);
+        if (err instanceof HttpError && err.code === 'snaptrade_not_found') return false;
+        throw err;
       }
     },
   };

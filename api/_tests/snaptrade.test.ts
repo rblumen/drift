@@ -5,13 +5,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const sdkCalls: { method: string; args: Record<string, unknown> }[] = [];
+const sdkConfigs: unknown[] = [];
 const sdkBehaviour: { fail?: unknown; data?: unknown } = {};
 
 vi.mock('snaptrade-typescript-sdk', () => {
   const respond = (method: string) => async (args: Record<string, unknown>) => {
     sdkCalls.push({ method, args });
     if (sdkBehaviour.fail !== undefined) throw sdkBehaviour.fail;
-    return { data: sdkBehaviour.data };
+    return { data: sdkBehaviour.data, status: 200 };
   };
   class Snaptrade {
     authentication = {
@@ -27,7 +28,7 @@ vi.mock('snaptrade-typescript-sdk', () => {
       getAllAccountPositions: respond('getAllAccountPositions'),
       getUserAccountBalance: respond('getUserAccountBalance'),
     };
-    constructor(readonly config: unknown) {}
+    constructor(config: unknown) { sdkConfigs.push(config); }
   }
   const SnaptradeAuth = {
     personalApiKey: (p: object) => ({ mode: 'personalApiKey', ...p }),
@@ -37,6 +38,8 @@ vi.mock('snaptrade-typescript-sdk', () => {
 });
 
 import { HttpError } from '../_lib/errors.js';
+import { brokerageWriter, type BrokerageWriter } from '../_lib/brokerageWriter.js';
+import { dbError } from '../_lib/dbError.js';
 import { handler } from '../_lib/handler.js';
 import { linkingContext, supabaseLinkingDb, type LinkingDb, type LinkingDeps, type LoginSummary } from '../_lib/linking.js';
 import {
@@ -59,6 +62,7 @@ const savedEnv: Record<string, string | undefined> = {};
 beforeEach(() => {
   for (const k of ENV_KEYS) savedEnv[k] = process.env[k];
   sdkCalls.length = 0;
+  sdkConfigs.length = 0;
   delete sdkBehaviour.fail;
   delete sdkBehaviour.data;
 });
@@ -124,6 +128,7 @@ describe('createSnapTradeApi', () => {
       customRedirect: 'https://drift.example.test/?linked=1',
     });
     expect(url).toBe('https://portal.example.test/abc');
+    expect(sdkConfigs).toMatchObject([{ auth: { mode: 'personalApiKey', clientId: 'TEST-CLIENT', consumerKey: 'test-consumer-key' } }]);
     expect(sdkCalls).toEqual([{
       method: 'loginSnapTradeUser',
       args: { connectionType: 'read', customRedirect: 'https://drift.example.test/?linked=1' },
@@ -141,13 +146,21 @@ describe('createSnapTradeApi', () => {
     expect(await httpCode(createSnapTradeApi().connectUrl())).toBe('502 snaptrade_unavailable');
   });
 
-  it('passes the account ID to positions and balances; non-arrays become []', async () => {
+  it('passes the account ID to positions and balances', async () => {
     const api = createSnapTradeApi();
     sdkBehaviour.data = { results: [] };
     expect(await api.positions('acct-1')).toEqual({ results: [] });
-    sdkBehaviour.data = null;
+    sdkBehaviour.data = [];
     expect(await api.balances('acct-1')).toEqual([]);
     expect(sdkCalls.map(c => c.args)).toEqual([{ accountId: 'acct-1' }, { accountId: 'acct-1' }]);
+  });
+
+  it.each([null, {}, { detail: 'x' }, 'text'])('a malformed reply (%j) is a failure, never "nothing there"', async data => {
+    const api = createSnapTradeApi();
+    sdkBehaviour.data = data;
+    for (const p of [api.positions('a'), api.balances('a'), api.listAccounts(), api.listConnections()]) {
+      expect(await httpCode(p)).toBe('502 snaptrade_unavailable');
+    }
   });
 
   it('deleteConnection: true when removed, false when SnapTrade has no such connection', async () => {
@@ -176,7 +189,6 @@ describe('createSnapTradeApi', () => {
   });
 
   it.each([
-    [{ status: 429 }, '503 snaptrade_rate_limited'],
     [{ response: { status: 401 } }, '502 snaptrade_auth_failed'],
     [{ status: 403 }, '502 snaptrade_auth_failed'],
     [new Error('socket hang up'), '502 snaptrade_unavailable'],
@@ -203,14 +215,21 @@ const login = (over: Partial<LoginSummary> = {}): LoginSummary => ({
   accounts: 2, last_synced_at: '2026-12-01T01:00:00Z', ...over,
 });
 
-function setup(opts: { user?: string; mode?: 'personal' | null; db?: Partial<LinkingDb>; api?: Partial<SnapTradeApi> } = {}) {
+function setup(opts: { user?: string; mode?: 'personal' | null; db?: Partial<LinkingDb>; writer?: Partial<BrokerageWriter>; api?: Partial<SnapTradeApi> } = {}) {
   const api = fakeApi(opts.api);
   const db: LinkingDb = {
     ownLogins: vi.fn(async () => [login()]),
     ownsLogin: vi.fn(async (_u: string, id: string) => id === LOGIN),
-    deleteLogin: vi.fn(async () => true),
+    requireSession: vi.fn(async () => opts.user ?? OWNER),
     ...opts.db,
   };
+  const writer: BrokerageWriter = {
+    upsert: vi.fn(async () => []),
+    replaceHoldings: vi.fn(async () => {}),
+    deleteLogin: vi.fn(async () => true),
+    ...opts.writer,
+  };
+  const writerFor = vi.fn((_userId: string) => writer);
   const deps: LinkingDeps = {
     verifyToken: vi.fn(async token => {
       if (token !== 'good-token') throw new HttpError(401, 'auth_invalid');
@@ -220,6 +239,7 @@ function setup(opts: { user?: string; mode?: 'personal' | null; db?: Partial<Lin
     personalOwner: () => OWNER,
     api: () => api,
     db: () => db,
+    writer: writerFor,
   };
   const lines: string[] = [];
   const sink = (l: string) => lines.push(l);
@@ -237,7 +257,7 @@ function setup(opts: { user?: string; mode?: 'personal' | null; db?: Partial<Lin
     }));
     return { status: res.status, body: await res.json(), log: lines[lines.length - 1] };
   };
-  return { api, db, deps, call, lines };
+  return { api, db, writer, writerFor, deps, call, lines };
 }
 
 describe('every linking route is gated', () => {
@@ -264,6 +284,19 @@ describe('every linking route is gated', () => {
     expect(res).toMatchObject({ status: 403, body: { error: 'linking_unavailable' } });
     expect(db.ownLogins).not.toHaveBeenCalled();
     expect(api.deleteConnection).not.toHaveBeenCalled();
+  });
+
+  it.each(cases)('%s: 403 mfa_required, before any SnapTrade call, when the second sign-in step is owed', async (route, init) => {
+    const { call, api, writer } = setup({ db: { requireSession: vi.fn(async () => { throw dbError({ code: '42501', message: 'mfa_required' }); }) } });
+    expect(await call(route, init)).toMatchObject({ status: 403, body: { error: 'mfa_required' } });
+    expect(api.connectUrl).not.toHaveBeenCalled();
+    expect(api.deleteConnection).not.toHaveBeenCalled();
+    expect(writer.deleteLogin).not.toHaveBeenCalled();
+  });
+
+  it.each(cases)('%s: 401 if the database sees a different user', async (route, init) => {
+    const { call } = setup({ db: { requireSession: vi.fn(async () => OTHER) } });
+    expect((await call(route, init)).status).toBe(401);
   });
 
   it.each(cases)('%s: 403 linking_unavailable for anyone but the personal-key owner', async (route, init) => {
@@ -337,7 +370,7 @@ describe('DELETE /api/v1/snaptrade/connections/:id', () => {
     const order: string[] = [];
     const { call } = setup({
       api: { deleteConnection: vi.fn(async () => { order.push('snaptrade'); return true; }) },
-      db: { deleteLogin: vi.fn(async () => { order.push('db'); return true; }) },
+      writer: { deleteLogin: vi.fn(async () => { order.push('db'); return true; }) },
     });
     const res = await call('remove', { method: 'DELETE', path });
     expect(res).toMatchObject({ status: 200, body: { ok: true, removed: true } });
@@ -347,22 +380,34 @@ describe('DELETE /api/v1/snaptrade/connections/:id', () => {
   it('is idempotent: gone at SnapTrade and in the database still answers 200', async () => {
     const { call } = setup({
       api: { deleteConnection: vi.fn(async () => false) },
-      db: { ownsLogin: vi.fn(async () => false) },
+      writer: { deleteLogin: vi.fn(async () => false) },
     });
     expect(await call('remove', { method: 'DELETE', path })).toMatchObject({ status: 200, body: { ok: true, removed: false } });
   });
 
-  it('a connection never synced (not in the database) is removed at SnapTrade only', async () => {
-    const { call, db, api } = setup({ db: { ownsLogin: vi.fn(async () => false) } });
+  it('a connection never synced is removed, and the removal recorded so a late sync cannot store it', async () => {
+    const { call, writer, writerFor, api } = setup({ writer: { deleteLogin: vi.fn(async () => false) } });
     expect((await call('remove', { method: 'DELETE', path })).body).toEqual({ ok: true, removed: true });
     expect(api.deleteConnection).toHaveBeenCalledWith(LOGIN);
-    expect(db.deleteLogin).not.toHaveBeenCalled();
+    expect(writer.deleteLogin).toHaveBeenCalledWith(LOGIN);
+    expect(writerFor).toHaveBeenCalledWith(OWNER);
+  });
+
+  it('SnapTrade ok, database down: 503, and a retry finishes', async () => {
+    let down = true;
+    const { call } = setup({
+      api: { deleteConnection: vi.fn(async () => down) },
+      writer: { deleteLogin: vi.fn(async () => { if (down) throw new HttpError(503, 'db_unavailable'); return true; }) },
+    });
+    expect((await call('remove', { method: 'DELETE', path })).status).toBe(503);
+    down = false;
+    expect(await call('remove', { method: 'DELETE', path })).toMatchObject({ status: 200, body: { removed: true } });
   });
 
   it('a SnapTrade failure leaves the database untouched (retry later)', async () => {
-    const { call, db } = setup({ api: { deleteConnection: vi.fn(async () => { throw new HttpError(503, 'snaptrade_rate_limited'); }) } });
+    const { call, writer } = setup({ api: { deleteConnection: vi.fn(async () => { throw new HttpError(503, 'snaptrade_rate_limited'); }) } });
     expect((await call('remove', { method: 'DELETE', path })).status).toBe(503);
-    expect(db.deleteLogin).not.toHaveBeenCalled();
+    expect(writer.deleteLogin).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -401,16 +446,48 @@ describe('supabaseLinkingDb', () => {
     ]);
   });
 
-  it('deleteLogin calls the linker-only RPC and maps errors to fixed codes', async () => {
-    const rpc = vi.fn(async () => ({ data: true, error: null }));
-    const client = { rpc } as unknown as Parameters<typeof supabaseLinkingDb>[0];
-    expect(await supabaseLinkingDb(client).deleteLogin(LOGIN)).toBe(true);
-    expect(rpc).toHaveBeenCalledWith('delete_brokerage_login', { p_login_id: LOGIN });
+  it('ownsLogin filters by login and caller', async () => {
+    const eqs: [string, unknown][] = [];
+    const builder = {
+      select: () => builder,
+      eq: (col: string, v: unknown) => { eqs.push([col, v]); return builder; },
+      maybeSingle: async () => ({ data: null, error: null }),
+    };
+    const client = { from: () => builder } as unknown as Parameters<typeof supabaseLinkingDb>[0];
+    expect(await supabaseLinkingDb(client).ownsLogin(OWNER, LOGIN)).toBe(false);
+    expect(eqs).toEqual([['id', LOGIN], ['user_id', OWNER]]);
+  });
 
-    rpc.mockResolvedValueOnce({ data: null, error: { code: '42501' } } as never);
-    expect(await httpCode(supabaseLinkingDb(client).deleteLogin(LOGIN))).toBe('403 forbidden');
-    rpc.mockResolvedValueOnce({ data: null, error: { code: '08006' } } as never);
-    expect(await httpCode(supabaseLinkingDb(client).deleteLogin(LOGIN))).toBe('503 db_unavailable');
+  it('requireSession maps mfa_required', async () => {
+    const rpc = vi.fn(async (_fn: string) => ({ data: null, error: { code: '42501', message: 'mfa_required' } }));
+    const client = { rpc } as unknown as Parameters<typeof supabaseLinkingDb>[0];
+    expect(await httpCode(supabaseLinkingDb(client).requireSession())).toBe('403 mfa_required');
+    expect(rpc).toHaveBeenCalledWith('require_session');
+  });
+});
+
+describe('brokerageWriter', () => {
+  it('always sends the bound user, and only the stored columns', async () => {
+    const calls: [string, Record<string, unknown>][] = [];
+    const w = brokerageWriter(OWNER, async (fn, args) => {
+      calls.push([fn, args]);
+      return { data: fn === 'upsert_brokerage_data' ? { logins: 0, account_ids: ['a1'] } : true, error: null };
+    });
+    const account = { id: 'a1', login_id: LOGIN, institution: 'A', name: null, account_type: null, mask: null, last_synced_at: 'x', p_user_id: OTHER };
+    expect(await w.upsert([], [account])).toEqual(['a1']);
+    await w.replaceHoldings('a1', [], '2026-12-01T00:00:00Z');
+    expect(await w.deleteLogin(LOGIN)).toBe(true);
+    expect(calls.map(([fn, a]) => [fn, a.p_user_id])).toEqual([
+      ['upsert_brokerage_data', OWNER], ['replace_holdings', OWNER], ['delete_brokerage_login', OWNER],
+    ]);
+    expect(calls[0][1].p_accounts).toEqual([{ id: 'a1', login_id: LOGIN, institution: 'A', name: null, account_type: null, mask: null }]);
+  });
+
+  it.each([
+    ['42501', '403 forbidden'], ['22023', '400 invalid_request'], ['22007', '400 invalid_request'], ['08006', '503 db_unavailable'],
+  ])('maps database error %s to %s', async (code, expected) => {
+    const w = brokerageWriter(OWNER, async () => ({ data: null, error: { code } }));
+    expect(await httpCode(w.deleteLogin(LOGIN))).toBe(expected);
   });
 });
 

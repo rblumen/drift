@@ -14,22 +14,24 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const THIS_FILE = 'api/_tests/guards.test.ts';
 
 /** Files that may import the secret-key client. Add one only with a D18 reason
- *  (connect, waitlist, rate limits, profile deletion, alert cron). */
+ *  (brokerage writes, waitlist, rate limits, profile deletion, alert cron). */
 const ADMIN_IMPORT_ALLOWLIST = new Set<string>([
   'api/_lib/rateLimit.ts',
   'api/v1/waitlist.ts',
+  // Synced brokerage rows are server-written (D7); three narrow functions only.
+  'api/_lib/brokerageWriter.ts',
 ]);
 
 /** SnapTrade's order/trade surface. Read-only calls (positions, balances,
  *  order history) are fine; anything that places, previews, or cancels is not. */
-const TRADING_CALL = /\b(?:placeOrder|placeForceOrder|placeBracketOrder|placeOCOOrder|placeMlegOrder|placeCryptoOrder|placeSimpleOrder|cancelOrder|cancelUserAccountOrder|replaceOrder|getOrderImpact|previewCryptoOrder|TradingApi)\b|\.trading\b/;
+const TRADING_CALL = /\b(?:placeOrder|placeForceOrder|placeBracketOrder|placeOCOOrder|placeMlegOrder|placeCryptoOrder|placeSimpleOrder|cancelOrder|cancelUserAccountOrder|replaceOrder|getOrderImpact|getOptionImpact|placeComplexOrder|previewCryptoOrder|TradingApi)\b|\.trading\b|\{[^{}]*\btrading\b[^{}]*\}\s*=/;
 
 /** Server-only packages the browser bundle must not pull in. M4 adds the browser
  *  Supabase client; it will move @supabase/supabase-js to an allowlist for
  *  src/ outside engine/ and ingest/. */
 // @supabase/supabase-js is not here: since M4 the browser uses it for sign-in and
 // sync, loaded lazily. src/sync/guestBoundary.test.ts governs where src/ may load it.
-const SERVER_ONLY_PACKAGES = ['jose', '@sentry/'];
+const SERVER_ONLY_PACKAGES = ['jose', '@sentry/', 'snaptrade-typescript-sdk'];
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -74,7 +76,7 @@ describe('API guardrails', () => {
   });
 
   it('the trading pattern catches the obvious shapes', () => {
-    for (const s of ['client.trading.placeOrder(', 'new TradingApi(', 'snaptrade.trading.getOrderImpact']) {
+    for (const s of ['client.trading.placeOrder(', 'new TradingApi(', 'snaptrade.trading.getOrderImpact', 'placeComplexOrder(', 'const { trading } = client']) {
       expect(TRADING_CALL.test(s), s).toBe(true);
     }
     expect(TRADING_CALL.test('accountInformation.getAllAccountPositions(')).toBe(false);
@@ -91,6 +93,13 @@ describe('API guardrails', () => {
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  it('brokerageWriter uses the secret key only for its three functions', () => {
+    const src = read(join(ROOT, 'api/_lib/brokerageWriter.ts'));
+    expect([...src.matchAll(/call\('(\w+)'/g)].map(m => m[1]).sort())
+      .toEqual(['delete_brokerage_login', 'replace_holdings', 'upsert_brokerage_data']);
+    expect([...src.matchAll(/supabaseAdmin\(\)\.(\w+)/g)].map(m => m[1])).toEqual(['rpc']);
   });
 
   it('the health route does not touch the secret key', () => {

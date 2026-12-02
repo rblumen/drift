@@ -250,7 +250,7 @@ Tracked in #272. Decisions (2026-11-29): sign-in stays **unlisted** until open s
 Useful on its own: cross-device Drift with CSV import.
 
 ### M5 — Linking
-Tracked in #286. Decisions (2026-12-01): SnapTrade stays **production-only** (D19; a Personal key is one SnapTrade user, so a preview would pull real holdings into staging), so previews answer `403 linking_unavailable` and tests mock SnapTrade; personal mode only, with commercial mode deferred to M9, so linking never uses the secret key; the server writes logins and accounts as the caller through new linker-only RPCs, not the secret key; duplicate-account suggestions move to M5b, where households make them possible; four PRs: server foundation, sync, client data, Linked accounts UI.
+Tracked in #286. Decisions (2026-12-01): SnapTrade stays **production-only** (D19; a Personal key is one SnapTrade user, so a preview would pull real holdings into staging), so previews answer `403 linking_unavailable` and tests mock SnapTrade; personal mode only, with commercial mode deferred to M9; only the server writes synced rows (D7): one file uses the secret key to call three narrow functions that check ownership, with the user ID from the verified token, and everything else acts as the caller (amends D18; decided 2026-12-02 after review); duplicate-account suggestions move to M5b, where households make them possible; four PRs: server foundation, sync, client data, Linked accounts UI.
 
 | Owner | Task |
 |---|---|
@@ -391,7 +391,7 @@ role).
 |---|---|
 | 🤝 | Agent runs a short Plaid spike (coverage, production-access review, real per-login rate) and computes the break-even against SnapTrade (spec §10); you pick the provider |
 | 👤 | Buy the plan, request production access, keys into Vercel env vars (checklist 17) |
-| 🤖 | Commercial mode: per-user SnapTrade registration (or the Plaid adapter, D20); SnapTrade end-user consent step (§10); Premium entitlement on the profile. M5 built personal mode only (#286). Preferred design for per-user credentials: caller-scoped RPCs that read and write only the caller's own `snaptrade_users` row, still encrypted with `TOKEN_ENC_KEYS` on the server, so linking never needs the secret key. That needs a D18/§4.2 spec change, decided at the start of M9 |
+| 🤖 | Commercial mode: per-user SnapTrade registration (or the Plaid adapter, D20); SnapTrade end-user consent step (§10); Premium entitlement on the profile. M5 built personal mode only (#286). How per-user credentials are read (the narrow server writer M5 built, or caller-scoped RPCs) is decided at the start of M9; they stay encrypted with `TOKEN_ENC_KEYS` |
 | 🤖 | If Premium is paid from day one: billing (spec §10) |
 | 👤 | Invite the Premium waitlist in batches; re-link your own logins under the new key |
 

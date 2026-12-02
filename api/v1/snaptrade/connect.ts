@@ -9,7 +9,7 @@
 // sends it back to RETURN_PATH on this deployment; the client then syncs.
 // The URL is a short-lived credential: it is returned, never logged.
 //
-// Responses: 200 { url } | 400 invalid_request | 401 | 403 linking_unavailable |
+// Responses: 200 { url } | 400 invalid_request | 401 | 403 linking_unavailable / mfa_required |
 //            404 not_found (reconnect of a login that isn't the caller's) |
 //            502/503 snaptrade_* | 503 db_unavailable.
 

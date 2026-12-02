@@ -289,12 +289,9 @@ from (values
   ('move_account',       $$public.move_account('acct-tess-1', 'c0000000-0000-4000-8000-000000000041')$$),
   ('map_account',        $$public.map_account('acct-tess-1', 'c0000000-0000-4000-8000-000000000041', 'acct-a')$$),
   ('set_account_owners', $$public.set_account_owners('acct-tess-1', 'b0000000-0000-4000-8000-000000000041', '{}')$$),
-  ('replace_holdings',   $$public.replace_holdings('acct-tess-1', '[]', now())$$),
   ('begin_sync',         $$public.begin_sync('manual')$$),
   ('finish_sync',        $$public.finish_sync(1, 'ok')$$),
-  ('upsert_brokerage_data', $$public.upsert_brokerage_data('[]', '[]')$$),
-  ('set_login_status',   $$public.set_login_status('login-tess-1', 'ok')$$),
-  ('delete_brokerage_login', $$public.delete_brokerage_login('login-tess-1')$$)
+  ('require_session',    $$public.require_session()$$)
 ) as f(fn, sql)
 cross join (values ('aal1'), (null)) as s(aal)
 order by f.fn, s.aal nulls first;

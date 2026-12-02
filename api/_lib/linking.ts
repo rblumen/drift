@@ -1,12 +1,14 @@
 // Shared setup for api/v1/snaptrade/* (spec-account-linking §6, §6.4).
 //
 // Every linking route: verify the caller's token, check linking access (linking
-// on, and the caller is the personal key's owner), then act. Database work runs
-// as the caller (D18) through the linker-only RPCs and RLS-scoped reads; linking
-// never uses the secret key.
+// on, and the caller is the personal key's owner), have the database confirm the
+// session (MFA included), then act. Reads run as the caller under RLS; synced rows
+// are written only through brokerageWriter.ts, for the verified caller (D7, D18).
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { bearerToken, verifyAccessToken } from './auth.js';
+import { brokerageWriter, type BrokerageWriter } from './brokerageWriter.js';
+import { dbError } from './dbError.js';
 import { HttpError } from './errors.js';
 import type { RequestContext } from './handler.js';
 import {
@@ -30,13 +32,14 @@ export interface LoginSummary {
   last_synced_at: string | null;
 }
 
-/** Database calls the linking routes make, as the caller. */
+/** Database reads the linking routes make, as the caller. */
 export interface LinkingDb {
   /** The caller's own logins (not other members' logins visible through a household). */
   ownLogins(userId: string): Promise<LoginSummary[]>;
   ownsLogin(userId: string, loginId: string): Promise<boolean>;
-  /** delete_brokerage_login: true when a row was removed. */
-  deleteLogin(loginId: string): Promise<boolean>;
+  /** require_session: the caller's user ID; throws 403 mfa_required when a second
+   *  sign-in step is still owed. SnapTrade calls bypass RLS, so routes ask first. */
+  requireSession(): Promise<string>;
 }
 
 export interface LinkingDeps {
@@ -45,12 +48,15 @@ export interface LinkingDeps {
   personalOwner(): string | undefined;
   api(): SnapTradeApi;
   db(accessToken: string): LinkingDb;
+  /** Writes synced rows for one verified user (secret key). */
+  writer(userId: string): BrokerageWriter;
 }
 
 export interface LinkingContext {
   userId: string;
   api: SnapTradeApi;
   db: LinkingDb;
+  writer: BrokerageWriter;
 }
 
 /** Authenticate the caller and check linking access; 401 / 403 otherwise. */
@@ -64,14 +70,9 @@ export async function linkingContext(
   const { userId } = await deps.verifyToken(token);
   ctx.setUserId(userId);
   requireLinkingAccess(userId, deps.mode(), deps.personalOwner());
-  return { userId, api: deps.api(), db: deps.db(token) };
-}
-
-/** Map a Postgres error from an RPC to a fixed code. */
-export function dbError(error: { code?: string } | null): HttpError {
-  if (error?.code === '42501') return new HttpError(403, 'forbidden');
-  if (error?.code === '22023') return new HttpError(400, 'invalid_request');
-  return new HttpError(503, 'db_unavailable');
+  const db = deps.db(token);
+  if ((await db.requireSession()) !== userId) throw new HttpError(401, 'auth_invalid');
+  return { userId, api: deps.api(), db, writer: deps.writer(userId) };
 }
 
 export function supabaseLinkingDb(client: SupabaseClient): LinkingDb {
@@ -113,10 +114,10 @@ export function supabaseLinkingDb(client: SupabaseClient): LinkingDb {
       if (error) throw dbError(error);
       return data !== null;
     },
-    async deleteLogin(loginId) {
-      const { data, error } = await client.rpc('delete_brokerage_login', { p_login_id: loginId });
+    async requireSession() {
+      const { data, error } = await client.rpc('require_session');
       if (error) throw dbError(error);
-      return data === true;
+      return String(data);
     },
   };
 }
@@ -127,4 +128,5 @@ export const defaultLinkingDeps: LinkingDeps = {
   personalOwner: () => env.snaptradePersonalOwner(),
   api: () => createSnapTradeApi(),
   db: token => supabaseLinkingDb(userClient(token)),
+  writer: userId => brokerageWriter(userId),
 };

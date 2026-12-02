@@ -7,7 +7,7 @@
 // found. Other members' logins (visible through a shared household) aren't
 // listed; the household view shows those (M5b).
 //
-// Responses: 200 | 401 | 403 linking_unavailable | 503 db_unavailable.
+// Responses: 200 | 401 | 403 linking_unavailable / mfa_required | 503 db_unavailable.
 
 import { handler, json, type RequestContext } from '../../../_lib/handler.js';
 import { defaultLinkingDeps, linkingContext, type LinkingDeps } from '../../../_lib/linking.js';

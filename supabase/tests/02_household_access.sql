@@ -294,7 +294,7 @@ select is(
   format('%s cannot read %s', a.name, t.tbl)
 )
 from (values ('snaptrade_users'), ('waitlist'), ('household_invites'), ('rate_limits'),
-             ('support_reports'), ('support_access_log')) as t(tbl)
+             ('support_reports'), ('support_access_log'), ('removed_logins')) as t(tbl)
 cross join (values ('anon'), ('nora'), ('fern'), ('vic'), ('sam'), ('alex')) as a(name)
 order by t.tbl, a.name;
 
@@ -375,11 +375,12 @@ from (values
   ('alex', $$select public.unassign_account('acct-sam-joint', 'b0000000-0000-4000-8000-000000000001')$$, '42501', 'unassign_account: owner who is not the linker denied'),
   ('vic',  $$select public.unassign_account('acct-alex-joint', 'b0000000-0000-4000-8000-000000000001')$$, '42501', 'unassign_account: viewer denied'),
   ('nora', $$select public.unassign_account('acct-alex-joint', 'b0000000-0000-4000-8000-000000000001')$$, '42501', 'unassign_account: non-member denied'),
-  ('alex', $$select public.replace_holdings('acct-alex-joint', '[{"security_id": "SEC-9", "market_value": 100}]', now())$$, 'ok', 'replace_holdings: linker allowed'),
-  ('sam',  $$select public.replace_holdings('acct-alex-joint', '[{"security_id": "SEC-9", "market_value": 100}]', now())$$, '42501', 'replace_holdings: editor who is not the linker denied'),
-  ('vic',  $$select public.replace_holdings('acct-alex-joint', '[{"security_id": "SEC-9", "market_value": 100}]', now())$$, '42501', 'replace_holdings: viewer denied'),
-  ('nora', $$select public.replace_holdings('acct-alex-joint', '[{"security_id": "SEC-9", "market_value": 100}]', now())$$, '42501', 'replace_holdings: non-member denied'),
-  ('fern', $$select public.replace_holdings('acct-fern-ira', '[{"security_id": "SEC-9", "market_value": 100}]', now())$$, 'ok', 'replace_holdings: a former member still syncs their own account'),
+  ('alex', $$select public.replace_holdings('a0000000-0000-4000-8000-000000000001', 'acct-alex-joint', '[]', now())$$, '42501', 'replace_holdings: alex cannot call it (server only, D7)'),
+  ('sam', $$select public.replace_holdings('a0000000-0000-4000-8000-000000000001', 'acct-alex-joint', '[]', now())$$, '42501', 'replace_holdings: sam cannot call it (server only, D7)'),
+  ('vic', $$select public.replace_holdings('a0000000-0000-4000-8000-000000000001', 'acct-alex-joint', '[]', now())$$, '42501', 'replace_holdings: vic cannot call it (server only, D7)'),
+  ('nora', $$select public.replace_holdings('a0000000-0000-4000-8000-000000000001', 'acct-alex-joint', '[]', now())$$, '42501', 'replace_holdings: nora cannot call it (server only, D7)'),
+  ('service', $$select public.replace_holdings('a0000000-0000-4000-8000-000000000001', 'acct-alex-joint', '[]', now())$$, 'ok', 'replace_holdings: the server may, for the linker'),
+  ('service', $$select public.replace_holdings('a0000000-0000-4000-8000-000000000001', 'acct-sam-joint', '[]', now())$$, '42501', 'replace_holdings: not for an account someone else linked'),
   ('nora', $$select public.create_household('Nora two')$$, 'ok', 'create_household: any signed-in user'),
   ('nora', $$select public.begin_sync('manual')$$, 'ok', 'begin_sync without a portfolio: any signed-in user, own logins')
 ) as x(actor, sql, expected, label);
@@ -391,7 +392,7 @@ from (values
   ('create_portfolio',   $$select public.create_portfolio('b0000000-0000-4000-8000-000000000001', 'x', '{"version": 1}')$$),
   ('save_portfolio',     $$select public.save_portfolio('c0000000-0000-4000-8000-000000000001', 0, '{"version": 1}', '{}')$$),
   ('assign_account',     $$select public.assign_account('acct-alex-private', 'c0000000-0000-4000-8000-000000000001')$$),
-  ('replace_holdings',   $$select public.replace_holdings('acct-alex-joint', '[]', now())$$),
+  ('replace_holdings',   $$select public.replace_holdings('a0000000-0000-4000-8000-000000000001', 'acct-alex-joint', '[]', now())$$),
   ('begin_sync',         $$select public.begin_sync('manual')$$),
   ('finish_sync',        $$select public.finish_sync(1, 'ok')$$)
 ) as x(label, sql);
@@ -541,10 +542,10 @@ select throws_ok(
 );
 
 -- ---------------------------------------------------------------------------
--- replace_holdings: atomic, linker only (spec §9)
+-- replace_holdings: atomic, server only, the linker's accounts only (spec §9)
 -- ---------------------------------------------------------------------------
 select is(
-  tests.eval_as('alex', $$select public.replace_holdings('acct-alex-joint',
+  tests.eval_as('service', $$select public.replace_holdings('a0000000-0000-4000-8000-000000000001', 'acct-alex-joint',
     '[{"security_id": "SEC-2", "ticker": "TEST2", "units": 3, "market_value": 300, "price": 100},
       {"security_id": "CASH:USD", "market_value": 25}]', '2026-11-28T12:00:00Z')$$),
   '2',
@@ -557,27 +558,40 @@ select results_eq(
             ('SEC-2', 300::numeric, '2026-11-28T12:00:00Z'::timestamptz) $$,
   'the old holdings are gone and the new ones carry as_of'
 );
+select is(
+  (select last_synced_at from public.linked_accounts where id = 'acct-alex-joint'), '2026-11-28T12:00:00Z'::timestamptz,
+  'last_synced_at moves with the holdings'
+);
 select throws_ok(
-  $$ select tests.eval_as('alex', $q$select public.replace_holdings('acct-alex-joint',
+  $$ select tests.eval_as('service', $q$select public.replace_holdings('a0000000-0000-4000-8000-000000000001', 'acct-alex-joint',
        '[{"security_id": "SEC-3", "market_value": 1}, {"security_id": "SEC-3", "market_value": 2}]', now())$q$) $$,
   '23505', null,
   'a bad row (duplicate security) fails the call'
 );
 select throws_ok(
-  $$ select tests.eval_as('alex', $q$select public.replace_holdings('acct-alex-joint',
+  $$ select tests.eval_as('service', $q$select public.replace_holdings('a0000000-0000-4000-8000-000000000001', 'acct-alex-joint',
        '[{"security_id": "SEC-4", "market_value": 1}, {"security_id": "SEC-5"}]', now())$q$) $$,
   '23502', null,
   'a row without market_value fails the call'
 );
 select throws_ok(
-  $$ select tests.eval_as('alex', $q$select public.replace_holdings('acct-alex-joint', '{"not": "an array"}', now())$q$) $$,
+  $$ select tests.eval_as('service', $q$select public.replace_holdings('a0000000-0000-4000-8000-000000000001', 'acct-alex-joint', '{"not": "an array"}', now())$q$) $$,
   '22023', 'invalid_rows',
   'rows must be an array'
 );
 select throws_ok(
-  $$ select tests.eval_as('sam', $q$select public.replace_holdings('acct-alex-joint', '[]', now())$q$) $$,
+  $$ select tests.eval_as('service', $q$select public.replace_holdings('a0000000-0000-4000-8000-000000000002', 'acct-alex-joint', '[]', now())$q$) $$,
   '42501', 'forbidden',
   'only the linker may replace holdings'
+);
+select throws_ok(
+  $$ select tests.eval_as('service', $q$select public.replace_holdings('a0000000-0000-4000-8000-000000000001', 'acct-alex-joint', '[]', 'infinity')$q$) $$,
+  '22023', 'invalid_as_of',
+  'as_of must be a finite time'
+);
+select is(
+  (select last_synced_at from public.linked_accounts where id = 'acct-alex-joint'), '2026-11-28T12:00:00Z'::timestamptz,
+  'failed calls do not move last_synced_at'
 );
 select set_eq(
   $$ select security_id from public.holdings where linked_account_id = 'acct-alex-joint' $$,

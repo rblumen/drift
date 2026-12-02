@@ -80,7 +80,7 @@ export const env = {
   tickerRefKey: () => requireEnv('TICKER_REF_KEY'),
   tokenEncKeys: () => requireEnv('TOKEN_ENC_KEYS'),
   cronSecret: () => optionalEnv('CRON_SECRET'),
-  /** `personal` | `commercial`; unset means linking is off (previews, local). */
+  /** `personal` (commercial is M9); unset means linking is off (previews, local). */
   snaptradeMode: () => optionalEnv('SNAPTRADE_MODE'),
   snaptradeClientId: () => requireEnv('SNAPTRADE_CLIENT_ID'),
   snaptradeConsumerKey: () => requireEnv('SNAPTRADE_CONSUMER_KEY'),
