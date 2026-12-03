@@ -33,7 +33,7 @@ import {
 } from './store';
 import { appStateSchema, type LinkedPositionOverride, type Person, type Reminder } from './ingest/schema';
 import SAMPLE_PORTFOLIO from './data/sample-portfolio.json';
-import { composePositions } from './ingest/compose';
+import { composePositions, dropReplacedRows, editPositions, type PositionEdit } from './ingest/compose';
 import { usePortfolioSync } from './sync/usePortfolioSync';
 import { useLinkedData } from './sync/useLinkedData';
 import { LinkedNotice } from './ui/sync/LinkedNotice';
@@ -151,14 +151,39 @@ export default function App() {
     applyState,
   });
 
-  // What the engine and every read-only view use: manual rows plus linked holdings.
-  // `positions` stays manual rows only, so synced holdings are never saved to
-  // localStorage, a file, or the portfolio.
+  // What the engine and every view use: for each account, the newer of its manual
+  // and synced sets. `positions` holds manual sets only.
   const linked = useLinkedData({ portfolioId: sync.snapshot?.portfolioId ?? null, isDemoMode, accounts });
   const enginePositions = useMemo(
-    () => composePositions({ accounts, positions, linkedPositionOverrides }, linked.holdings, linked.linkedIds),
-    [accounts, positions, linkedPositionOverrides, linked.holdings, linked.linkedIds],
+    () => composePositions({ accounts, positions, linkedPositionOverrides }, linked.holdings, linked.times),
+    [accounts, positions, linkedPositionOverrides, linked.holdings, linked.times],
   );
+
+  // Manual rows a newer sync replaced are removed, so they can't come back. Not while
+  // a portfolio choice is open, and not when the sync left something out (PR 4 asks).
+  const settled = ['synced', 'pending', 'saving'].includes(sync.snapshot?.status ?? '');
+  useEffect(() => {
+    if (!settled || linked.status !== 'ready') return;
+    const next = dropReplacedRows({ accounts, positions, linkedPositionOverrides }, linked.times, linked.completeIds);
+    if (!next) return;
+    saveBackup(buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides));
+    setPositions(next.positions);
+    setLinkedPositionOverrides(next.linkedPositionOverrides);
+  }, [settled, linked.status, linked.times, linked.completeIds, accounts, positions, linkedPositionOverrides]);
+
+  const [pendingEdit, setPendingEdit] = useState<PositionEdit | null>(null);
+  function applyEdit(edit: PositionEdit) {
+    setPositions(edit.positions);
+    setLinkedPositionOverrides(edit.linkedPositionOverrides);
+  }
+  /** The Positions tab edits what is shown; replacing a synced set asks first. */
+  function handleEditPositions(after: Position[]) {
+    const edit = editPositions({ accounts, positions, linkedPositionOverrides }, linked.times, enginePositions, after, Date.now());
+    if (edit.overwrites.length > 0 || edit.refused.length > 0) setPendingEdit(edit);
+    else applyEdit(edit);
+  }
+  const accountNames = (ids: string[]) => ids.map(id => accounts.find(a => a.id === id)?.name ?? id).join(', ');
+  const overwriting = (pendingEdit?.overwrites.length ?? 0) > 0;
 
   const didMountRef = useRef(false);
 
@@ -654,8 +679,8 @@ export default function App() {
           {activeTab === 'positions' && (
             <PositionsPanel
               accounts={accounts}
-              positions={positions}
-              setPositions={setPositions}
+              positions={enginePositions}
+              setPositions={handleEditPositions}
             />
           )}
           {activeTab === 'classify' && (
@@ -742,6 +767,18 @@ export default function App() {
         destructive
         onConfirm={confirmReset}
         onCancel={() => setResetConfirmOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={pendingEdit !== null}
+        title={overwriting ? 'Replace synced positions?' : "Synced positions can't be cleared"}
+        message={[
+          overwriting && `Your change replaces the synced positions in ${accountNames(pendingEdit!.overwrites)}: the whole account, not just this row. It stays linked, and the next sync with newer data will overwrite your change.`,
+          (pendingEdit?.refused.length ?? 0) > 0 && `${accountNames(pendingEdit!.refused)} is linked, so its positions stay until you unlink it.`,
+        ].filter(Boolean).join(' ')}
+        confirmLabel={overwriting ? 'Replace until next sync' : 'OK'}
+        onConfirm={() => { if (pendingEdit && overwriting) applyEdit(pendingEdit); setPendingEdit(null); }}
+        onCancel={() => setPendingEdit(null)}
       />
 
       <SyncDialogs sync={sync} />

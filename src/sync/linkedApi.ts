@@ -5,7 +5,7 @@
 // Errors are SyncApiError with a fixed code. Nothing here logs or stores holdings.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { LinkedHolding } from '../ingest/compose';
+import { syncTimes, type LinkedHolding } from '../ingest/compose';
 import { SyncApiError, toSyncError } from './api';
 
 /** A linked account assigned to the portfolio. */
@@ -106,11 +106,10 @@ export async function fetchLinkedData(client: SupabaseClient, portfolioId: strin
   };
 }
 
-/** Drift accounts whose positions come from linked accounts. An account that has
- *  never been read isn't one yet, so it doesn't look emptied. */
+/** Drift accounts fed by linked accounts. An account that has never been read isn't
+ *  one yet, so it doesn't look emptied. */
 export function linkedDriftAccountIds(data: LinkedData): string[] {
-  return [...new Set(data.accounts.flatMap(a =>
-    a.accountId !== null && a.lastSyncedAt !== null ? [a.accountId] : []))];
+  return [...syncTimes(data.accounts).keys()];
 }
 
 // ─── /api/v1/snaptrade ───────────────────────────────────────────────────────

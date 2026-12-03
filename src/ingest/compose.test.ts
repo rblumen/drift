@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { composePositions, linkedHoldingKey, linkedOverrideKey, type LinkedHolding } from './compose';
+import {
+  composePositions as compose, dropReplacedRows, editPositions, linkedHoldingKey, linkedOverrideKey, syncTimes,
+  type LinkedHolding, type SyncTimes,
+} from './compose';
 import { normalizeSnapTrade, type SnapTradeAccountData } from './adapters/snaptrade';
 import fixture from './adapters/fixtures/snaptrade-synthetic.json';
 import { accountFreshness } from './freshness';
@@ -30,6 +33,12 @@ function holding(partial: Partial<LinkedHolding> & Pick<LinkedHolding, 'security
     as_of: '2026-11-20T12:00:00Z', ...partial,
   };
 }
+
+/** Every account with holdings is linked, synced when its holdings were. */
+const composePositions = (
+  s: ComposeState, linked: LinkedHolding[],
+  times: SyncTimes = syncTimes(linked.map(h => ({ accountId: h.account_id, lastSyncedAt: h.as_of }))),
+) => compose(s, linked, times);
 
 describe('composePositions', () => {
   it('returns AppState.positions unchanged when nothing is linked (guest mode)', () => {
@@ -120,8 +129,8 @@ describe('composePositions', () => {
     expect(out).toEqual(MANUAL);
   });
 
-  it('honors linkedAccountIds for a linked account that currently has no holdings', () => {
-    const out = composePositions(state(), [], ['roth', 'not-in-portfolio']);
+  it('empties a linked account that currently has no holdings', () => {
+    const out = composePositions(state(), [], new Map([['roth', 1], ['not-in-portfolio', 1]]));
     expect(out).toEqual([MANUAL[0], MANUAL[2]]);
   });
 
@@ -145,5 +154,103 @@ describe('composePositions', () => {
       'roth:VMFXX:1000',
       '401k:BND:14500',
     ]);
+  });
+});
+
+describe('newest set wins per account', () => {
+  const T = Date.parse('2026-11-20T12:00:00Z');
+  const TIMES: SyncTimes = new Map([['roth', T]]);
+  const row = (ticker: string, lastUpdatedAt?: number, o: Partial<Position> = {}): Position =>
+    ({ accountId: 'roth', ticker, marketValue: 10, ...(lastUpdatedAt === undefined ? {} : { lastUpdatedAt }), ...o });
+  const sync = [holding({ security_id: 's1', ticker: 'VTI' }), holding({ security_id: 's2', ticker: 'BND' })];
+  const at = (positions: Position[], times = TIMES) => compose(state({ positions }), sync, times).map(p => p.ticker);
+
+  it('manual newer: the whole manual set, nothing from sync', () => {
+    // One fresh row makes the set newest, however old the others are.
+    expect(at([row('OLD', T - 9e9), row('NEW', T + 1)])).toEqual(['OLD', 'NEW']);
+  });
+
+  it('sync newer, the same age, or undated rows: the whole synced set', () => {
+    for (const t of [T - 1, T, undefined]) expect(at([row('OLD', t)])).toEqual(['VTI', 'BND']);
+  });
+
+  it('part of the account never read: manual rows stay; with none, what was read shows', () => {
+    const part = syncTimes([{ accountId: 'roth', lastSyncedAt: '2026-11-20T12:00:00Z' }, { accountId: 'roth', lastSyncedAt: null }]);
+    expect(at([row('OLD')], part)).toEqual(['OLD']);
+    expect(at([], part)).toEqual(['VTI', 'BND']);
+  });
+
+  it('several sources: the oldest one is compared; never read at all is not linked', () => {
+    expect([...syncTimes([
+      { accountId: 'a', lastSyncedAt: '2026-11-20T12:00:00Z' }, { accountId: 'a', lastSyncedAt: '2026-11-19T12:00:00Z' },
+      { accountId: 'b', lastSyncedAt: null }, { accountId: null, lastSyncedAt: '2026-11-20T12:00:00Z' },
+    ])]).toEqual([['a', Date.parse('2026-11-19T12:00:00Z')]]);
+  });
+
+  it('a lock on a replaced row survives, before and after the row is dropped', () => {
+    const s = state({ positions: [row('vti', T - 1, { locked: true }), row('X', T - 1)] });
+    const locked = (p: Position[]) => p.filter(x => x.locked).map(x => x.ticker);
+    expect(locked(compose(s, sync, TIMES))).toEqual(['VTI']);
+    const next = dropReplacedRows(s, TIMES, new Set(['roth']))!;
+    expect(next.positions).toEqual([]);
+    expect(locked(compose({ ...s, ...next }, sync, TIMES))).toEqual(['VTI']);
+  });
+
+  it('drops only replaced rows of the accounts named', () => {
+    const s = state({ positions: [row('OLD', T - 1)] });
+    expect(dropReplacedRows(s, TIMES, new Set())).toBeNull();
+    expect(dropReplacedRows(state({ positions: [row('NEW', T + 1)] }), TIMES, new Set(['roth']))).toBeNull();
+    expect(dropReplacedRows(state({ positions: [{ ...row('X'), accountId: '401k' }] }), TIMES, new Set(['roth', '401k']))).toBeNull();
+  });
+
+  describe('editPositions', () => {
+    const s = state({ positions: [{ accountId: '401k', ticker: 'M', marketValue: 1 }] });
+    const before = compose(s, sync, TIMES);
+    const edit = (f: (p: Position[]) => Position[]) => editPositions(s, TIMES, before, f(before), T + 50);
+
+    it('editing one value copies the whole account and wins until a newer sync', () => {
+      const e = edit(ps => ps.map(p => (p.ticker === 'VTI' ? { ...p, marketValue: 7, edited: true, lastUpdatedAt: T + 50 } : p)));
+      expect(e.overwrites).toEqual(['roth']);
+      const after = { ...s, ...e };
+      expect(compose(after, sync, TIMES).map(p => [p.ticker, p.marketValue])).toEqual([['M', 1], ['VTI', 7], ['BND', 100]]);
+      const newer: SyncTimes = new Map([['roth', T + 60]]);
+      expect(compose(after, sync, newer).find(p => p.ticker === 'VTI')!.marketValue).toBe(100);
+    });
+
+    it('a removal sticks, though no remaining row is newer', () => {
+      const e = edit(ps => ps.filter(p => p.ticker !== 'VTI'));
+      expect(compose({ ...s, ...e }, sync, TIMES).map(p => p.ticker)).toEqual(['M', 'BND']);
+    });
+
+    it('locking asks nothing and stores an override only', () => {
+      const e = edit(ps => ps.map(p => (p.ticker === 'VTI' ? { ...p, locked: true } : p)));
+      expect([e.overwrites, e.positions]).toEqual([[], s.positions]);
+      expect(compose({ ...s, ...e }, sync, TIMES).find(p => p.ticker === 'VTI')!.locked).toBe(true);
+    });
+
+    it('unlocking during a manual set sticks after the next sync; a lock the new set lacks is kept', () => {
+      const lockedState = { ...s, linkedPositionOverrides: { 'roth:VTI': { locked: true }, 'roth:BND': { locked: true } } };
+      const shown = compose(lockedState, sync, TIMES);
+      const e = editPositions(lockedState, TIMES, shown, shown.filter(p => p.ticker !== 'BND'), T + 50);
+      const unlocked = { ...s, ...e, positions: e.positions.map(p => ({ ...p, locked: false })) };
+      const newer: SyncTimes = new Map([['roth', T + 60]]);
+      const next = dropReplacedRows(unlocked, newer, new Set(['roth']))!;
+      expect(compose({ ...s, ...next }, sync, newer).filter(p => p.locked).map(p => p.ticker)).toEqual(['BND']);
+    });
+
+    it('clearing a synced account is refused', () => {
+      const e = edit(ps => ps.filter(p => p.accountId !== 'roth'));
+      expect([e.refused, e.overwrites, e.positions]).toEqual([['roth'], [], s.positions]);
+    });
+
+    it('editing a manual account stores nothing synced', () => {
+      const e = edit(ps => ps.map(p => (p.ticker === 'M' ? { ...p, marketValue: 2 } : p)));
+      expect([e.overwrites, e.positions]).toEqual([[], [{ accountId: '401k', ticker: 'M', marketValue: 2 }]]);
+    });
+
+    it('nothing linked (guests): the edit is stored as given', () => {
+      const after = [row('A'), row('B')];
+      expect(editPositions(s, new Map(), s.positions, after, 1).positions).toEqual(after);
+    });
   });
 });

@@ -17,11 +17,11 @@ let applyState: (s: AppState) => void;
 let root: Root;
 const account = { id: 'roth', name: 'Roth', institution: 'Example', type: 'ROTH_IRA' };
 
-async function renderApp(linked: Partial<LinkedState>) {
+async function renderApp(linked: Partial<LinkedState>, status: string | null = null) {
   vi.resetModules();
-  const state: LinkedState = { status: 'ready', data: null, holdings: [], linkedIds: [], withheld: false, refresh: async () => {}, ...linked };
+  const state: LinkedState = { status: 'ready', data: null, holdings: [], times: new Map(), completeIds: new Set(), withheld: false, refresh: async () => {}, ...linked };
   vi.doMock('./sync/usePortfolioSync', () => ({
-    usePortfolioSync: (o: { applyState: typeof applyState }) => { applyState = o.applyState; return ({ active: true, snapshot: null, schedule, chooseUpload: async () => {}, chooseReplace() {}, resolveConflict() {}, retry() {} }); },
+    usePortfolioSync: (o: { applyState: typeof applyState }) => { applyState = o.applyState; return ({ active: true, snapshot: status && { status, portfolioId: 'p1', unsynced: false, prompt: null, lastEdited: null, errorCode: null }, schedule, chooseUpload: async () => {}, chooseReplace() {}, resolveConflict() {}, retry() {} }); },
   }));
   vi.doMock('./sync/useLinkedData', () => ({ useLinkedData: () => state }));
   const { default: App } = await import('./App');
@@ -33,6 +33,8 @@ const holding = {
   linked_account_id: 'l1', account_id: 'roth', security_id: 's1', ticker: 'VTI', figi: null, kind: 'etf',
   cusip: null, description: null, units: 1, market_value: 54321, cost_basis: null, as_of: '2026-12-01T00:00:00Z',
 };
+
+const TIMES = new Map([['roth', Date.parse('2026-12-01T00:00:00Z')]]);
 
 const STATE: AppState = {
   ...DEFAULT_APP_STATE, accounts: [account as never],
@@ -56,7 +58,7 @@ const tab = (id: string) => act(async () => { document.getElementById(`tab-${id}
 
 describe('App with linked accounts', { timeout: 30_000 }, () => {
   it('totals use linked holdings instead of the old manual rows, which are kept but not replaced', async () => {
-    await renderApp({ holdings: [holding], linkedIds: ['roth'] });
+    await renderApp({ holdings: [holding], times: TIMES });
     expect(document.body.textContent).toContain('$54,321');
     // An edit saves: no synced holding may reach storage or the portfolio.
     await act(async () => applyState({ ...STATE, freeCash: 7 }));
@@ -66,8 +68,35 @@ describe('App with linked accounts', { timeout: 30_000 }, () => {
     expect(JSON.stringify(localStorage)).toContain('BND');
   });
 
+  const inPositions = (label: RegExp) => [...document.querySelectorAll<HTMLButtonElement>('main button')]
+    .find(b => label.test(`${b.getAttribute('aria-label')} ${b.title}`))!;
+
+  it('a change to a synced account asks first and says the next sync overwrites it', async () => {
+    await renderApp({ holdings: [holding, { ...holding, security_id: 's2', ticker: 'VXUS', market_value: 22 }], times: TIMES });
+    await act(async () => applyState({ ...STATE, positions: [] }));
+    await tab('positions');
+    const remove = inPositions(/remove|delete/i);
+    const saves = schedule.mock.calls.length;
+    await act(async () => remove.click());
+    const dialog = [...document.querySelectorAll('[role="alertdialog"]')].find(d => /Replace synced/.test(d.textContent!))!;
+    expect(dialog.textContent).toMatch(/whole account.*stays linked.*next sync with newer data will overwrite/);
+    expect(schedule.mock.calls.length).toBe(saves);
+    const button = (t: string) => [...dialog.querySelectorAll('button')].find(b => b.textContent === t)!;
+    await act(async () => button('Replace until next sync').click());
+    const saved = schedule.mock.calls.at(-1)![0] as AppState;
+    expect(saved.positions).toHaveLength(1);
+  });
+
+  it.each([['synced', true, false], ['choice', true, true], ['synced', false, true]])(
+    'replaced manual rows: sync %s, complete %s → rows kept %s', async (status, complete, kept) => {
+      await renderApp({ holdings: [holding], times: TIMES, completeIds: new Set(complete ? ['roth'] : []) }, status);
+      await act(async () => applyState({ ...STATE, freeCash: 7 }));
+      const saved = schedule.mock.calls.at(-1)![0] as AppState;
+      expect(saved.positions.length > 0).toBe(kept);
+    });
+
   it('an emptied linked account does not bring its manual rows back', async () => {
-    await renderApp({ linkedIds: ['roth'] });
+    await renderApp({ times: TIMES });
     expect(document.getElementById('tab-results')).not.toBeNull();
     expect(document.body.textContent).not.toContain('$11');
   });

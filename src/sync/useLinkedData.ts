@@ -7,22 +7,25 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getSupabase } from './supabaseClient';
 import { fetchLinkedData, linkedDriftAccountIds, type LinkedData } from './linkedApi';
 import { readLinkedIds, writeLinkedIds } from './linkedMeta';
-import type { LinkedHolding } from '../ingest/compose';
+import { syncTimes, type LinkedHolding, type SyncTimes } from '../ingest/compose';
 
 export interface LinkedState {
   /** `none`: no signed-in portfolio. `error`: nothing loaded yet and the load failed. */
   status: 'none' | 'loading' | 'ready' | 'error';
   data: LinkedData | null;
   holdings: LinkedHolding[];
-  /** Drift accounts whose positions come from linked accounts. */
-  linkedIds: string[];
+  /** The time of each linked Drift account's synced set. */
+  times: SyncTimes;
+  /** Linked Drift accounts with everything read and nothing left out. */
+  completeIds: ReadonlySet<string>;
   /** True while results would miss linked holdings: don't recommend trades. */
   withheld: boolean;
   refresh: () => Promise<void>;
 }
 
 const NO_HOLDINGS: LinkedHolding[] = [];
-const NO_IDS: string[] = [];
+const NO_TIMES: SyncTimes = new Map();
+const NO_IDS: ReadonlySet<string> = new Set();
 
 interface Options {
   portfolioId: string | null;
@@ -74,7 +77,10 @@ export function useLinkedData({ portfolioId, isDemoMode, accounts }: Options): L
   // Data for another portfolio is never shown, not even for one render.
   const data = loaded !== null && loaded.portfolioId === id ? loaded.data : null;
   const status = id === null ? 'none' : data ? 'ready' : failedFor === id ? 'error' : 'loading';
-  const linkedIds = useMemo(() => (data ? linkedDriftAccountIds(data) : NO_IDS), [data]);
+  const times = useMemo(() => (data ? syncTimes(data.accounts) : NO_TIMES), [data]);
+  const completeIds = useMemo(() => (data
+    ? new Set([...times.keys()].filter(d => data.accounts.every(a => a.accountId !== d || a.holdingsComplete)))
+    : NO_IDS), [data, times]);
   const knownLinked = useMemo(() => {
     if (isDemoMode || data) return false;
     const known = new Set(readLinkedIds());
@@ -85,7 +91,8 @@ export function useLinkedData({ portfolioId, isDemoMode, accounts }: Options): L
     status,
     data,
     holdings: data?.holdings ?? NO_HOLDINGS,
-    linkedIds,
+    times,
+    completeIds,
     withheld: status === 'loading' || status === 'error' || knownLinked,
     refresh,
   };

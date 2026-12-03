@@ -30,7 +30,7 @@ let latest: ReturnType<typeof useLinkedData>;
 const seen: string[] = [];
 function Probe(p: { id: string | null; demo?: boolean }) {
   latest = useLinkedData({ portfolioId: p.id, isDemoMode: p.demo ?? false, accounts: ACCOUNTS });
-  seen.push(`${p.id}:${latest.status}:${latest.linkedIds.join()}`);
+  seen.push(`${p.id}:${latest.status}:${[...latest.times.keys()].join()}`);
   return null;
 }
 const render = (id: string | null, demo = false) => act(async () => { root.render(<Probe id={id} demo={demo} />); });
@@ -60,7 +60,7 @@ describe('useLinkedData', () => {
     await render('p1');
     expect([latest.status, latest.withheld]).toEqual(['loading', true]);
     await act(async () => done(linkedTo('roth')));
-    expect([latest.status, latest.withheld, latest.linkedIds]).toEqual(['ready', false, ['roth']]);
+    expect([latest.status, latest.withheld, [...latest.times.keys()]]).toEqual(['ready', false, ['roth']]);
     expect(localStorage.getItem(LINKED_META_KEY)).toBe('["roth"]');
     clearLocalPortfolio();
     expect(localStorage.getItem(LINKED_META_KEY)).toBeNull();
@@ -78,7 +78,7 @@ describe('useLinkedData', () => {
     fetchLinkedData.mockResolvedValueOnce(linkedTo('roth')).mockRejectedValue(new Error('x'));
     await render('p1');
     await act(() => latest.refresh());
-    expect([latest.status, latest.withheld, latest.linkedIds]).toEqual(['ready', false, ['roth']]);
+    expect([latest.status, latest.withheld, [...latest.times.keys()]]).toEqual(['ready', false, ['roth']]);
   });
 
   it('no portfolio yet (offline start): withheld only if a current account is known to be linked', async () => {
@@ -98,7 +98,7 @@ describe('useLinkedData', () => {
     await render('p1');
     await render('p2');
     await act(async () => late(linkedTo('one')));
-    expect(latest.linkedIds).toEqual(['two']);
+    expect([...latest.times.keys()]).toEqual(['two']);
     await render('p1');
     expect(seen.filter(s => s.startsWith('p1')).every(s => s === 'p1:loading:')).toBe(true);
   });
@@ -107,6 +107,6 @@ describe('useLinkedData', () => {
     fetchLinkedData.mockResolvedValue(linkedTo('roth'));
     await render('p1');
     await render(null);
-    expect([latest.data, latest.linkedIds]).toEqual([null, []]);
+    expect([latest.data, [...latest.times.keys()]]).toEqual([null, []]);
   });
 });
