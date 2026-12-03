@@ -19,9 +19,9 @@ const account = { id: 'roth', name: 'Roth', institution: 'Example', type: 'ROTH_
 
 async function renderApp(linked: Partial<LinkedState>, status: string | null = null) {
   vi.resetModules();
-  const state: LinkedState = { status: 'ready', data: null, holdings: [], times: new Map(), completeIds: new Set(), withheld: false, refresh: async () => {}, ...linked };
+  const state: LinkedState = { status: 'ready', data: null, holdings: [], times: new Map(), completeIds: new Set(), unloadedIds: new Set(), withheld: false, refresh: async () => {}, ...linked };
   vi.doMock('./sync/usePortfolioSync', () => ({
-    usePortfolioSync: (o: { applyState: typeof applyState }) => { applyState = o.applyState; return ({ active: true, snapshot: status && { status, portfolioId: 'p1', unsynced: false, prompt: null, lastEdited: null, errorCode: null }, schedule, chooseUpload: async () => {}, chooseReplace() {}, resolveConflict() {}, retry() {} }); },
+    usePortfolioSync: (o: { applyState: typeof applyState }) => { applyState = o.applyState; return ({ active: true, snapshot: status && { status, portfolioId: 'p1', remoteVersion: 0, unsynced: false, prompt: null, lastEdited: null, errorCode: null }, schedule, chooseUpload: async () => {}, chooseReplace() {}, resolveConflict() {}, retry() {} }); },
   }));
   vi.doMock('./sync/useLinkedData', () => ({ useLinkedData: () => state }));
   const { default: App } = await import('./App');
@@ -85,6 +85,45 @@ describe('App with linked accounts', { timeout: 30_000 }, () => {
     await act(async () => button('Replace until next sync').click());
     const saved = schedule.mock.calls.at(-1)![0] as AppState;
     expect(saved.positions).toHaveLength(1);
+  });
+
+  const two: AppState = {
+    ...STATE, accounts: [account, { ...account, id: 'b', name: 'B' }] as never,
+    positions: [{ accountId: 'b', ticker: 'OLD', marketValue: 1 }],
+  };
+  const twoHoldings = [holding, { ...holding, security_id: 's2', ticker: 'VXUS', market_value: 22 }];
+  const dialog = () => [...document.querySelectorAll('[role="alertdialog"]')].find(d => /ositions|aren't loaded/.test(d.querySelector('h2,h3,[id]')?.textContent ?? ''))!;
+  const press = (t: string) => act(async () => { [...dialog().querySelectorAll('button')].find(b => b.textContent === t)!.click(); });
+
+  it("another account's change from elsewhere survives a confirmation", async () => {
+    await renderApp({ holdings: twoHoldings, times: TIMES });
+    await act(async () => applyState(two));
+    await tab('positions');
+    await act(async () => inPositions(/remove|delete/i).click());
+    await act(async () => applyState({ ...two, positions: [{ accountId: 'b', ticker: 'REMOTE', marketValue: 2 }] }));
+    await press('Replace until next sync');
+    const saved = schedule.mock.calls.at(-1)![0] as AppState;
+    expect(saved.positions.filter(p => p.accountId === 'b').map(p => p.ticker)).toEqual(['REMOTE']);
+    expect(saved.positions.filter(p => p.accountId === 'roth')).toHaveLength(1);
+  });
+
+  it('the same account changing while asking: nothing is applied', async () => {
+    await renderApp({ holdings: twoHoldings, times: TIMES });
+    await act(async () => applyState(two));
+    await tab('positions');
+    await act(async () => inPositions(/remove|delete/i).click());
+    await act(async () => applyState({ ...two, linkedPositionOverrides: { 'roth:VXUS': { locked: true } } }));
+    expect(dialog().textContent).toContain('Positions just changed');
+    await press('OK');
+    expect((schedule.mock.calls.at(-1)![0] as AppState).positions.filter(p => p.accountId === 'roth')).toEqual([]);
+  });
+
+  it('an account whose linked data is not loaded cannot be edited', async () => {
+    await renderApp({ status: 'error', withheld: true, unloadedIds: new Set(['roth']) });
+    await act(async () => applyState(STATE));
+    await tab('positions');
+    await act(async () => inPositions(/remove|delete/i).click());
+    expect(dialog().textContent).toContain("Linked accounts aren't loaded");
   });
 
   it.each([['synced', true, false], ['choice', true, true], ['synced', false, true]])(

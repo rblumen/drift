@@ -33,6 +33,7 @@ const holding = (linked_account_id: string, o: Row = {}) => ({
   units: '2.5', market_value: '500.25', cost_basis: null, as_of: '2026-12-01T00:00:00Z', ...o,
 });
 const base = {
+  portfolios: [{ id: 'p1' }, { id: 'p9' }],
   account_assignments: [
     { portfolio_id: 'p1', linked_account_id: 'l1', account_id: 'roth' },
     { portfolio_id: 'p1', linked_account_id: 'l2', account_id: null },
@@ -71,6 +72,28 @@ describe('fetchLinkedData', () => {
   it.each(['account_assignments', 'linked_accounts', 'holdings'])('a database error on %s fails the load', async table => {
     await expect(fetchLinkedData(fakeDb(base, { table, code: '57014', message: 'x y' }), 'p1'))
       .rejects.toMatchObject({ code: '57014' });
+  });
+
+  it('a session that lost access reads nothing: an error, not "nothing linked"', async () => {
+    const none = { portfolios: [], account_assignments: [], linked_accounts: [], holdings: [] };
+    await expect(fetchLinkedData(fakeDb(none), 'p1')).rejects.toMatchObject({ code: 'portfolio_unreadable' });
+  });
+
+  it('a sync landing mid-read is read again; one that never settles fails', async () => {
+    const tables = structuredClone(base) as typeof base;
+    let reads = 0;
+    let settleAfter = 1;
+    const db = fakeDb(tables);
+    const client = { from: (t: string) => {
+      if (t === 'holdings' && reads++ < settleAfter) {
+        tables.linked_accounts = tables.linked_accounts.map(a => ({ ...a, last_synced_at: `2026-12-02T00:00:0${reads}Z` }));
+      }
+      return db.from(t);
+    } } as unknown as SupabaseClient;
+    expect((await fetchLinkedData(client, 'p1')).accounts[0].lastSyncedAt).toBe('2026-12-02T00:00:01Z');
+    settleAfter = 99;
+    reads = 1;
+    await expect(fetchLinkedData(client, 'p1')).rejects.toMatchObject({ code: 'changed_while_reading', transient: true });
   });
 
   it('an account never read is not linked yet', async () => {

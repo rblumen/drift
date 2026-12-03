@@ -855,8 +855,9 @@ export function PositionsPanel({ accounts, positions, setPositions }: Props) {
                 {isOpen && (
                   <div className="overflow-x-auto"><table className="w-full text-[12.5px]">
                     <tbody className="divide-y divide-line-3">
-                      {rows.map(({ pos: p, posIdx }) => (
-                        <tr key={posIdx} className={`hover:bg-paper ${p.locked ? 'opacity-60' : ''}`}>
+                      {rows.map(({ pos: p, posIdx }, n) => (
+                        // Keyed by holding, so a refresh can't move an open edit to another row.
+                        <tr key={`${p.ticker}#${rows.slice(0, n).filter(r => r.pos.ticker === p.ticker).length}`} className={`hover:bg-paper ${p.locked ? 'opacity-60' : ''}`}>
                           {/* Status indicators: stale-lag dot (issue #212) + manual-edit pencil */}
                           <td className="pl-3 pr-0 py-1.5 w-6">
                             <span className="inline-flex items-center gap-1">

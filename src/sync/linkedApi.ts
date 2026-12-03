@@ -66,29 +66,58 @@ interface RawAccount {
 type RawHolding = Omit<LinkedHolding, 'account_id' | 'units' | 'market_value' | 'cost_basis'>
   & { units: unknown; market_value: unknown; cost_basis: unknown };
 
-/** The portfolio's assigned accounts and their stored holdings. */
-export async function fetchLinkedData(client: SupabaseClient, portfolioId: string): Promise<LinkedData> {
-  const assignments = await allRows<{ linked_account_id: string; account_id: string | null }>((from, to) =>
+interface Assignment { linked_account_id: string; account_id: string | null }
+
+async function readAccounts(client: SupabaseClient, portfolioId: string): Promise<{ assignments: Assignment[]; raw: RawAccount[] }> {
+  const assignments = await allRows<Assignment>((from, to) =>
     client.from('account_assignments').select('linked_account_id, account_id')
       .eq('portfolio_id', portfolioId).order('linked_account_id').range(from, to));
-  if (assignments.length === 0) return { accounts: [], holdings: [] };
-
-  const ids = assignments.map(a => a.linked_account_id);
+  if (assignments.length === 0) return { assignments, raw: [] };
   const raw = await allRows<RawAccount>((from, to) =>
     client.from('linked_accounts')
       .select('id, institution, name, account_type, mask, last_synced_at, holdings_complete')
-      .in('id', ids).order('id').range(from, to));
-  const byId = new Map(raw.map(a => [a.id, a]));
-  const holdings = await allRows<RawHolding>((from, to) =>
-    client.from('holdings')
-      .select('linked_account_id, security_id, ticker, figi, kind, cusip, description, units, market_value, cost_basis, as_of')
-      .in('linked_account_id', ids).order('linked_account_id').order('security_id').range(from, to));
+      .in('id', assignments.map(a => a.linked_account_id)).order('id').range(from, to));
+  return { assignments, raw };
+}
 
+const MAX_READS = 3;
+
+/** The portfolio's assigned accounts and their stored holdings, from one moment: if a
+ *  sync or a mapping lands while reading, it reads again. */
+export async function fetchLinkedData(client: SupabaseClient, portfolioId: string): Promise<LinkedData> {
+  let before = await readAccounts(client, portfolioId);
+  for (let i = 0; i < MAX_READS; i++) {
+    const ids = before.assignments.map(a => a.linked_account_id);
+    const holdings = ids.length === 0 ? [] : await allRows<RawHolding>((from, to) =>
+      client.from('holdings')
+        .select('linked_account_id, security_id, ticker, figi, kind, cusip, description, units, market_value, cost_basis, as_of')
+        .in('linked_account_id', ids).order('linked_account_id').order('security_id').range(from, to));
+    const after = await readAccounts(client, portfolioId);
+    if (JSON.stringify(before) === JSON.stringify(after)) {
+      // A session that lost access (MFA now required, or removed from the household)
+      // reads no rows and no error, so "nothing linked" counts only if the portfolio
+      // itself can still be read.
+      if (!(await fetchPortfolioExists(client, portfolioId))) throw new SyncApiError('portfolio_unreadable', false);
+      return toLinkedData(before.assignments, before.raw, holdings);
+    }
+    before = after;
+  }
+  throw new SyncApiError('changed_while_reading', true);
+}
+
+async function fetchPortfolioExists(client: SupabaseClient, portfolioId: string): Promise<boolean> {
+  const rows = await allRows<{ id: string }>((from, to) =>
+    client.from('portfolios').select('id').eq('id', portfolioId).range(from, to));
+  return rows.length > 0;
+}
+
+function toLinkedData(assignments: Assignment[], raw: RawAccount[], holdings: RawHolding[]): LinkedData {
+  const byId = new Map(raw.map(a => [a.id, a]));
   const mapped = new Map(assignments.map(a => [a.linked_account_id, a.account_id]));
   return {
     accounts: assignments.map(a => {
       const r = byId.get(a.linked_account_id);
-      // Removed while loading, or not readable: never continue without it.
+      // Not readable: never continue without it.
       if (!r) throw new SyncApiError('linked_account_missing', true);
       return {
         id: r.id, accountId: a.account_id, institution: r.institution, name: r.name,

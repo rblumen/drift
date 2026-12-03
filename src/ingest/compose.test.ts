@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  composePositions as compose, dropReplacedRows, editPositions, linkedHoldingKey, linkedOverrideKey, syncTimes,
+  composePositions as compose, editPositions, moveLocks, replacedRows, linkedHoldingKey, linkedOverrideKey, syncTimes,
   type LinkedHolding, type SyncTimes,
 } from './compose';
 import { normalizeSnapTrade, type SnapTradeAccountData } from './adapters/snaptrade';
@@ -35,6 +35,13 @@ function holding(partial: Partial<LinkedHolding> & Pick<LinkedHolding, 'security
 }
 
 /** Every account with holdings is linked, synced when its holdings were. */
+const dropReplacedRows = (s: ComposeState, times: SyncTimes, ids: ReadonlySet<string>) => {
+  const gone = replacedRows(s, times, ids);
+  return gone.length === 0 ? null : {
+    positions: s.positions.filter(p => !gone.includes(p)),
+    linkedPositionOverrides: moveLocks(s.linkedPositionOverrides, gone),
+  };
+};
 const composePositions = (
   s: ComposeState, linked: LinkedHolding[],
   times: SyncTimes = syncTimes(linked.map(h => ({ accountId: h.account_id, lastSyncedAt: h.as_of }))),
@@ -246,6 +253,100 @@ describe('newest set wins per account', () => {
     it('editing a manual account stores nothing synced', () => {
       const e = edit(ps => ps.map(p => (p.ticker === 'M' ? { ...p, marketValue: 2 } : p)));
       expect([e.overwrites, e.positions]).toEqual([[], [{ accountId: '401k', ticker: 'M', marketValue: 2 }]]);
+    });
+
+    describe('sequences', () => {
+      type S = ComposeState;
+      const step = (st: S, f: (p: Position[]) => Position[], now: number, times = TIMES, hold = sync): S => {
+        const shown = compose(st, hold, times);
+        return { ...st, ...editPositions(st, times, shown, f(shown), now) };
+      };
+      const tickers = (st: S, times = TIMES, hold = sync) =>
+        compose(st, hold, times).filter(p => p.accountId === 'roth').map(p => p.ticker + (p.locked ? '*' : ''));
+      const bnd = (ps: Position[], o: Partial<Position>) => ps.map(p => (p.ticker === 'BND' ? { ...p, ...o } : p));
+      const vti = (ps: Position[], o: Partial<Position>) => ps.map(p => (p.ticker === 'VTI' ? { ...p, ...o } : p));
+
+      it('edit a row, then delete it: the manual set stays', () => {
+        let st = step(s, ps => vti(ps, { marketValue: 1, lastUpdatedAt: T + 50 }), T + 50);
+        st = step(st, ps => ps.filter(p => p.ticker !== 'VTI'), T + 60);
+        expect(tickers(st)).toEqual(['BND']);
+      });
+
+      it('add a row, then remove it: the manual set stays', () => {
+        let st = step(s, ps => [...ps, row('NEW', T + 50)], T + 50);
+        st = step(st, ps => ps.filter(p => p.ticker !== 'NEW'), T + 60);
+        expect(st.positions.filter(p => p.accountId === 'roth')).toHaveLength(2);
+      });
+
+      it('two sources: an edit outlives a sync of one that is older than it', () => {
+        const times = syncTimes([100, 200].map(n => ({ accountId: 'roth', lastSyncedAt: new Date(n).toISOString() })));
+        const hold = [holding({ security_id: 'a', ticker: 'VTI', as_of: new Date(100).toISOString() }),
+          holding({ security_id: 'b', ticker: 'X', as_of: new Date(200).toISOString() }),
+          holding({ security_id: 'c', ticker: 'BND', as_of: new Date(200).toISOString() })];
+        const st = step(s, ps => ps.filter(p => p.ticker !== 'X'), 300, times, hold);
+        expect(tickers(st, new Map([['roth', 200]]), hold)).toEqual(['VTI', 'BND']);
+        expect(tickers(st, new Map([['roth', 300]]), hold)).toEqual(['VTI', 'X', 'BND']);
+      });
+
+      it('a device clock behind the sync still wins, at once and on the next edit', () => {
+        let st = step(s, ps => ps.filter(p => p.ticker !== 'VTI'), T - 1000);
+        expect(tickers(st)).toEqual(['BND']);
+        st = step(st, ps => bnd(ps, { marketValue: 5, lastUpdatedAt: T - 900 }), T - 900);
+        expect(tickers(st)).toEqual(['BND']);
+      });
+
+      it('the last lock choice wins across manual and synced sets', () => {
+        const newer: SyncTimes = new Map([['roth', T + 1000]]);
+        const all = new Set(['roth']);
+        let st = step(s, ps => vti(ps, { locked: true }), T + 1);
+        st = step(st, ps => vti(ps, { locked: false }), T + 2);
+        st = step(st, ps => bnd(ps, { marketValue: 3 }), T + 3);
+        st = step(st, ps => vti(ps, { locked: true }), T + 4);
+        expect(tickers(st, newer)).toEqual(['VTI*', 'BND']);
+        expect(tickers({ ...st, ...dropReplacedRows(st, newer, all) }, newer)).toEqual(['VTI*', 'BND']);
+        // Rows kept (incomplete sync): toggling what is shown still works.
+        st = step(st, ps => vti(ps, { locked: false }), T + 2000, newer);
+        expect(tickers(st, newer)).toEqual(['VTI', 'BND']);
+        expect(tickers({ ...st, ...dropReplacedRows(st, newer, all) }, newer)).toEqual(['VTI', 'BND']);
+      });
+
+      it('a lowercase ID keeps its lock when its row is dropped', () => {
+        const hold = [holding({ security_id: '2bcd-ef', ticker: null })];
+        const st = state({ positions: [row('SEC:2bcd-ef', T - 1, { locked: true })] });
+        expect(tickers({ ...st, ...dropReplacedRows(st, TIMES, new Set(['roth'])) }, TIMES, hold)).toEqual(['SEC:2bcd-ef*']);
+        // Typed tickers are uppercased.
+        expect(tickers({ ...s, linkedPositionOverrides: { 'roth:SEC:2BCD-EF': { locked: true } } }, TIMES, hold)).toEqual(['SEC:2bcd-ef*']);
+      });
+
+      it('a CSV over a synced or manual set keeps locks', () => {
+        let st = step(s, ps => vti(ps, { locked: true }), T + 1);
+        const csv = (n: number) => (ps: Position[]) => [...ps.filter(p => p.accountId !== 'roth'), row('VTI', n, { marketValue: n })];
+        st = step(st, csv(T + 50), T + 50);
+        expect(tickers(st)).toEqual(['VTI*']);
+        st = step(st, csv(T + 60), T + 60);
+        expect(tickers(st)).toEqual(['VTI*']);
+      });
+
+      it('a locked row deleted from a manual set is locked if a sync brings it back', () => {
+        let st = step(s, ps => vti(ps, { locked: true }), T + 1);
+        st = step(st, ps => bnd(ps, { marketValue: 3 }), T + 2);
+        st = step(st, ps => ps.filter(p => p.ticker !== 'VTI'), T + 3);
+        expect(tickers(st, new Map([['roth', T + 1000]]))).toEqual(['VTI*', 'BND']);
+      });
+
+      it('clearing a manual set goes back to the synced one, with locks', () => {
+        let st = step(s, ps => vti(ps, { marketValue: 1 }), T + 50);
+        st = step(st, ps => vti(ps, { locked: true }), T + 60);
+        const shown = compose(st, sync, TIMES);
+        const e = editPositions(st, TIMES, shown, shown.filter(p => p.accountId !== 'roth'), T + 70);
+        expect([e.reverts, e.refused]).toEqual([['roth'], []]);
+        expect(tickers({ ...st, ...e })).toEqual(['VTI*', 'BND']);
+      });
+    });
+
+    it('refusing one account keeps the changes to others', () => {
+      const e = edit(() => [{ accountId: '401k', ticker: 'M', marketValue: 9 }]);
+      expect([e.refused, e.positions[0].marketValue]).toEqual([['roth'], 9]);
     });
 
     it('nothing linked (guests): the edit is stored as given', () => {

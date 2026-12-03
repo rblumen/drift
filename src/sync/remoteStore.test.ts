@@ -156,6 +156,26 @@ describe('returning device', () => {
     expect(d.meta()).toMatchObject({ revision: 1 });
   });
 
+  it("another device's save raises remoteVersion before its state shows; this device's own saves don't", async () => {
+    const server = new FakeSupabase();
+    const pid = server.addPortfolio(personal(server), LOCAL, ALEX);
+    const d = makeDevice(server, ALEX, LOCAL, { syncMeta: known(pid, LOCAL, 0) });
+    await d.store.start();
+    const start = d.store.getSnapshot().remoteVersion;
+    d.edit(x => ({ ...x, freeCash: 1 }));
+    await d.store.flushNow();
+    await settle();
+    expect(d.store.getSnapshot().remoteVersion).toBe(start);
+    const shownAt: unknown[] = [];
+    d.store.subscribe(() => { if (d.store.getSnapshot().remoteVersion > start) shownAt.push(d.state().freeCash); });
+    server.serverSave(pid, REMOTE, ALEX);
+    await settle();
+    await d.store.refresh();
+    expect(d.state()).toEqual(REMOTE);
+    expect(d.store.getSnapshot().remoteVersion).toBe(start + 1);
+    expect(shownAt[0]).toBe(1);
+  });
+
   it('edits made before a reload (offline queue) are saved on start, merged with a newer remote', async () => {
     const server = new FakeSupabase();
     const pid = server.addPortfolio(personal(server), LOCAL, ALEX);

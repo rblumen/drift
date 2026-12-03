@@ -7,12 +7,15 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { LinkedData } from './linkedApi';
 
-const getSupabase = vi.fn(async () => ({}));
+const getSupabase = vi.fn<() => Promise<object>>();
 const fetchLinkedData = vi.fn<(c: unknown, id: string) => Promise<LinkedData>>();
 vi.mock('./supabaseClient', async orig => ({ ...(await orig<object>()), getSupabase: () => getSupabase() }));
 vi.mock('./linkedApi', async orig => ({
   ...(await orig<object>()), fetchLinkedData: (c: unknown, id: string) => fetchLinkedData(c, id),
 }));
+const navigate = vi.fn();
+vi.mock('../routes', async orig => ({ ...(await orig<object>()), navigate: (...a: unknown[]) => navigate(...a) }));
+const { SyncApiError } = await import('./api');
 const { useLinkedData } = await import('./useLinkedData');
 const { LINKED_META_KEY } = await import('./linkedMeta');
 const { clearLocalPortfolio } = await import('./localData');
@@ -28,16 +31,17 @@ const ACCOUNTS = [{ id: 'roth' }];
 let root: Root;
 let latest: ReturnType<typeof useLinkedData>;
 const seen: string[] = [];
-function Probe(p: { id: string | null; demo?: boolean }) {
-  latest = useLinkedData({ portfolioId: p.id, isDemoMode: p.demo ?? false, accounts: ACCOUNTS });
+function Probe(p: { id: string | null; demo?: boolean; v?: number }) {
+  latest = useLinkedData({ portfolioId: p.id, remoteVersion: p.v ?? 0, isDemoMode: p.demo ?? false, accounts: ACCOUNTS });
   seen.push(`${p.id}:${latest.status}:${[...latest.times.keys()].join()}`);
   return null;
 }
-const render = (id: string | null, demo = false) => act(async () => { root.render(<Probe id={id} demo={demo} />); });
+const render = (id: string | null, demo = false, v = 0) => act(async () => { root.render(<Probe id={id} demo={demo} v={v} />); });
 
 beforeEach(() => {
   localStorage.clear();
-  getSupabase.mockClear();
+  getSupabase.mockReset().mockResolvedValue({});
+  navigate.mockClear();
   fetchLinkedData.mockReset();
   seen.length = 0;
   root = createRoot(document.body.appendChild(document.createElement('div')));
@@ -101,6 +105,25 @@ describe('useLinkedData', () => {
     expect([...latest.times.keys()]).toEqual(['two']);
     await render('p1');
     expect(seen.filter(s => s.startsWith('p1')).every(s => s === 'p1:loading:')).toBe(true);
+  });
+
+  it("another device's change withholds until linked data is read again", async () => {
+    fetchLinkedData.mockResolvedValueOnce(linkedTo('roth')).mockRejectedValueOnce(new Error('x')).mockResolvedValue(linkedTo('roth'));
+    await render('p1');
+    await render('p1', false, 1);
+    expect([latest.status, latest.withheld, [...latest.unloadedIds]]).toEqual(['error', true, ['roth']]);
+    await act(() => latest.refresh());
+    expect([latest.status, latest.withheld, latest.unloadedIds.size]).toEqual(['ready', false, 0]);
+  });
+
+  it.each([[true, 1], [false, 0]])('access lost (MFA needed: %s): drops the data, keeps the known IDs, withholds', async (mfa, redirects) => {
+    getSupabase.mockResolvedValue({ auth: { mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: 'aal1', nextLevel: mfa ? 'aal2' : 'aal1' }, error: null }) } } });
+    fetchLinkedData.mockResolvedValueOnce(linkedTo('roth')).mockRejectedValue(new SyncApiError('portfolio_unreadable', false));
+    await render('p1');
+    await act(() => latest.refresh());
+    expect([latest.status, latest.withheld, latest.data]).toEqual(['error', true, null]);
+    expect(localStorage.getItem(LINKED_META_KEY)).toBe('["roth"]');
+    expect(navigate).toHaveBeenCalledTimes(redirects);
   });
 
   it('signing out forgets the data', async () => {

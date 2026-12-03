@@ -33,7 +33,9 @@ import {
 } from './store';
 import { appStateSchema, type LinkedPositionOverride, type Person, type Reminder } from './ingest/schema';
 import SAMPLE_PORTFOLIO from './data/sample-portfolio.json';
-import { composePositions, dropReplacedRows, editPositions, type PositionEdit } from './ingest/compose';
+import {
+  composePositions, editedAccounts, editPositions, moveLocks, replacedRows, sameRows, type PositionEdit,
+} from './ingest/compose';
 import { usePortfolioSync } from './sync/usePortfolioSync';
 import { useLinkedData } from './sync/useLinkedData';
 import { LinkedNotice } from './ui/sync/LinkedNotice';
@@ -153,7 +155,9 @@ export default function App() {
 
   // What the engine and every view use: for each account, the newer of its manual
   // and synced sets. `positions` holds manual sets only.
-  const linked = useLinkedData({ portfolioId: sync.snapshot?.portfolioId ?? null, isDemoMode, accounts });
+  const linked = useLinkedData({
+    portfolioId: sync.snapshot?.portfolioId ?? null, remoteVersion: sync.snapshot?.remoteVersion ?? 0, isDemoMode, accounts,
+  });
   const enginePositions = useMemo(
     () => composePositions({ accounts, positions, linkedPositionOverrides }, linked.holdings, linked.times),
     [accounts, positions, linkedPositionOverrides, linked.holdings, linked.times],
@@ -164,26 +168,70 @@ export default function App() {
   const settled = ['synced', 'pending', 'saving'].includes(sync.snapshot?.status ?? '');
   useEffect(() => {
     if (!settled || linked.status !== 'ready') return;
-    const next = dropReplacedRows({ accounts, positions, linkedPositionOverrides }, linked.times, linked.completeIds);
-    if (!next) return;
+    const gone = replacedRows({ accounts, positions, linkedPositionOverrides }, linked.times, linked.completeIds);
+    if (gone.length === 0) return;
     saveBackup(buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides));
-    setPositions(next.positions);
-    setLinkedPositionOverrides(next.linkedPositionOverrides);
+    // Updaters: another device's version may have arrived since this render.
+    setPositions(cur => cur.filter(p => !gone.includes(p)));
+    setLinkedPositionOverrides(cur => moveLocks(cur, gone));
   }, [settled, linked.status, linked.times, linked.completeIds, accounts, positions, linkedPositionOverrides]);
 
-  const [pendingEdit, setPendingEdit] = useState<PositionEdit | null>(null);
+  // An edit waiting for an answer: only the accounts it changes, worked out again on
+  // confirm. If what they show changes meanwhile, it isn't applied.
+  const portfolioId = sync.snapshot?.portfolioId ?? null;
+  const [pendingEdit, setPendingEdit] = useState<{ before: Position[]; after: Position[]; portfolioId: string | null } | null>(null);
+  const rowsOf = (ps: Position[], id: string) => ps.filter(p => p.accountId === id);
+  function planEdit(before: Position[], after: Position[]) {
+    const ids = editedAccounts(before, after);
+    const changed = new Set(ids);
+    const merged = [...enginePositions.filter(p => !changed.has(p.accountId)), ...after.filter(p => changed.has(p.accountId))];
+    return {
+      ids,
+      blocked: ids.filter(id => linked.unloadedIds.has(id)),
+      moved: ids.filter(id => !sameRows(rowsOf(before, id), rowsOf(enginePositions, id))),
+      // Edits in place keep the row order.
+      edit: editPositions(
+        { accounts, positions, linkedPositionOverrides }, linked.times, enginePositions,
+        before === enginePositions ? after : merged, Date.now(),
+      ),
+    };
+  }
   function applyEdit(edit: PositionEdit) {
     setPositions(edit.positions);
     setLinkedPositionOverrides(edit.linkedPositionOverrides);
   }
   /** The Positions tab edits what is shown; replacing a synced set asks first. */
   function handleEditPositions(after: Position[]) {
-    const edit = editPositions({ accounts, positions, linkedPositionOverrides }, linked.times, enginePositions, after, Date.now());
-    if (edit.overwrites.length > 0 || edit.refused.length > 0) setPendingEdit(edit);
+    const { blocked, edit } = planEdit(enginePositions, after);
+    const ask = blocked.length + edit.overwrites.length + edit.refused.length + edit.reverts.length > 0;
+    if (ask) setPendingEdit({ before: enginePositions, after, portfolioId });
     else applyEdit(edit);
   }
+  const plan = pendingEdit && planEdit(pendingEdit.before, pendingEdit.after);
   const accountNames = (ids: string[]) => ids.map(id => accounts.find(a => a.id === id)?.name ?? id).join(', ');
-  const overwriting = (pendingEdit?.overwrites.length ?? 0) > 0;
+  const editDialog = ((): { title: string; message: string; confirm: string; apply: boolean } | null => {
+    if (!plan || !pendingEdit) return null;
+    if (pendingEdit.portfolioId !== portfolioId || plan.moved.length > 0) {
+      return { title: 'Positions just changed', message: "These positions changed while you were deciding, so your change wasn't applied. Check them and try again.", confirm: 'OK', apply: false };
+    }
+    if (plan.blocked.length > 0) {
+      return { title: "Linked accounts aren't loaded", message: `${accountNames(plan.blocked)} can be changed once its synced positions load. Nothing was changed.`, confirm: 'OK', apply: false };
+    }
+    const { overwrites, refused, reverts } = plan.edit;
+    const others = plan.ids.length > refused.length;
+    return {
+      title: overwrites.length > 0 ? 'Replace synced positions?'
+        : reverts.length > 0 ? 'Go back to synced positions?'
+        : "Synced positions can't be cleared",
+      message: [
+        overwrites.length > 0 && `Your change replaces the synced positions in ${accountNames(overwrites)}: the whole account, not just this row. It stays linked, and the next sync with newer data will overwrite your change.`,
+        reverts.length > 0 && `Removing every row in ${accountNames(reverts)} shows its synced positions again.`,
+        refused.length > 0 && `${accountNames(refused)} is linked, so its positions stay until you unlink it.${others ? ' Your other changes will be applied.' : ''}`,
+      ].filter(Boolean).join(' '),
+      confirm: overwrites.length > 0 ? 'Replace until next sync' : reverts.length > 0 ? 'Show synced' : others ? 'Apply the rest' : 'OK',
+      apply: others,
+    };
+  })();
 
   const didMountRef = useRef(false);
 
@@ -770,14 +818,11 @@ export default function App() {
       />
 
       <ConfirmDialog
-        open={pendingEdit !== null}
-        title={overwriting ? 'Replace synced positions?' : "Synced positions can't be cleared"}
-        message={[
-          overwriting && `Your change replaces the synced positions in ${accountNames(pendingEdit!.overwrites)}: the whole account, not just this row. It stays linked, and the next sync with newer data will overwrite your change.`,
-          (pendingEdit?.refused.length ?? 0) > 0 && `${accountNames(pendingEdit!.refused)} is linked, so its positions stay until you unlink it.`,
-        ].filter(Boolean).join(' ')}
-        confirmLabel={overwriting ? 'Replace until next sync' : 'OK'}
-        onConfirm={() => { if (pendingEdit && overwriting) applyEdit(pendingEdit); setPendingEdit(null); }}
+        open={editDialog !== null}
+        title={editDialog?.title ?? ''}
+        message={editDialog?.message ?? ''}
+        confirmLabel={editDialog?.confirm ?? 'OK'}
+        onConfirm={() => { if (plan && editDialog?.apply) applyEdit(plan.edit); setPendingEdit(null); }}
         onCancel={() => setPendingEdit(null)}
       />
 
