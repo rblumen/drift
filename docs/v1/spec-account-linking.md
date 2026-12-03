@@ -434,7 +434,7 @@ atomically.
 | `assign_account(linked_account_id, portfolio_id, owner_person_ids)` / `unassign_account(…)` | linker, editor+ in target | |
 | `move_account(linked_account_id, portfolio_id)` | editor+ (same household) or linker | |
 | `upsert_brokerage_data(user_id, logins jsonb, accounts jsonb, listed_at)` | server (secret key) | Inserts or updates the user's logins and accounts. Another user's row fails the call; logins being removed are skipped. With a complete list (`listed_at`), removals SnapTrade no longer lists settle, and stored logins it no longer lists become `error` (holdings kept). Returns the IDs written, and what is missing, being removed or overdue |
-| `replace_holdings(user_id, linked_account_id, rows jsonb, as_of, complete)` | server (secret key) | Checks the user is the linker. Deletes the account's holdings, inserts the new set and sets `last_synced_at` and `holdings_complete`, in one transaction. Data older than what is stored is ignored |
+| `replace_holdings(user_id, linked_account_id, rows jsonb, as_of, complete)` | server (secret key) | Checks the user is the linker. Deletes the account's holdings, inserts the new set and sets `last_synced_at` and `holdings_complete`, in one transaction. Data older than what is stored is ignored and reported (`stale_data`) |
 | `delete_brokerage_login(user_id, login_id)` | server (secret key) | Records the removal in `removed_logins` and deletes the login (cascades) |
 | `require_session()` | user | The caller's ID, if the session satisfies MFA. Linking routes call it before any SnapTrade call, which RLS can't protect |
 | `begin_sync(trigger, portfolio_id)` / `finish_sync(run_id, …)` | server (user's token) | Returns an existing unexpired `running` run instead of starting another |
@@ -851,10 +851,11 @@ export function normalizeSnapTrade(
   `preferred_stock`, `bond`, `other`. Derivatives (`option`, `future`,
   `future_option`, `cfd`), `tokenized_asset`, crypto and any other kind are
   unsupported in v1, as are short positions, margin debt, and anything not in
-  dollars: left out, reported, and the account marked incomplete. Practice
+  dollars (a blank position currency falls back to the security's listing
+  currency): left out, reported, and the account marked incomplete. Practice
   accounts and lines of credit are ignored.
 - **One unreadable part makes the whole account unread** (a missing or
-  unparseable quantity, price or cash amount, or no usable SnapTrade timestamp):
+  unparseable quantity, price or dollar cash amount, or no usable SnapTrade timestamp):
   its stored holdings stay, since a dropped position would look like a sale.
 - `units`, `price` and `cost_basis` arrive as **decimal strings**. Parse them.
   `market_value` = units × price. `cost_basis` is per share: store units × it. An
@@ -865,9 +866,13 @@ export function normalizeSnapTrade(
   `CASH:<currency>` holding that classifies as CASH, the same approach the
   CSV adapters' `cashRow` option uses (#54). A `kind: cash` position, if one
   appears, is treated the same way. Money-market funds that SnapTrade also
-  counts in cash (`cash_equivalent: true`, or an unflagged $1 fund equal to the
-  cash to the cent) are taken out of the cash balance, so they count once; cash
-  covering only part of them marks the account incomplete. They are ordinary
+  counts in cash (`cash_equivalent: true`, or unflagged $1 funds equal to the
+  cash to the cent) are taken out of the cash balance, so they count once. The
+  account is marked incomplete when the cash may still include something: it
+  covers only part of the flagged funds, is large enough to hold an unflagged $1
+  fund without matching, sits beside a flagged position that isn't a fund (which
+  may count only towards buying power, so isn't taken out), or came as a
+  `kind: cash` position and was reduced. They are ordinary
   `mutualfund` positions, sometimes flagged `cash_equivalent: true`; the flag
   is sometimes missing, so treat missing as `false`, and classify them by
   ticker like any fund.
@@ -888,7 +893,8 @@ and real responses (§6.3).
 - Function region = Supabase region (both US East unless M3 finds a reason
   otherwise).
 - Sync time budget 45 s, checked between accounts; no write starts after 80 s, and
-  database calls time out at 15 s, so a run ends inside its 2-minute lease. Vercel functions run up
+  database calls time out at 15 s and aren't retried, so every write is over inside
+  the 2-minute lease. Vercel functions run up
   to 300 s on Hobby and Pro (checked in M3, runbook §5.6), so the budget fits.
 - Vercel Cron on Hobby runs at most daily and fires anywhere within the
   scheduled hour; Pro (from M7) is per minute.
