@@ -463,17 +463,33 @@ people: z.array(z.object({ id: z.string(), name: z.string() })).optional().defau
 export function composePositions(
   state: AppState,
   linked: LinkedHolding[],   // the portfolio's assigned holdings, joined with account_id
-  linkedAccountIds?: Iterable<string>,  // Drift accounts that are linked even with no holdings now
+  times?: SyncTimes,        // linked Drift account → its synced set's time (null: part never read)
 ): Position[]
 ```
-- An account with linked accounts takes its positions
-  **only** from their `holdings`. `AppState.positions` rows for that account
-  are ignored, including when a linked account is currently empty
-  (`linkedAccountIds`), so stale manual rows never come back.
+- **The newest set wins, per account** (decided 2026-12-03, #286): the synced set
+  (`holdings`) or the manual set (`AppState.positions`: CSV or entered by hand).
+  Whole sets are compared, never single rows, which would bring back sold
+  positions. A manual set is as new as its newest row; a synced set is as new as
+  its linked account's `last_synced_at` (the oldest, when several feed one
+  account). On a tie, or when manual rows have no date, the synced set wins. While
+  one of several linked accounts has never been read, manual rows win. An account
+  whose linked accounts were never read isn't linked yet. An empty synced set
+  counts.
+- **Replaced manual rows are removed** after a browser backup, so they can't come
+  back; their locks move to `linkedPositionOverrides`. Not while a sync choice is
+  open, and not when the synced set is incomplete (the UI asks, §5.5).
+- **Changing a synced account** (edit, add, delete, CSV import) asks first, then
+  stores a full copy of what is shown, with the change, as the manual set. It wins
+  until a newer sync; the account stays linked. A full copy needs no grouping of
+  rows entered at different times. Locking doesn't ask. Clearing a synced account
+  is refused: unlink instead.
 - Several linked accounts mapped to one account are **combined, not
   dropped** (#234): holdings with the same ticker are summed into one
   position, with the oldest `as_of`.
-- Other accounts use `AppState.positions` (CSV/manual), as today.
+- Accounts that aren't linked use `AppState.positions` (CSV/manual), as today.
+- Synced holdings are stored in the database and held in memory in the browser.
+  They enter `AppState` (and so `localStorage`, exported files and the portfolio)
+  only as a copy the user confirmed.
 - `lastUpdatedAt` = the holding's `as_of`, so the existing freshness indicator
   (`src/ingest/freshness.ts`) shows real sync times.
 - Ticker-less holdings use `SEC:<security_id>` (§4.2).
@@ -592,8 +608,23 @@ A new "Linked accounts" source in `src/ui/PositionsPanel.tsx`:
    re-authentication" with a Reconnect action) and Remove. Other members'
    broken logins show "needs reconnection by <name>" with no actions.
 
-CSV import stays available for accounts SnapTrade doesn't cover. Accounts with
-a linked account show "Synced" instead of CSV import.
+8. **First mapping to an account that has manual rows** asks before replacing
+   them. Confirmed, the synced set replaces them whatever the dates say: one
+   recently typed row must not make an old set look newer. The rows are removed in
+   the same `save_portfolio` call as the mapping.
+9. **Incomplete syncs:** before removing manual rows the sync may have left out,
+   ask.
+10. **Unlinking** asks for intent: "Unlink, keep last snapshot" (the last synced
+    set becomes manual rows) or "Unlink and remove account".
+11. **Sync setting:** scheduled, or on demand only. On demand turns off auto-sync on
+    open (6) and the daily job (§5.13).
+12. **Results pauses** while linked accounts are loading, or failed to load before
+    any were read, with a notice and "Try again". Offline before the portfolio is
+    found, it pauses if this browser knows one of the accounts is linked (account
+    IDs only, cleared on sign-out). A failed refresh keeps what was loaded.
+
+CSV import stays available everywhere. Accounts showing a synced set are labeled
+"Synced"; importing into one asks first (§4.5).
 
 ### 5.6 Households and portfolios
 Portfolio switcher, household settings (members, invite form with role
