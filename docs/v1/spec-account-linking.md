@@ -486,8 +486,12 @@ export function composePositions(
   meanwhile, nothing is applied. A full copy needs no grouping of
   rows entered at different times. Locking doesn't ask. Clearing a synced account
   is refused: unlink instead. Clearing a manual set in a linked account asks, then shows
-  the synced set again. Accounts whose synced set isn't loaded can't be edited.
-- **Locks carry over by ticker** (whatever its case), in edits and CSV imports. A stored
+  the synced set again. Until linked
+  data loads for this version of the portfolio, positions can't be edited, since any
+  account may be linked; offline before the portfolio is found, only accounts this
+  browser knows are linked.
+- **Locks carry over by ticker** (whatever its case) to imported or added rows; rows
+  kept or edited in place keep their own. A stored
   manual row is its lock's record; otherwise `linkedPositionOverrides` is.
 - Several linked accounts mapped to one account are **combined, not
   dropped** (#234): holdings with the same ticker are summed into one
