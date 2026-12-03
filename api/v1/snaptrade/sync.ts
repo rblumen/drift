@@ -29,7 +29,8 @@
 // Something Drift doesn't support (options, crypto, shorts, margin debt, other
 // currencies) is left out: the account is stored with holdings_complete = false and
 // the run is `partial` (`positions_skipped`), never `ok`. An account that drops off
-// SnapTrade's list keeps its holdings (`account_missing`).
+// SnapTrade's list keeps its holdings (`account_missing`), as does one whose data is
+// older than what is stored (`stale_data`).
 // Duplicate-account suggestions are M5b's (#286).
 //
 // Responses: 200 { run, accounts, holdings } | 400 invalid_request | 401 |
@@ -57,7 +58,7 @@ export const SYNC_BUDGET_MS = 45_000;
 /** §6: accounts fetched in parallel, at most this many at a time. */
 export const SYNC_CONCURRENCY = 4;
 /** No holdings write starts later than this into the run. With the 15 s database
- *  timeout, the run is finished inside its 120 s lease. */
+ *  timeout, every write is over inside its 120 s lease. */
 export const WRITE_DEADLINE_MS = 80_000;
 /** Overdue deletions retried per run, after it is finished. */
 const MAX_DELETION_RETRIES = 2;
@@ -231,6 +232,7 @@ export function createSyncHandler(deps: SyncDeps) {
 
       let synced = 0;
       let writeFailures = 0;
+      let stale = 0;
       let unwritten = 0;
       let incompleteStored = 0;
       for (const account of normalized.accounts) {
@@ -241,7 +243,10 @@ export function createSyncHandler(deps: SyncDeps) {
         }
         const rows = normalized.holdings.filter(h => h.linked_account_id === account.id);
         try {
-          await link.writer.replaceHoldings(account.id, rows, account.last_synced_at, !incomplete.has(account.id));
+          if (!await link.writer.replaceHoldings(account.id, rows, account.last_synced_at, !incomplete.has(account.id))) {
+            stale++; // older than what is stored: ignored
+            continue;
+          }
           synced++;
           if (incomplete.has(account.id)) incompleteStored++;
         } catch (err) {
@@ -270,6 +275,7 @@ export function createSyncHandler(deps: SyncDeps) {
         : writeFailures > 0 ? 'holdings_write_failed'
         : [...failed].some(id => !gone.has(id)) ? 'account_fetch_failed'
         : unlisted > 0 ? 'lists_disagree'
+        : stale > 0 && notSynced === stale ? 'stale_data'
         : notSynced > 0 ? 'account_unreadable'
         : missing > 0 ? 'account_missing'
         : incompleteStored > 0 ? 'positions_skipped'

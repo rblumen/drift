@@ -48,9 +48,32 @@ describe('money-market funds also counted in cash', () => {
     ['cash less than the fund: can\'t tell, so say so', [fund(50000)], 2000, { cash: 2000, funds: 50000, incomplete: 1 }],
     ['flag missing, but cash equals the fund to the cent', [fund(50000, {})], 50000, { cash: 0, funds: 50000, incomplete: 0 }],
     ['flag missing, cash differs', [fund(50000, {})], 700, { cash: 700, funds: 50000, incomplete: 0 }],
+    ['flag missing, cash could include it', [fund(300, {})], 350, { cash: 350, funds: 300, incomplete: 1 }],
+    ['flag null, cash could include it', [fund(300, { cash_equivalent: null })], 350, { cash: 350, funds: 300, incomplete: 1 }],
+    ['flags missing, cash could include the smaller', [fund(300, {}), fund(200, {})], 250, { cash: 250, funds: 500, incomplete: 1 }],
+    ['one flagged, one not: the rest could include it', [fund(500), fund(300, {})], 850, { cash: 350, funds: 800, incomplete: 1 }],
+    ['one flagged, one not: the rest equals it', [fund(500), fund(300, {})], 800, { cash: 0, funds: 800, incomplete: 0 }],
+    ['flagged but not a fund: may only be buying power', [{ ...fund(500), instrument: { kind: 'etf', id: 'e', symbol: 'E' } }], 800, { cash: 800, funds: 500, incomplete: 1 }],
+    ['flagged but not a fund, no cash', [{ ...fund(500), instrument: { kind: 'etf', id: 'e', symbol: 'E' } }], 0, { cash: 0, funds: 500, incomplete: 0 }],
+    ['flagged crypto is left out, its cash kept', [{ ...fund(500), instrument: { kind: 'crypto', id: 'c', symbol: 'C' } }], 500, { cash: 500, funds: 0, incomplete: 1 }],
+    ['a fund not in dollars is not in the dollar cash', [{ ...fund(500), instrument: { kind: 'mutualfund', id: 'c', symbol: 'C', currency: 'CAD' } }], 500, { cash: 500, funds: 0, incomplete: 1 }],
     ['flagged false', [fund(500, { cash_equivalent: false })], 500, { cash: 500, funds: 500, incomplete: 0 }],
   ] as [string, SnapTradePosition[], number, object][])('%s', (_n, positions, cash, expected) => {
     expect(run(positions, cash)).toEqual(expected);
+  });
+
+  it('cash sent as a position is reduced too, and marked, since SnapTrade documents only the balance', () => {
+    const cash = (n: number) => ({ instrument: { kind: 'cash', code: 'USD' }, units: String(n), price: '1' });
+    for (const positions of [[fund(500), cash(800)], [cash(300), fund(500), cash(500)]]) {
+      const out = normalizeSnapTrade([oneAccount(positions)]);
+      expect(Object.fromEntries(out.holdings.map(h => [h.kind, h.market_value]))).toEqual({ cash: 300, mutualfund: 500 });
+      expect(out.incomplete).toEqual(['acct-x']);
+    }
+  });
+
+  it('two dollar balances are added before the fund is taken out', () => {
+    const out = normalizeSnapTrade([oneAccount([fund(500)], { balances: [{ currency: 'USD', cash: 500 }, { currency: 'USD', cash: 100 }] })]);
+    expect(out.holdings.find(h => h.kind === 'cash')!.market_value).toBe(100);
   });
 
   it('margin debt beside a fund is still reported', () => {
@@ -242,6 +265,22 @@ describe('normalizeSnapTrade — edge cases', () => {
   it('an unreadable cash balance keeps the stored holdings too', () => {
     for (const b of [{ currency: 'USD', cash: 'abc' }, { currency: null, cash: '5' }]) {
       expect(normalizeSnapTrade([oneAccount([good], { balances: [b] })]).accounts[0].last_synced_at).toBeNull();
+    }
+  });
+
+  it.each([
+    [[{ currency: { code: 'USD' }, cash: null }]], [[null]], [['x']], [[{ cash: null }]], [[{ currency: { code: null }, cash: null }]],
+  ])('blank cash %j keeps the stored holdings', balances => {
+    const out = normalizeSnapTrade([oneAccount([good], { balances: balances as never })]);
+    expect([out.holdings, out.accounts[0].last_synced_at]).toEqual([[], null]);
+  });
+
+  it('a blank position currency falls back to the security\'s', () => {
+    const etf = (currency: string | null) => ({ instrument: { kind: 'etf', id: 'xic', symbol: 'XIC', currency }, units: '100', price: '40', currency: null });
+    const cad = normalizeSnapTrade([oneAccount([etf('CAD')])]);
+    expect([cad.holdings, cad.incomplete]).toEqual([[], ['acct-x']]);
+    for (const c of ['USD', null]) {
+      expect(normalizeSnapTrade([oneAccount([etf(c)])]).holdings[0].market_value).toBe(4000);
     }
   });
 

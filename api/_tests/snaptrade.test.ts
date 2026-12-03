@@ -225,7 +225,7 @@ function setup(opts: { user?: string; mode?: 'personal' | null; db?: Partial<Lin
   };
   const writer: BrokerageWriter = {
     upsert: vi.fn(async () => ({ loginIds: [], accountIds: [], missing: 0, removing: [], overdue: [] })),
-    replaceHoldings: vi.fn(async () => {}),
+    replaceHoldings: vi.fn(async () => true),
     deleteLogin: vi.fn(async () => true),
     ...opts.writer,
   };
@@ -477,7 +477,7 @@ describe('brokerageWriter', () => {
     const account = { id: 'a1', login_id: LOGIN, institution: 'A', name: null, account_type: null, mask: null, last_synced_at: 'x', p_user_id: OTHER };
     expect(await w.upsert([], [account], 't')).toEqual({ loginIds: ['l1'], accountIds: ['a1'], missing: 2, removing: ['r1'], overdue: [] });
     expect(calls[0][1].p_listed_at).toBe('t');
-    await w.replaceHoldings('a1', [], '2026-12-01T00:00:00Z', false);
+    expect(await w.replaceHoldings('a1', [], '2026-12-01T00:00:00Z', false)).toBe(true);
     expect(await w.deleteLogin(LOGIN)).toBe(true);
     expect(calls.map(([fn, a]) => [fn, a.p_user_id])).toEqual([
       ['upsert_brokerage_data', OWNER], ['replace_holdings', OWNER], ['delete_brokerage_login', OWNER],
@@ -487,10 +487,22 @@ describe('brokerageWriter', () => {
   });
 
   it.each([
-    ['42501', '403 forbidden'], ['22023', '400 invalid_request'], ['22007', '400 invalid_request'], ['08006', '503 db_unavailable'],
-  ])('maps database error %s to %s', async (code, expected) => {
-    const w = brokerageWriter(OWNER, async () => ({ data: null, error: { code } }));
+    ['42501', 'forbidden', '403 forbidden'],
+    ['42501', 'not_authenticated', '403 forbidden'],
+    ['42501', 'new row violates row-level security policy for table "x"', '403 forbidden'],
+    ['42501', 'permission denied for function replace_holdings', '503 db_unavailable'],
+    ['42501', undefined, '503 db_unavailable'],
+    ['22023', 'x', '400 invalid_request'], ['22007', 'x', '400 invalid_request'], ['08006', 'x', '503 db_unavailable'],
+  ])('maps database error %s %s to %s', async (code, message, expected) => {
+    const w = brokerageWriter(OWNER, async () => ({ data: null, error: { code, message } }));
     expect(await httpCode(w.deleteLogin(LOGIN))).toBe(expected);
+  });
+});
+
+describe('brokerageWriter.replaceHoldings', () => {
+  it.each([[null, false], [0, true], [3, true]])('database answer %j: written is %j', async (data, written) => {
+    const w = brokerageWriter(OWNER, async () => ({ data, error: null }));
+    expect(await w.replaceHoldings('a1', [], '2026-12-01T00:00:00Z', true)).toBe(written);
   });
 });
 

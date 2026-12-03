@@ -3,5 +3,8 @@
 
 export const DB_TIMEOUT_MS = 15_000;
 
+/** No retries: the client would otherwise repeat a timed-out read three times. */
+export const DB_OPTIONS = { retry: false };
+
 export const timeoutFetch: typeof fetch = (input, init) =>
   fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(DB_TIMEOUT_MS) });

@@ -10,6 +10,7 @@ import type {
   SnapTradeAccount,
   SnapTradeConnection,
 } from '../../src/ingest/adapters/snaptrade.js';
+import { dbError } from '../_lib/dbError.js';
 import { HttpError } from '../_lib/errors.js';
 import { handler } from '../_lib/handler.js';
 import type { BrokerageWriter } from '../_lib/brokerageWriter.js';
@@ -86,11 +87,12 @@ class FakeDb implements SyncDb, BrokerageWriter {
   complete = new Map<string, boolean>();
   async replaceHoldings(accountId: string, rows: HoldingRow[], asOf: string, complete: boolean) {
     const prev = this.accounts.get(accountId)?.last_synced_at ?? null;
-    if (prev !== null && Date.parse(asOf) < Date.parse(prev)) return; // as the database does
+    if (prev !== null && Date.parse(asOf) < Date.parse(prev)) return false; // as the database does
     this.complete.set(accountId, complete);
     if (this.failReplaceFor.has(accountId)) throw new HttpError(503, 'db_unavailable');
     this.holdings.set(accountId, rows);
     this.accounts.get(accountId)!.last_synced_at = asOf;
+    return true;
   }
   async finishSync(runId: number, status: SyncStatus, accountsSynced: number, calls: number, errorCode: string | null) {
     const run = this.runs.find(r => r.id === runId && r.status === 'running');
@@ -384,9 +386,30 @@ describe('POST /api/v1/snaptrade/sync', () => {
   it('a connection removed mid-sync is not a write failure', async () => {
     const clock = { now: T0 };
     const db = new FakeDb(clock);
-    db.replaceHoldings = async id => { if (id === 'a2') throw new HttpError(403, 'forbidden'); };
+    db.replaceHoldings = async id => { if (id === 'a2') throw dbError({ code: '42501', message: 'forbidden' }); return true; };
     const { sync } = setup({ db, clock });
     expect((await sync()).body.run).toMatchObject({ status: 'ok', error_code: null, accounts_total: 1, accounts_synced: 1 });
+  });
+
+  it('a database that refuses every write is an error, never ok', async () => {
+    const clock = { now: T0 };
+    const db = new FakeDb(clock);
+    db.replaceHoldings = async () => { throw dbError({ code: '42501', message: 'permission denied for function replace_holdings' }); };
+    expect((await setup({ db, clock }).sync()).body.run).toMatchObject({
+      status: 'error', error_code: 'holdings_write_failed', accounts_total: 2, accounts_synced: 0,
+    });
+  });
+
+  it('data older than what is stored is not counted as synced', async () => {
+    const clock = { now: T0 };
+    const db = new FakeDb(clock);
+    let asOf = '2026-12-01T11:00:00Z';
+    const positions = vi.fn(async (id: string) => ({ ...positionsFor(id), data_freshness: { as_of: id === 'a1' ? asOf : '2026-12-01T11:00:00Z' } }));
+    const { sync } = setup({ db, clock, api: { positions } });
+    expect((await sync()).body.run.status).toBe('ok');
+    asOf = '2026-11-01T11:00:00Z';
+    expect((await sync()).body.run).toMatchObject({ status: 'partial', error_code: 'stale_data', accounts_total: 2, accounts_synced: 1 });
+    expect(db.accounts.get('a1')!.last_synced_at).toBe('2026-12-01T11:00:00.000Z');
   });
 
   it('stops at a rate limit and says so', async () => {
@@ -458,7 +481,7 @@ describe('POST /api/v1/snaptrade/sync', () => {
     const accounts = Array.from({ length: 8 }, (_, i) => account(`a${i}`));
     const write = db.replaceHoldings.bind(db);
     let last = 0;
-    db.replaceHoldings = async (...args) => { last = clock.now; clock.now += 14_000; await write(...args); };
+    db.replaceHoldings = async (...args) => { last = clock.now; clock.now += 14_000; return write(...args); };
     const res = await setup({ db, clock, accounts }).sync();
     expect(last - T0).toBeLessThan(LEASE_MS - 25_000);
     expect(res.body.run).toMatchObject({ status: 'partial', error_code: 'time_budget' });

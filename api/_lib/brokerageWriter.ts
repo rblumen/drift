@@ -30,8 +30,8 @@ export interface BrokerageWriter {
    *  flagged; null for an incomplete list. */
   upsert(logins: BrokerageLoginRow[], accounts: LinkedAccountRow[], listedAt: string | null): Promise<UpsertResult>;
   /** Replaces one account's holdings, its last_synced_at and whether they are
-   *  complete, together. Data older than what is stored is ignored. */
-  replaceHoldings(accountId: string, rows: HoldingRow[], asOf: string, complete: boolean): Promise<void>;
+   *  complete, together. False when the data is older than what is stored: ignored. */
+  replaceHoldings(accountId: string, rows: HoldingRow[], asOf: string, complete: boolean): Promise<boolean>;
   /** Removes a login; true when a row was deleted. */
   deleteLogin(loginId: string): Promise<boolean>;
 }
@@ -70,7 +70,7 @@ export function brokerageWriter(
       };
     },
     async replaceHoldings(accountId, rows, asOf, complete) {
-      await call('replace_holdings', {
+      const stored = await call('replace_holdings', {
         p_linked_account_id: accountId,
         p_rows: rows.map(h => ({
           security_id: h.security_id, ticker: h.ticker, figi: h.figi, kind: h.kind, cusip: h.cusip,
@@ -79,6 +79,7 @@ export function brokerageWriter(
         p_as_of: asOf,
         p_complete: complete,
       });
+      return stored !== null;
     },
     async deleteLogin(loginId) {
       return (await call('delete_brokerage_login', { p_login_id: loginId })) === true;
