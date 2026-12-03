@@ -250,7 +250,8 @@ account assigned in their household, so they can show "needs reconnection by
 | `name` | `text` | Account name from the brokerage |
 | `account_type` | `text` | SnapTrade's `raw_type`. Helps dedupe, and seeds the suggested account type (§5.5) |
 | `mask` | `text` | Last 4 of SnapTrade's `number`. M0 saw `number` lengths from 9 to 30 characters, so at some institutions it may not be the plain account number; confirm before relying on it for dedupe |
-| `last_synced_at` | `timestamptz` | Holdings timestamp from the last successful sync |
+| `last_synced_at` | `timestamptz` | SnapTrade's holdings timestamp from the last successful sync, never our fetch time |
+| `holdings_complete` | `boolean` not null default true | False when something in the account isn't supported and was left out, or SnapTrade reports it closed (§6.1). The UI must show it |
 
 RLS: same visibility as `brokerage_logins`. Writes server-only.
 
@@ -316,7 +317,7 @@ RLS: select by members of that household. Decisions go through `api/v1/`.
 | `description` | `text` | |
 | `units` | `numeric` | Summed across lots |
 | `market_value` | `numeric` not null | Units × price at sync time. **Price itself is not stored** (§11 Q6) |
-| `cost_basis` | `numeric` | Aggregate; when available. M0: present for brokerage accounts, absent for 401(k)s |
+| `cost_basis` | `numeric` | The position's total, when available: SnapTrade reports it **per share**, so units × its value (checked on real accounts, M5). M0: present for brokerage accounts, absent for 401(k)s |
 | `as_of` | `timestamptz` not null | |
 
 RLS: select if you're the linker, or the account is assigned to a portfolio in
@@ -433,7 +434,7 @@ atomically.
 | `assign_account(linked_account_id, portfolio_id, owner_person_ids)` / `unassign_account(…)` | linker, editor+ in target | |
 | `move_account(linked_account_id, portfolio_id)` | editor+ (same household) or linker | |
 | `upsert_brokerage_data(user_id, logins jsonb, accounts jsonb, listed_at)` | server (secret key) | Inserts or updates the user's logins and accounts. Another user's row fails the call; logins being removed are skipped. With a complete list (`listed_at`), removals SnapTrade no longer lists settle, and stored logins it no longer lists become `error` (holdings kept). Returns the IDs written, and what is missing, being removed or overdue |
-| `replace_holdings(user_id, linked_account_id, rows jsonb, as_of)` | server (secret key) | Checks the user is the linker. Deletes the account's holdings, inserts the new set and sets `last_synced_at`, in one transaction |
+| `replace_holdings(user_id, linked_account_id, rows jsonb, as_of, complete)` | server (secret key) | Checks the user is the linker. Deletes the account's holdings, inserts the new set and sets `last_synced_at` and `holdings_complete`, in one transaction. Data older than what is stored is ignored and reported (`stale_data`); on its own that makes a run `partial`, not `error` |
 | `delete_brokerage_login(user_id, login_id)` | server (secret key) | Records the removal in `removed_logins` and deletes the login (cascades) |
 | `require_session()` | user | The caller's ID, if the session satisfies MFA. Linking routes call it before any SnapTrade call, which RLS can't protect |
 | `begin_sync(trigger, portfolio_id)` / `finish_sync(run_id, …)` | server (user's token) | Returns an existing unexpired `running` run instead of starting another |
@@ -806,7 +807,7 @@ All endpoints except waitlist:
 | Endpoint | Behavior |
 |---|---|
 | `POST /snaptrade/connect` | Check the session (`require_session`). Commercial mode (M9): ensure a `snaptrade_users` row (register + store encrypted secret if missing). Return `{ url }` for the SnapTrade portal, read-only connection. Body `{ reconnect? }` re-authenticates one of the caller's logins (404 if it isn't theirs) |
-| `POST /snaptrade/sync` | `begin_sync`; list the caller's logins and accounts; fetch positions (`getAllAccountPositions`) and balances (`getUserAccountBalance`) per account (accounts in parallel, max 4 at a time; never the deprecated `getUserHoldings`, §6.3); normalize (§6.1); upsert `brokerage_logins`/`linked_accounts` (server-written columns only); `replace_holdings` per account, **skipping any account the normalizer returned with `last_synced_at: null`** (positions or balances missing), so a partial fetch never empties an account; a malformed reply, or an account SnapTrade marks `holdings_unavailable` or whose first sync isn't finished, counts as unread; accounts longest without a sync go first, and a rate limit stops the run; `finish_sync`. Duplicate suggestions are M5b's (#286). Return `{ accounts, holdings, run }`. If the time budget (§6.2) runs out, finish as `partial`; the next run picks up the rest |
+| `POST /snaptrade/sync` | `begin_sync`; list the caller's logins and accounts; fetch positions (`getAllAccountPositions`) and balances (`getUserAccountBalance`) per account (accounts in parallel, max 4 at a time; never the deprecated `getUserHoldings`, §6.3); normalize (§6.1); upsert `brokerage_logins`/`linked_accounts` (server-written columns only); `replace_holdings` per account, **skipping any account the normalizer returned with `last_synced_at: null`** (positions or balances missing), so a partial fetch never empties an account; a malformed reply, or an account SnapTrade marks `holdings_unavailable` or whose first sync isn't finished, or with anything unreadable in it, counts as unread; logins come from the connection list alone, and if the two lists disagree nothing is marked missing; a run that stored an incomplete account is `partial`, never `ok`; accounts that drop off the list are reported and kept; accounts longest without a sync go first, and a rate limit stops the run; `finish_sync`. Duplicate suggestions are M5b's (#286). Return `{ accounts, holdings, run }`. If the time budget (§6.2) runs out, finish as `partial`; the next run picks up the rest |
 | `GET /snaptrade/connections` | The caller's brokerage logins with status |
 | `DELETE /snaptrade/connections/:id` | Remove a login at SnapTrade, then record the removal and delete its rows (cascades accounts, assignments, holdings) |
 | `POST /households/:id/invites` | Owner only. Create invite (hashed token), send email. Body: `email`, `role` |
@@ -837,7 +838,7 @@ until a Plaid adapter is needed, D20). Imported by `api/`.
 export function normalizeSnapTrade(
   accounts: SnapTradeAccountData[],
 ): { logins: BrokerageLoginRow[]; accounts: LinkedAccountRow[];
-     holdings: HoldingRow[]; errors: string[] }
+     holdings: HoldingRow[]; errors: string[]; incomplete: string[]; excluded: string[] }
 ```
 
 - `SnapTradeAccountData` is one account plus its positions and balances
@@ -848,17 +849,32 @@ export function normalizeSnapTrade(
 - Positions are `results[]` with an `instrument.kind` discriminator.
   Supported kinds: `stock`, `etf`, `mutualfund`, `cef`, `adr`,
   `preferred_stock`, `bond`, `other`. Derivatives (`option`, `future`,
-  `future_option`, `cfd`) and `tokenized_asset` go into `errors` as
-  unsupported in v1.
-- `units`, `price` and `cost_basis` arrive as **decimal strings**. Parse them;
-  an unparseable value sends the row to `errors`. `market_value` = units ×
-  price. `cost_basis` is the position's aggregate value when present. Tax
+  `future_option`, `cfd`), `tokenized_asset`, crypto and any other kind are
+  unsupported in v1, as are short positions, margin debt
+  (including a negative dollar balance another covers), and anything not in
+  dollars (a blank position currency falls back to the security's listing
+  currency): left out, reported, and the account marked incomplete. Practice
+  accounts and lines of credit are ignored.
+- **One unreadable part makes the whole account unread** (a missing or
+  unparseable quantity, price or dollar cash amount, or no usable SnapTrade timestamp):
+  its stored holdings stay, since a dropped position would look like a sale. One
+  blank dollar cash balance is fine when a `kind: cash` position gives the amount.
+- `units`, `price` and `cost_basis` arrive as **decimal strings**. Parse them.
+  `market_value` = units × price. `cost_basis` is per share: store units × it. An
+  unreadable cost basis is dropped and the position kept. Tax
   lots appear only when SnapTrade enables lot data for an account, and v1
   doesn't use them.
 - Cash comes from the balances response: each currency's `cash` becomes a
   `CASH:<currency>` holding that classifies as CASH, the same approach the
   CSV adapters' `cashRow` option uses (#54). A `kind: cash` position, if one
-  appears, is treated the same way. Money-market funds are ordinary
+  appears, is treated the same way. Money-market funds that SnapTrade also
+  counts in cash (`cash_equivalent: true`, or unflagged $1 funds equal to the
+  cash to the cent) are taken out of the cash balance, so they count once. The
+  account is marked incomplete when the cash may still include something: it
+  covers only part of the flagged funds, is large enough to hold an unflagged $1
+  fund (allowing for rounding) without matching, sits beside a flagged position that isn't a fund (which
+  may count only towards buying power, so isn't taken out), or came as a
+  `kind: cash` position and was reduced. They are ordinary
   `mutualfund` positions, sometimes flagged `cash_equivalent: true`; the flag
   is sometimes missing, so treat missing as `false`, and classify them by
   ticker like any fund.
@@ -878,7 +894,9 @@ and real responses (§6.3).
 ### 6.2 Runtime limits
 - Function region = Supabase region (both US East unless M3 finds a reason
   otherwise).
-- Sync time budget 45 s, checked between accounts. Vercel functions run up
+- Sync time budget 45 s, checked between accounts; no write starts after 80 s, and
+  database calls time out at 15 s and aren't retried, so every write is over inside
+  the 2-minute lease. Vercel functions run up
   to 300 s on Hobby and Pro (checked in M3, runbook §5.6), so the budget fits.
 - Vercel Cron on Hobby runs at most daily and fires anywhere within the
   scheduled hour; Pro (from M7) is per minute.
