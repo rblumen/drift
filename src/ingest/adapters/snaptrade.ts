@@ -13,7 +13,7 @@
 // Error strings carry only IDs, kinds and reasons — never amounts, names, account
 // numbers or descriptions — so they are safe to put in `sync_runs` or a log (D21/D22).
 
-import { positionSchema } from '../schema';
+import { positionSchema } from '../schema.js';
 
 // ─── Input: minimal SnapTrade shapes ─────────────────────────────────────────
 
@@ -29,6 +29,8 @@ export interface SnapTradeInstrument {
   description?: string | null;
   /** Currency code; present on `kind: cash` instruments. */
   code?: string | null;
+  /** The security's listing currency. */
+  currency?: string | null;
   figi_instrument?: { figi_code?: string | null } | null;
 }
 
@@ -36,9 +38,10 @@ export interface SnapTradePosition {
   instrument?: SnapTradeInstrument | null;
   units?: SnapTradeDecimal;
   price?: SnapTradeDecimal;
+  /** Per share, not the position's total (checked on real accounts, #286). */
   cost_basis?: SnapTradeDecimal;
   currency?: string | null;
-  /** Sometimes missing; missing means false. Not used for classification. */
+  /** True: also counted in cash balance or buying power (money-market funds: in cash). */
   cash_equivalent?: boolean | null;
 }
 
@@ -62,10 +65,20 @@ export interface SnapTradeAccount {
   number?: string | null;
   institution_name?: string | null;
   raw_type?: string | null;
-  /** Account status; can be null in real responses. Not used. */
+  /** open, closed, archived; can be null in real responses. */
   status?: string | null;
+  /** A practice account: not real money. */
+  is_paper?: boolean | null;
+  /** INVESTMENT, DEPOSIT, LOC (a line of credit), ANNUITY. */
+  account_category?: string | null;
   sync_status?: {
-    holdings?: { last_successful_sync?: string | null } | null;
+    holdings?: {
+      last_successful_sync?: string | null;
+      /** False until SnapTrade has read the account once. */
+      initial_sync_completed?: boolean | null;
+      /** True when SnapTrade can't read the holdings: empty replies don't mean empty. */
+      holdings_unavailable?: boolean | null;
+    } | null;
   } | null;
 }
 
@@ -85,7 +98,7 @@ export interface SnapTradeAccountData {
   connection?: SnapTradeConnection | null;
   positions?: SnapTradePositionsResponse | null;
   balances?: SnapTradeBalance[] | null;
-  /** When the server fetched this data (ISO). Last-resort `as_of` when SnapTrade gives none. */
+  /** When the server fetched this data (ISO). Caps a timestamp ahead of our clock; never used as `as_of`. */
   fetchedAt?: string | null;
 }
 
@@ -111,7 +124,8 @@ export interface LinkedAccountRow {
   mask: string | null;
   /**
    * The holdings timestamp, or null when this account's holdings could not be
-   * normalized (positions or balances missing, no usable timestamp). A caller must
+   * normalized (positions or balances missing, something unreadable in them, no
+   * usable timestamp). A caller must
    * not replace stored holdings for an account whose `last_synced_at` is null.
    */
   last_synced_at: string | null;
@@ -140,6 +154,11 @@ export interface SnapTradeNormalized {
   accounts: LinkedAccountRow[];
   holdings: HoldingRow[];
   errors: string[];
+  /** Accounts whose holdings are not the whole picture: something in them isn't
+   *  supported and was left out, or SnapTrade reports the account closed. */
+  incomplete: string[];
+  /** Accounts ignored entirely: practice accounts and lines of credit. */
+  excluded: string[];
 }
 
 // ─── Kinds ───────────────────────────────────────────────────────────────────
@@ -183,8 +202,17 @@ function str(v: unknown): string | null {
   return t === '' ? null : t;
 }
 
-function isTimestamp(v: string | null): v is string {
-  return v !== null && !Number.isNaN(Date.parse(v));
+const TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/;
+const HAS_ZONE_RE = /(?:Z|[+-]\d{2}:?\d{2})$/i;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A SnapTrade timestamp as ISO UTC, or null when unusable. Up to a day ahead of
+ *  our clock is capped to it; further ahead is unusable. */
+function usableTime(v: string | null, now: number): string | null {
+  if (v === null || !TIMESTAMP_RE.test(v)) return null;
+  const t = Date.parse(HAS_ZONE_RE.test(v) ? v : `${v}Z`);
+  if (Number.isNaN(t) || t > now + DAY_MS) return null;
+  return new Date(Math.min(t, now)).toISOString();
 }
 
 function maskOf(number: unknown): string | null {
@@ -224,6 +252,57 @@ function combine(a: HoldingRow, b: HoldingRow): HoldingRow {
   };
 }
 
+/** A position's currency, or its security's listing currency when blank. */
+function positionCurrency(p: SnapTradePosition): string | null {
+  return str(p?.currency) ?? str(p?.instrument?.currency);
+}
+
+/**
+ * What is left of a dollar cash balance once money-market funds SnapTrade also
+ * counts in it are taken out; the funds stay as positions. SnapTrade flags them
+ * `cash_equivalent`. Unflagged $1 funds count too when they match the cash to the
+ * cent. `unclear` when the cash may still include something it can't be matched to:
+ * - it covers only part of the flagged funds;
+ * - it is large enough to include an unflagged $1 fund, without matching;
+ * - a flagged position isn't a fund, so it may count only towards buying power.
+ */
+function cashBeyondFunds(cash: number, results: SnapTradePosition[]): { cash: number; unclear: boolean } {
+  let flagged = 0;
+  let flaggedOther = false;
+  const unflagged: number[] = [];
+  for (const p of results) {
+    const kind = str(p?.instrument?.kind)?.toLowerCase();
+    const ccy = p ? positionCurrency(p) : null;
+    if (kind === 'cash' || (ccy !== null && ccy.toUpperCase() !== 'USD')) continue;
+    const units = parseDecimal(p?.units);
+    const price = parseDecimal(p?.price);
+    const value = (units ?? NaN) * (price ?? NaN);
+    if (!(value > 0)) continue;
+    if (p.cash_equivalent === true) {
+      if (kind === 'mutualfund') flagged += value;
+      else flaggedOther = true;
+    } else if (p.cash_equivalent !== false && kind === 'mutualfund' && price === 1) unflagged.push(value);
+  }
+  if (cash <= 0) return { cash, unclear: false };
+  let left = cash;
+  if (flagged > 0) {
+    left = cash - flagged;
+    if (left < -Math.max(1, flagged * 0.001)) return { cash, unclear: true };
+    // Rounding: funds and cash are priced separately.
+    if (left < 0.005) left = 0;
+  }
+  let unclear = flaggedOther && left > 0;
+  if (unflagged.length > 0 && left > 0) {
+    const total = unflagged.reduce((a, b) => a + b, 0);
+    if (Math.abs(left - total) < 0.005) left = 0;
+    else {
+      const smallest = Math.min(...unflagged);
+      if (left >= smallest - Math.max(1, smallest * 0.001)) unclear = true; // same rounding
+    }
+  }
+  return { cash: left, unclear };
+}
+
 // ─── Normalization ───────────────────────────────────────────────────────────
 
 /**
@@ -231,13 +310,19 @@ function combine(a: HoldingRow, b: HoldingRow): HoldingRow {
  * `holdings` rows (§6.1).
  *
  * - Securities come from `positions.results[]`, filtered by `instrument.kind`.
- *   Unsupported kinds and unparseable rows go to `errors`; the rest of the account
- *   is still returned.
+ * - Something unsupported (other kinds, short positions, margin debt, other
+ *   currencies) goes to `errors` and the account to `incomplete`; the rest of the
+ *   account is still returned.
+ * - Something unreadable (a missing or unparseable quantity, price or cash amount)
+ *   makes the whole account unread: dropping one position would look like a sale.
+ *   An unreadable cost basis is only dropped, since values don't depend on it.
  * - Cash comes from the balances response, one `CASH:<currency>` holding per
- *   currency with non-zero cash. A `kind: cash` position is used only for a currency
- *   the balances response doesn't report, so cash is never counted twice.
- * - An account whose positions or balances response is missing, or that has no
- *   usable timestamp, gets its `linked_accounts` row (with `last_synced_at: null`)
+ *   currency with non-zero cash, less any money-market funds it also counts. A
+ *   `kind: cash` position is used only for a currency the balances response doesn't
+ *   report, so cash is never counted twice.
+ * - An account whose positions or balances response is missing, whose holdings
+ *   SnapTrade says it can't read or hasn't read yet, or that has no usable
+ *   timestamp, gets its `linked_accounts` row (with `last_synced_at: null`)
  *   but no holdings, and an error, so a partial sync never looks like an emptied account.
  */
 export function normalizeSnapTrade(accounts: SnapTradeAccountData[]): SnapTradeNormalized {
@@ -245,6 +330,8 @@ export function normalizeSnapTrade(accounts: SnapTradeAccountData[]): SnapTradeN
   const outAccounts: LinkedAccountRow[] = [];
   const holdings: HoldingRow[] = [];
   const errors: string[] = [];
+  const incomplete: string[] = [];
+  const excluded: string[] = [];
   const seenAccounts = new Set<string>();
 
   for (const data of accounts ?? []) {
@@ -259,6 +346,11 @@ export function normalizeSnapTrade(accounts: SnapTradeAccountData[]): SnapTradeN
       continue;
     }
     seenAccounts.add(accountId);
+
+    if (acct.is_paper === true || acct.account_category === 'LOC') {
+      excluded.push(accountId);
+      continue;
+    }
 
     const loginId = str(acct.brokerage_authorization) ?? str(data.connection?.id);
     if (loginId === null) {
@@ -289,9 +381,19 @@ export function normalizeSnapTrade(accounts: SnapTradeAccountData[]): SnapTradeN
     };
     outAccounts.push(accountRow);
 
+    const holdingsStatus = acct.sync_status?.holdings;
+    if (holdingsStatus?.holdings_unavailable === true) {
+      errors.push(`account ${accountId}: holdings unavailable at SnapTrade; holdings not updated`);
+      continue;
+    }
+    if (holdingsStatus?.initial_sync_completed === false) {
+      errors.push(`account ${accountId}: first sync not finished at SnapTrade; holdings not updated`);
+      continue;
+    }
+
     const positions = data.positions;
     const balances = data.balances;
-    if (!positions || typeof positions !== 'object') {
+    if (!positions || typeof positions !== 'object' || !Array.isArray(positions.results)) {
       errors.push(`account ${accountId}: positions unavailable; holdings not updated`);
       continue;
     }
@@ -303,13 +405,22 @@ export function normalizeSnapTrade(accounts: SnapTradeAccountData[]): SnapTradeN
     const asOfCandidates = [
       str(positions.data_freshness?.as_of),
       str(acct.sync_status?.holdings?.last_successful_sync),
-      str(data.fetchedAt),
     ];
-    const asOf = asOfCandidates.find(isTimestamp) ?? null;
+    const fetched = Date.parse(data.fetchedAt ?? '');
+    const now = Number.isNaN(fetched) ? Infinity : fetched;
+    const asOf = asOfCandidates.map(v => usableTime(v, now)).find(v => v !== null) ?? null;
     if (asOf === null) {
       errors.push(`account ${accountId}: no holdings timestamp; holdings not updated`);
       continue;
     }
+
+    let partial = acct.status === 'closed' || acct.status === 'archived';
+    let unreadable = false;
+    /** Something Drift doesn't support: left out. */
+    const skip = (message: string) => { errors.push(message); partial = true; };
+    /** Something that should be readable and isn't. */
+    const unread = (message: string) => { errors.push(message); unreadable = true; };
+    const isUsd = (ccy: string) => ccy.toUpperCase() === 'USD';
 
     const byId = new Map<string, HoldingRow>();
     const add = (h: HoldingRow) => {
@@ -319,78 +430,110 @@ export function normalizeSnapTrade(accounts: SnapTradeAccountData[]): SnapTradeN
 
     // Cash from balances.
     const cashFromBalances = new Set<string>();
+    let usdCash = 0;
+    let usdDebt = false;
+    /** A blank dollar balance; a `kind: cash` position may still give the amount. */
+    let usdBlank: string | null = null;
     for (const b of balances) {
-      if (!b || typeof b !== 'object') continue;
-      const ccy = balanceCurrency(b);
-      const cash = parseDecimal(b.cash);
-      if (cash === null) continue; // no cash figure for this currency
+      const ccy = b && typeof b === 'object' ? balanceCurrency(b) : null;
+      const cash = b && typeof b === 'object' ? parseDecimal(b.cash) : null;
+      if (cash === null) {
+        // Blank dollars (or an unknown currency) would look like spent cash.
+        const message = `account ${accountId}: ${ccy === null ? 'balance' : cashKey(ccy)} blank`;
+        if (ccy === null) unread(message);
+        else if (isUsd(ccy)) usdBlank = message;
+        else skip(`${message}; skipped`);
+        continue;
+      }
       if (ccy === null) {
-        errors.push(`account ${accountId}: balance with no currency; skipped`);
+        unread(`account ${accountId}: balance with no currency`);
         continue;
       }
       if (Number.isNaN(cash)) {
-        errors.push(`account ${accountId}: ${cashKey(ccy)} cash unparseable; skipped`);
+        unread(`account ${accountId}: ${cashKey(ccy)} cash unparseable`);
         continue;
       }
       cashFromBalances.add(cashKey(ccy));
       if (cash === 0) continue;
-      const row: HoldingRow = {
-        linked_account_id: accountId, security_id: cashKey(ccy), ticker: cashKey(ccy),
-        figi: null, kind: 'cash', cusip: null, description: null,
-        units: cash, market_value: cash, cost_basis: null, as_of: asOf,
-      };
-      if (failsPositionSchema(row)) {
-        errors.push(`account ${accountId}: ${cashKey(ccy)} cash is negative; skipped`);
+      if (!isUsd(ccy)) {
+        skip(`account ${accountId}: ${cashKey(ccy)} is not in dollars; skipped`);
         continue;
       }
-      add(row);
+      usdCash += cash;
+      if (cash < 0) usdDebt = true;
     }
 
-    const results = Array.isArray(positions.results) ? positions.results : [];
-    results.forEach((p, i) => {
+    /** Stores the account's dollar cash. `documented`: from the balances response,
+     *  which SnapTrade says includes money-market funds. */
+    const addUsdCash = (cash: number, documented: boolean, debt: boolean) => {
+      const key = cashKey('USD');
+      const beyond = cashBeyondFunds(cash, positions.results ?? []);
+      if (beyond.unclear || (!documented && beyond.cash !== cash)) {
+        skip(`account ${accountId}: ${key} may include part of another position`);
+      }
+      // A negative total is reported below.
+      if (debt && cash >= 0) skip(`account ${accountId}: ${key} includes a negative balance`);
+      if (beyond.cash === 0) return;
+      const row: HoldingRow = {
+        linked_account_id: accountId, security_id: key, ticker: key,
+        figi: null, kind: 'cash', cusip: null, description: null,
+        units: beyond.cash, market_value: beyond.cash, cost_basis: null, as_of: asOf,
+      };
+      if (failsPositionSchema(row)) skip(`account ${accountId}: ${key} cash is negative; skipped`);
+      else add(row);
+    };
+    addUsdCash(usdCash, true, usdDebt);
+
+    let usdCashPositions = 0;
+    let usdCashPositionSeen = false;
+    let usdCashPositionDebt = false;
+    positions.results.forEach((p, i) => {
       const where = `account ${accountId}: position ${i}`;
       const inst = p?.instrument ?? null;
       const kind = str(inst?.kind)?.toLowerCase() ?? null;
 
       if (kind === 'cash') {
         const ccy = str(inst?.code) ?? str(p?.currency);
-        if (ccy === null) { errors.push(`${where}: cash with no currency; skipped`); return; }
+        if (ccy === null) { unread(`${where}: cash with no currency`); return; }
         if (cashFromBalances.has(cashKey(ccy))) return; // balances already reported it
         const units = parseDecimal(p?.units);
         const price = parseDecimal(p?.price);
         if (units === null || Number.isNaN(units) || (price !== null && Number.isNaN(price))) {
-          errors.push(`${where}: ${cashKey(ccy)} amount unparseable; skipped`);
+          unread(`${where}: ${cashKey(ccy)} amount unparseable`);
           return;
         }
         const value = units * (price ?? 1);
+        if (isUsd(ccy)) usdCashPositionSeen = true;
         if (value === 0) return;
-        const row: HoldingRow = {
-          linked_account_id: accountId, security_id: cashKey(ccy), ticker: cashKey(ccy),
-          figi: null, kind: 'cash', cusip: null, description: null,
-          units: value, market_value: value, cost_basis: null, as_of: asOf,
-        };
-        if (failsPositionSchema(row)) { errors.push(`${where}: ${cashKey(ccy)} invalid amount; skipped`); return; }
-        add(row);
+        if (!isUsd(ccy)) { skip(`${where}: ${cashKey(ccy)} is not in dollars; skipped`); return; }
+        usdCashPositions += value;
+        if (value < 0) usdCashPositionDebt = true;
         return;
       }
 
       const securityId = str(inst?.id);
       const label = securityId !== null ? `${where} (${securityId})` : where;
-      if (kind === null || !SUPPORTED_KINDS.has(kind)) {
-        const why = kind === null ? 'no instrument kind'
-          : UNSUPPORTED_KINDS.has(kind) ? `unsupported kind "${kind}"`
+      if (kind === null) { unread(`${label}: no instrument kind`); return; }
+      if (!SUPPORTED_KINDS.has(kind)) {
+        const why = UNSUPPORTED_KINDS.has(kind) ? `unsupported kind "${kind}"`
           : `unknown kind "${kind}"`;
-        errors.push(`${label}: ${why}; skipped`);
+        skip(`${label}: ${why}; skipped`);
         return;
       }
-      if (securityId === null) { errors.push(`${where}: no instrument id; skipped`); return; }
+      if (securityId === null) { unread(`${where}: no instrument id`); return; }
 
       const units = parseDecimal(p?.units);
       const price = parseDecimal(p?.price);
-      const costBasis = parseDecimal(p?.cost_basis);
-      if (units === null || Number.isNaN(units)) { errors.push(`${label}: units unparseable; skipped`); return; }
-      if (price === null || Number.isNaN(price)) { errors.push(`${label}: price unparseable; skipped`); return; }
-      if (Number.isNaN(costBasis)) { errors.push(`${label}: cost_basis unparseable; skipped`); return; }
+      let costBasis = parseDecimal(p?.cost_basis);
+      if (units === null || Number.isNaN(units)) { unread(`${label}: units unparseable`); return; }
+      if (price === null || Number.isNaN(price)) { unread(`${label}: price unparseable`); return; }
+      if (costBasis !== null && !(costBasis >= 0)) {
+        errors.push(`${label}: cost_basis unusable; dropped`);
+        costBasis = null;
+      }
+      const ccy = p ? positionCurrency(p) : null;
+      if (ccy !== null && !isUsd(ccy)) { skip(`${label}: not in dollars; skipped`); return; }
+      if (units < 0) { skip(`${label}: short position; skipped`); return; }
 
       const row: HoldingRow = {
         linked_account_id: accountId,
@@ -402,19 +545,27 @@ export function normalizeSnapTrade(accounts: SnapTradeAccountData[]): SnapTradeN
         description: str(inst?.description),
         units,
         market_value: units * price,
-        cost_basis: costBasis,
+        cost_basis: costBasis === null ? null : costBasis * units,
         as_of: asOf,
       };
       if (failsPositionSchema(row)) {
-        errors.push(`${label}: invalid position (negative value or cost basis); skipped`);
+        unread(`${label}: invalid position`);
         return;
       }
       add(row);
     });
 
+    addUsdCash(usdCashPositions, false, usdCashPositionDebt);
+    if (usdBlank !== null && !usdCashPositionSeen) unread(usdBlank);
+
+    if (unreadable) {
+      errors.push(`account ${accountId}: holdings not updated`);
+      continue;
+    }
+    if (partial) incomplete.push(accountId);
     holdings.push(...byId.values());
     accountRow.last_synced_at = asOf;
   }
 
-  return { logins: [...logins.values()], accounts: outAccounts, holdings, errors };
+  return { logins: [...logins.values()], accounts: outAccounts, holdings, errors, incomplete, excluded };
 }

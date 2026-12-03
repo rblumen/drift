@@ -7,6 +7,7 @@
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { env } from './env.js';
+import { DB_OPTIONS, timeoutFetch } from './timeoutFetch.js';
 
 /** No session storage, refresh, or URL parsing: these clients live for one request. */
 const SERVER_AUTH_OPTIONS = {
@@ -19,7 +20,8 @@ const SERVER_AUTH_OPTIONS = {
 export function userClient(accessToken: string): SupabaseClient {
   return createClient(env.supabaseUrl(), env.supabasePublishableKey(), {
     auth: SERVER_AUTH_OPTIONS,
-    global: { headers: { Authorization: `Bearer ${accessToken}` } },
+    db: DB_OPTIONS,
+    global: { fetch: timeoutFetch, headers: { Authorization: `Bearer ${accessToken}` } },
   });
 }
 
@@ -27,5 +29,7 @@ export function userClient(accessToken: string): SupabaseClient {
 export function anonClient(): SupabaseClient {
   return createClient(env.supabaseUrl(), env.supabasePublishableKey(), {
     auth: SERVER_AUTH_OPTIONS,
+    db: DB_OPTIONS,
+    global: { fetch: timeoutFetch },
   });
 }

@@ -31,9 +31,9 @@
               "description": "Total Stock Market ETF", "currency": "USD", "exchange": "ARCX",
               "figi_instrument": { "figi_code": "BBG000000VTI", "figi_share_class": "BBG00000VTIS" }
             },
-            "units": "50.5", "price": "200", "cost_basis": "8000.00", "currency": "USD",
+            "units": "50.5", "price": "200", "cost_basis": "160.00", "currency": "USD",
             "cash_equivalent": false,
-            "tax_lots": [{ "quantity": "50.5", "cost_basis": "8000.00", "lot_id": "lot-1" }]
+            "tax_lots": [{ "quantity": "50.5", "cost_basis": "160.00", "lot_id": "lot-1" }]
           },
           {
             "instrument": {
@@ -48,7 +48,7 @@
               "kind": "mutualfund", "id": "sec-vmfxx", "symbol": "VMFXX", "raw_symbol": "VMFXX",
               "description": "Money Market Fund", "currency": "USD", "figi_instrument": null
             },
-            "units": "1000", "price": "1", "cost_basis": "1000", "currency": "USD"
+            "units": "1000", "price": "1", "cost_basis": "1", "currency": "USD"
           },
           {
             "instrument": { "kind": "cash", "code": "USD" },
@@ -57,10 +57,6 @@
           {
             "instrument": { "kind": "option", "id": "sec-opt-1", "symbol": "VTI 261218C00300000" },
             "units": "1", "price": "2.5", "cost_basis": "250", "currency": "USD"
-          },
-          {
-            "instrument": { "kind": "stock", "id": "sec-bad-units", "symbol": "BADU", "description": "Bad units" },
-            "units": "N/A", "price": "10", "cost_basis": null, "currency": "USD"
           }
         ],
         "data_freshness": { "as_of": "2026-11-20T12:00:00Z" }

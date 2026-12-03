@@ -192,5 +192,25 @@ select is((select status from public.brokerage_logins where id = 'login-new'), '
 select is(tests.w($$select public.upsert_brokerage_data('a5000000-0000-4000-8000-000000000001', '[]', '[]', 'infinity')$$),
   '22023', 'the list time must be finite');
 
+-- ---------------------------------------------------------------------------
+-- replace_holdings: completeness, and never older data (20261202120000)
+-- ---------------------------------------------------------------------------
+select is(public.replace_holdings('a5000000-0000-4000-8000-000000000002', 'acct-sam',
+  '[{"security_id": "S1", "market_value": 5}]', '2026-11-20T00:00:00Z', false), 1, 'stores an incomplete account');
+select results_eq($$ select holdings_complete, last_synced_at from public.linked_accounts where id = 'acct-sam' $$,
+  $$ values (false, '2026-11-20T00:00:00Z'::timestamptz) $$, 'marked incomplete, with the holdings');
+select is(public.replace_holdings('a5000000-0000-4000-8000-000000000002', 'acct-sam', '[]', '2026-11-19T00:00:00Z', true), null,
+  'older data is ignored');
+select results_eq($$ select la.holdings_complete, la.last_synced_at, h.security_id from public.linked_accounts la
+    join public.holdings h on h.linked_account_id = la.id where la.id = 'acct-sam' $$,
+  $$ values (false, '2026-11-20T00:00:00Z'::timestamptz, 'S1') $$, '... and changes nothing');
+select is(public.replace_holdings('a5000000-0000-4000-8000-000000000002', 'acct-sam', '[]', '2026-11-20T00:00:00Z'), 0,
+  'the same time again is accepted; complete is the default');
+select is((select holdings_complete from public.linked_accounts where id = 'acct-sam'), true, 'complete again');
+select is(tests.w($$select public.replace_holdings('a5000000-0000-4000-8000-000000000002', 'acct-sam', '[]', now() + interval '2 days')$$),
+  '22023', 'a time far in the future is refused');
+select is(tests.u($$select public.replace_holdings('a5000000-0000-4000-8000-000000000001', 'acct-sam', '[]', now(), true)$$),
+  '42501', 'a signed-in user still cannot call it');
+
 select * from finish();
 rollback;
