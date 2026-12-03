@@ -33,7 +33,10 @@ import {
 } from './store';
 import { appStateSchema, type LinkedPositionOverride, type Person, type Reminder } from './ingest/schema';
 import SAMPLE_PORTFOLIO from './data/sample-portfolio.json';
+import { composePositions } from './ingest/compose';
 import { usePortfolioSync } from './sync/usePortfolioSync';
+import { useLinkedData } from './sync/useLinkedData';
+import { LinkedNotice } from './ui/sync/LinkedNotice';
 import { SyncStatusBadge } from './ui/sync/SyncStatusBadge';
 import { SyncDialogs } from './ui/sync/SyncDialogs';
 import { AccountMenu } from './ui/account/AccountMenu';
@@ -77,7 +80,7 @@ export default function App() {
   const [plannedWithdrawal, setPlannedWithdrawal] = useState<number>(saved.plannedWithdrawal ?? 0);
   const [reminder,          setReminder]          = useState<Reminder>(saved.reminder ?? {});
   const [people,            setPeople]            = useState<Person[]>(saved.people ?? []);
-  // Not edited in guest mode yet (linked accounts arrive in M5); carried through
+  // Locks on linked accounts' positions (not edited yet; #286); carried through
   // so a save never drops overrides that came in with a loaded file.
   const [linkedPositionOverrides, setLinkedPositionOverrides] =
     useState<Record<string, LinkedPositionOverride>>(saved.linkedPositionOverrides ?? {});
@@ -148,6 +151,15 @@ export default function App() {
     applyState,
   });
 
+  // What the engine and every read-only view use: manual rows plus linked holdings.
+  // `positions` stays manual rows only, so synced holdings are never saved to
+  // localStorage, a file, or the portfolio.
+  const linked = useLinkedData({ portfolioId: sync.snapshot?.portfolioId ?? null, isDemoMode, accounts });
+  const enginePositions = useMemo(
+    () => composePositions({ accounts, positions, linkedPositionOverrides }, linked.holdings, linked.linkedIds),
+    [accounts, positions, linkedPositionOverrides, linked.holdings, linked.linkedIds],
+  );
+
   const didMountRef = useRef(false);
 
   useEffect(() => {
@@ -175,19 +187,20 @@ export default function App() {
   }, []);
 
   const result = useMemo(
-    () => rebalance(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal),
-    [accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal],
+    () => rebalance(accounts, enginePositions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal),
+    [accounts, enginePositions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal],
   );
 
   const resolvedTrades = useMemo(() => {
     const classify = makeClassifier(tickerOverrides);
-    return resolveTradeVehicles(result.trades, positions, decompositions, classify, strategy.targets);
-  }, [result.trades, positions, decompositions, tickerOverrides, strategy.targets]);
+    if (linked.withheld) return [];
+    return resolveTradeVehicles(result.trades, enginePositions, decompositions, classify, strategy.targets);
+  }, [linked.withheld, result.trades, enginePositions, decompositions, tickerOverrides, strategy.targets]);
 
   const unmappedCount = result.flags.filter(f => f.kind === 'UNMAPPED_HOLDING').length;
 
   const hasAccounts   = accounts.length > 0;
-  const hasPositions  = positions.length > 0;
+  const hasPositions  = enginePositions.length > 0;
   const allClassified = hasPositions && unmappedCount === 0;
 
   // ── Drift-from-target summary (Overview "Drift from target" cell) ───────────
@@ -243,7 +256,7 @@ export default function App() {
       case 'accounts':
         return { text: hasAccounts ? `${accounts.length} account${accounts.length !== 1 ? 's' : ''}` : 'No accounts yet', warn: false };
       case 'positions':
-        return { text: hasPositions ? `${positions.length} position${positions.length !== 1 ? 's' : ''}` : 'No positions yet', warn: false };
+        return { text: hasPositions ? `${enginePositions.length} position${enginePositions.length !== 1 ? 's' : ''}` : 'No positions yet', warn: false };
       case 'classify':
         return unmappedCount > 0
           ? { text: `${unmappedCount} ticker${unmappedCount !== 1 ? 's' : ''} need tagging`, warn: true }
@@ -251,11 +264,12 @@ export default function App() {
       case 'strategy':
         return { text: 'Target allocation', warn: false };
       case 'results':
+        if (linked.withheld) return { text: 'Waiting for linked accounts', warn: true };
         return resolvedTrades.length > 0
           ? { text: `${resolvedTrades.length} trade${resolvedTrades.length !== 1 ? 's' : ''}`, warn: false }
           : { text: 'Within tolerance', warn: false };
     }
-  }, [activeTab, hasAccounts, hasPositions, unmappedCount, accounts.length, positions.length, resolvedTrades.length]);
+  }, [activeTab, hasAccounts, hasPositions, unmappedCount, accounts.length, enginePositions.length, resolvedTrades.length, linked.withheld]);
 
   const activeTabLabel = TABS.find(t => t.id === activeTab)?.label ?? 'Overview';
 
@@ -601,6 +615,7 @@ export default function App() {
         </div>
 
         {/* ── Banners (relocated under the context bar) ────────────────────── */}
+        <LinkedNotice linked={linked} />
         {banners}
 
         {/* ── Panel content ────────────────────────────────────────────────── */}
@@ -613,7 +628,7 @@ export default function App() {
           {activeTab === 'overview' && (
             <OverviewPanel
               accounts={accounts}
-              positions={positions}
+              positions={enginePositions}
               unmappedCount={unmappedCount}
               householdValue={result.householdValue}
               driftMaxAbs={driftInfo.maxAbs}
@@ -646,7 +661,7 @@ export default function App() {
           {activeTab === 'classify' && (
             <ClassifyPanel
               accounts={accounts}
-              positions={positions}
+              positions={enginePositions}
               flags={result.flags}
               tickerOverrides={tickerOverrides}
               setTickerOverrides={setTickerOverrides}
@@ -670,7 +685,10 @@ export default function App() {
               taxAdjustedTargetWeights={result.taxAdjusted ? result.projectedWeights : undefined}
             />
           )}
-          {activeTab === 'results' && (
+          {activeTab === 'results' && linked.withheld && (
+            <p className="text-[13px] text-muted-1">Results needs your linked accounts. It will show once they load.</p>
+          )}
+          {activeTab === 'results' && !linked.withheld && (
             <ResultsPanel
               result={result}
               accounts={accounts}

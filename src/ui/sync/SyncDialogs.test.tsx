@@ -26,7 +26,7 @@ async function render(node: React.ReactNode) {
   await act(async () => { root!.render(node); });
 }
 
-const base: SyncSnapshot = { status: 'synced', unsynced: false, prompt: null, lastEdited: null, errorCode: null };
+const base: SyncSnapshot = { status: 'synced', portfolioId: null, unsynced: false, prompt: null, lastEdited: null, errorCode: null };
 
 describe('ConflictDialog', () => {
   const local = { ...DEFAULT_APP_STATE, accounts: [{ id: 'a', name: 'A', institution: 'X', type: 'TAXABLE' as const }] };

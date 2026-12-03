@@ -12,6 +12,7 @@
 
 import { clearState, loadState } from '../store';
 import { clearSyncMeta, readSyncMeta } from './syncMeta';
+import { clearLinkedIds } from './linkedMeta';
 import { deepEqual } from './merge';
 
 /** Remove this browser's copy of the portfolio: primary slot, backups, and the
@@ -19,6 +20,7 @@ import { deepEqual } from './merge';
 export function clearLocalPortfolio(): void {
   clearState();
   clearSyncMeta();
+  clearLinkedIds();
 }
 
 type Saver = () => Promise<boolean>;

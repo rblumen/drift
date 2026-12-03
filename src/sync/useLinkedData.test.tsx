@@ -1,0 +1,112 @@
+// @vitest-environment jsdom
+//
+// Linked data loads only for a signed-in portfolio, and results are withheld
+// whenever they would miss linked holdings. Synthetic data only.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import type { LinkedData } from './linkedApi';
+
+const getSupabase = vi.fn(async () => ({}));
+const fetchLinkedData = vi.fn<(c: unknown, id: string) => Promise<LinkedData>>();
+vi.mock('./supabaseClient', async orig => ({ ...(await orig<object>()), getSupabase: () => getSupabase() }));
+vi.mock('./linkedApi', async orig => ({
+  ...(await orig<object>()), fetchLinkedData: (c: unknown, id: string) => fetchLinkedData(c, id),
+}));
+const { useLinkedData } = await import('./useLinkedData');
+const { LINKED_META_KEY } = await import('./linkedMeta');
+const { clearLocalPortfolio } = await import('./localData');
+
+(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+const linkedTo = (accountId: string): LinkedData => ({
+  accounts: [{ id: `l-${accountId}`, accountId, institution: 'Example', name: null, accountType: null, mask: null, lastSyncedAt: '2026-12-01T00:00:00Z', holdingsComplete: true }],
+  holdings: [],
+});
+const ACCOUNTS = [{ id: 'roth' }];
+
+let root: Root;
+let latest: ReturnType<typeof useLinkedData>;
+const seen: string[] = [];
+function Probe(p: { id: string | null; demo?: boolean }) {
+  latest = useLinkedData({ portfolioId: p.id, isDemoMode: p.demo ?? false, accounts: ACCOUNTS });
+  seen.push(`${p.id}:${latest.status}:${latest.linkedIds.join()}`);
+  return null;
+}
+const render = (id: string | null, demo = false) => act(async () => { root.render(<Probe id={id} demo={demo} />); });
+
+beforeEach(() => {
+  localStorage.clear();
+  getSupabase.mockClear();
+  fetchLinkedData.mockReset();
+  seen.length = 0;
+  root = createRoot(document.body.appendChild(document.createElement('div')));
+});
+afterEach(() => act(async () => root.unmount()));
+
+describe('useLinkedData', () => {
+  it('guest and demo: nothing requested, nothing withheld', async () => {
+    await render(null);
+    expect([latest.status, latest.withheld]).toEqual(['none', false]);
+    localStorage.setItem(LINKED_META_KEY, '["roth"]');
+    await render('p1', true);
+    expect([latest.status, latest.withheld]).toEqual(['none', false]);
+    expect(getSupabase).not.toHaveBeenCalled();
+  });
+
+  it('withheld while loading, then ready; stores account IDs only', async () => {
+    let done!: (d: LinkedData) => void;
+    fetchLinkedData.mockReturnValue(new Promise(r => { done = r; }));
+    await render('p1');
+    expect([latest.status, latest.withheld]).toEqual(['loading', true]);
+    await act(async () => done(linkedTo('roth')));
+    expect([latest.status, latest.withheld, latest.linkedIds]).toEqual(['ready', false, ['roth']]);
+    expect(localStorage.getItem(LINKED_META_KEY)).toBe('["roth"]');
+    clearLocalPortfolio();
+    expect(localStorage.getItem(LINKED_META_KEY)).toBeNull();
+  });
+
+  it('a failed first load is withheld until a retry works', async () => {
+    fetchLinkedData.mockRejectedValueOnce(new Error('x')).mockResolvedValue(linkedTo('roth'));
+    await render('p1');
+    expect([latest.status, latest.withheld]).toEqual(['error', true]);
+    await act(() => latest.refresh());
+    expect([latest.status, latest.withheld]).toEqual(['ready', false]);
+  });
+
+  it('a failed refresh keeps what was loaded', async () => {
+    fetchLinkedData.mockResolvedValueOnce(linkedTo('roth')).mockRejectedValue(new Error('x'));
+    await render('p1');
+    await act(() => latest.refresh());
+    expect([latest.status, latest.withheld, latest.linkedIds]).toEqual(['ready', false, ['roth']]);
+  });
+
+  it('no portfolio yet (offline start): withheld only if a current account is known to be linked', async () => {
+    localStorage.setItem(LINKED_META_KEY, '["gone"]');
+    await render(null);
+    expect(latest.withheld).toBe(false);
+    await act(async () => root.unmount());
+    localStorage.setItem(LINKED_META_KEY, '["roth"]');
+    root = createRoot(document.body.appendChild(document.createElement('div')));
+    await render(null);
+    expect(latest.withheld).toBe(true);
+  });
+
+  it("switching portfolios never shows the other one's data, even when it answers late", async () => {
+    let late!: (d: LinkedData) => void;
+    fetchLinkedData.mockImplementation((_c, id) => id === 'p1' ? new Promise(r => { late = r; }) : Promise.resolve(linkedTo('two')));
+    await render('p1');
+    await render('p2');
+    await act(async () => late(linkedTo('one')));
+    expect(latest.linkedIds).toEqual(['two']);
+    await render('p1');
+    expect(seen.filter(s => s.startsWith('p1')).every(s => s === 'p1:loading:')).toBe(true);
+  });
+
+  it('signing out forgets the data', async () => {
+    fetchLinkedData.mockResolvedValue(linkedTo('roth'));
+    await render('p1');
+    await render(null);
+    expect([latest.data, latest.linkedIds]).toEqual([null, []]);
+  });
+});

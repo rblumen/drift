@@ -68,6 +68,8 @@ export interface LastEdited {
 
 export interface SyncSnapshot {
   status: SyncStatus;
+  /** The signed-in portfolio, once found. */
+  portfolioId: string | null;
   /** True while this device has edits the server doesn't. Drives "Not synced". */
   unsynced: boolean;
   prompt: SyncPrompt | null;
@@ -96,7 +98,7 @@ export interface RemoteStoreDeps {
   realtime?: boolean;
 }
 
-const INITIAL: SyncSnapshot = { status: 'starting', unsynced: false, prompt: null, lastEdited: null, errorCode: null };
+const INITIAL: SyncSnapshot = { status: 'starting', portfolioId: null, unsynced: false, prompt: null, lastEdited: null, errorCode: null };
 
 function parseState(raw: unknown): AppState | null {
   const r = appStateSchema.safeParse(raw);
@@ -174,6 +176,7 @@ export class RemoteStore {
       : 'synced';
     const next: SyncSnapshot = {
       status,
+      portfolioId: this.portfolioId,
       unsynced: this.started && (this.pending !== null || prompt !== null),
       prompt,
       lastEdited: this.lastEditedNow(),
