@@ -479,10 +479,16 @@ export function composePositions(
   back; their locks move to `linkedPositionOverrides`. Not while a sync choice is
   open, and not when the synced set is incomplete (the UI asks, §5.5).
 - **Changing a synced account** (edit, add, delete, CSV import) asks first, then
-  stores a full copy of what is shown, with the change, as the manual set. It wins
-  until a newer sync; the account stays linked. A full copy needs no grouping of
+  stores a full copy of what is shown, with the change, as the manual set, every row
+  dated at the change (or just after the synced data, if this device's clock is
+  behind). It wins until every source is newer; the account stays linked. The plan is
+  worked out again on confirm, for the changed accounts only; if their rows changed
+  meanwhile, nothing is applied. A full copy needs no grouping of
   rows entered at different times. Locking doesn't ask. Clearing a synced account
-  is refused: unlink instead.
+  is refused: unlink instead. Clearing a manual set in a linked account asks, then shows
+  the synced set again. Accounts whose synced set isn't loaded can't be edited.
+- **Locks carry over by ticker** (whatever its case), in edits and CSV imports. A stored
+  manual row is its lock's record; otherwise `linkedPositionOverrides` is.
 - Several linked accounts mapped to one account are **combined, not
   dropped** (#234): holdings with the same ticker are summed into one
   position, with the oldest `as_of`.
@@ -621,7 +627,10 @@ A new "Linked accounts" source in `src/ui/PositionsPanel.tsx`:
 12. **Results pauses** while linked accounts are loading, or failed to load before
     any were read, with a notice and "Try again". Offline before the portfolio is
     found, it pauses if this browser knows one of the accounts is linked (account
-    IDs only, cleared on sign-out). A failed refresh keeps what was loaded.
+    IDs only, cleared on sign-out). A failed refresh keeps what was loaded, unless another device's
+    version of the portfolio has arrived since (Results pauses until a load succeeds)
+    or the portfolio itself can't be read (access lost, or MFA now required). Account
+    times are read again after holdings, so a load never mixes two syncs.
 
 CSV import stays available everywhere. Accounts showing a synced set are labeled
 "Synced"; importing into one asks first (§4.5).
