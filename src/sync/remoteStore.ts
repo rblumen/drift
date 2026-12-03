@@ -68,6 +68,10 @@ export interface LastEdited {
 
 export interface SyncSnapshot {
   status: SyncStatus;
+  /** The signed-in portfolio, once found. */
+  portfolioId: string | null;
+  /** Goes up when another device's version arrives: linked data may have changed too. */
+  remoteVersion: number;
   /** True while this device has edits the server doesn't. Drives "Not synced". */
   unsynced: boolean;
   prompt: SyncPrompt | null;
@@ -96,7 +100,7 @@ export interface RemoteStoreDeps {
   realtime?: boolean;
 }
 
-const INITIAL: SyncSnapshot = { status: 'starting', unsynced: false, prompt: null, lastEdited: null, errorCode: null };
+const INITIAL: SyncSnapshot = { status: 'starting', portfolioId: null, remoteVersion: 0, unsynced: false, prompt: null, lastEdited: null, errorCode: null };
 
 function parseState(raw: unknown): AppState | null {
   const r = appStateSchema.safeParse(raw);
@@ -119,6 +123,7 @@ export class RemoteStore {
   private snap: SyncSnapshot = INITIAL;
   private readonly listeners = new Set<() => void>();
 
+  private remoteVersion = 0;
   private householdId: string | null = null;
   private portfolioId: string | null = null;
   private revision = 0;
@@ -174,6 +179,8 @@ export class RemoteStore {
       : 'synced';
     const next: SyncSnapshot = {
       status,
+      portfolioId: this.portfolioId,
+      remoteVersion: this.remoteVersion,
       unsynced: this.started && (this.pending !== null || prompt !== null),
       prompt,
       lastEdited: this.lastEditedNow(),
@@ -489,6 +496,9 @@ export class RemoteStore {
     }
     if (row.updatedBy && !this.names.has(row.updatedBy) && row.updatedBy !== this.d.userId) void this.refreshNames();
     this.lastRow = row;
+    // Told before the state is applied, so it never shows with older linked data.
+    this.remoteVersion += 1;
+    this.emit();
     const local = this.pending;
     if (!local || !this.base) {
       this.adopt(row, remote);

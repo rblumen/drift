@@ -108,6 +108,46 @@ describe('PositionsPanel per-account inline "+ Add position" (issue #222)', () =
     expect(tickerInputAfter.value).toBe('');
   });
 
+  it.each([[false, 'VOO'], [true, '']])('keeps the draft until the change is applied (applied later: %s)', async (later, draft) => {
+    let onApplied: (() => void) | undefined;
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<PositionsPanel accounts={ACCOUNTS} positions={[{ accountId: 'a1', ticker: 'VTI', marketValue: 1 }]}
+        setPositions={(_p, done) => { onApplied = done; return false; }} />);
+    });
+    const toggle = [...container!.querySelectorAll('[role="button"]')].find(b => b.textContent?.trim() === '+ Position')! as HTMLElement;
+    await act(async () => { toggle.click(); });
+    const input = (l: string) => container!.querySelector(`input[aria-label^="${l} for new position"]`) as HTMLInputElement;
+    await act(async () => { typeInto(input('Ticker'), 'VOO'); });
+    await act(async () => { typeInto(input('Market value'), '5'); });
+    await act(async () => { input('Market value').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    if (later) await act(async () => onApplied!());
+    expect(input('Ticker').value).toBe(draft);
+  });
+
+  it('a row keeps its place in the page through a ticker edit', async () => {
+    let positions: Position[] = [{ accountId: 'a1', ticker: 'VTI', marketValue: 1 }, { accountId: 'a1', ticker: 'BND', marketValue: 2 }];
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    const draw = () => act(async () => {
+      root!.render(<PositionsPanel accounts={ACCOUNTS} positions={positions} setPositions={p => { positions = p; }} />);
+    });
+    await draw();
+    const rowOf = (t: string) => [...container!.querySelectorAll('tr')].find(r => r.textContent!.includes(t))!;
+    const before = rowOf('VTI');
+    const cell = before.querySelectorAll('td')[1].firstElementChild as HTMLElement;
+    await act(async () => { cell.click(); });
+    const input = before.querySelector('input')!;
+    await act(async () => { typeInto(input, 'VOO'); });
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); input.blur(); });
+    await draw();
+    expect(positions[0].ticker).toBe('VOO');
+    expect(rowOf('VOO')).toBe(before);
+  });
+
   it('Escape collapses the inline row without adding anything', async () => {
     const existing: Position[] = [
       { accountId: 'a1', ticker: 'VTI', marketValue: 1000, lastUpdatedAt: 1 },

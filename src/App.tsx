@@ -33,7 +33,12 @@ import {
 } from './store';
 import { appStateSchema, type LinkedPositionOverride, type Person, type Reminder } from './ingest/schema';
 import SAMPLE_PORTFOLIO from './data/sample-portfolio.json';
+import {
+  composePositions, editedAccounts, editPositions, moveLocks, replacedRows, sameRows, type PositionEdit,
+} from './ingest/compose';
 import { usePortfolioSync } from './sync/usePortfolioSync';
+import { useLinkedData } from './sync/useLinkedData';
+import { LinkedNotice } from './ui/sync/LinkedNotice';
 import { SyncStatusBadge } from './ui/sync/SyncStatusBadge';
 import { SyncDialogs } from './ui/sync/SyncDialogs';
 import { AccountMenu } from './ui/account/AccountMenu';
@@ -77,7 +82,7 @@ export default function App() {
   const [plannedWithdrawal, setPlannedWithdrawal] = useState<number>(saved.plannedWithdrawal ?? 0);
   const [reminder,          setReminder]          = useState<Reminder>(saved.reminder ?? {});
   const [people,            setPeople]            = useState<Person[]>(saved.people ?? []);
-  // Not edited in guest mode yet (linked accounts arrive in M5); carried through
+  // Locks on linked accounts' positions (not edited yet; #286); carried through
   // so a save never drops overrides that came in with a loaded file.
   const [linkedPositionOverrides, setLinkedPositionOverrides] =
     useState<Record<string, LinkedPositionOverride>>(saved.linkedPositionOverrides ?? {});
@@ -148,6 +153,91 @@ export default function App() {
     applyState,
   });
 
+  // What the engine and every view use: for each account, the newer of its manual
+  // and synced sets. `positions` holds manual sets only.
+  const linked = useLinkedData({
+    portfolioId: sync.snapshot?.portfolioId ?? null, remoteVersion: sync.snapshot?.remoteVersion ?? 0, isDemoMode, accounts,
+  });
+  const enginePositions = useMemo(
+    () => composePositions({ accounts, positions, linkedPositionOverrides }, linked.holdings, linked.times),
+    [accounts, positions, linkedPositionOverrides, linked.holdings, linked.times],
+  );
+
+  // Manual rows a newer sync replaced are removed, so they can't come back. Not while
+  // a portfolio choice is open, and not when the sync left something out (PR 4 asks).
+  const settled = ['synced', 'pending', 'saving'].includes(sync.snapshot?.status ?? '');
+  useEffect(() => {
+    if (!settled || linked.status !== 'ready') return;
+    const gone = replacedRows({ accounts, positions, linkedPositionOverrides }, linked.times, linked.completeIds);
+    if (gone.length === 0) return;
+    saveBackup(buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides));
+    // Updaters: another device's version may have arrived since this render.
+    // If one has, neither changes; this runs again for the new one.
+    setPositions(cur => (cur === positions ? cur.filter(p => !gone.includes(p)) : cur));
+    setLinkedPositionOverrides(cur => (cur === linkedPositionOverrides ? moveLocks(cur, gone) : cur));
+  }, [settled, linked.status, linked.times, linked.completeIds, accounts, positions, linkedPositionOverrides]);
+
+  // An edit waiting for an answer: only the accounts it changes, worked out again on
+  // confirm. If what they show changes meanwhile, it isn't applied.
+  const portfolioId = sync.snapshot?.portfolioId ?? null;
+  const [pendingEdit, setPendingEdit] = useState<{
+    before: Position[]; after: Position[]; portfolioId: string | null; onApplied?: () => void;
+  } | null>(null);
+  const rowsOf = (ps: Position[], id: string) => ps.filter(p => p.accountId === id);
+  function planEdit(before: Position[], after: Position[]) {
+    const ids = editedAccounts(before, after);
+    const changed = new Set(ids);
+    const merged = [...enginePositions.filter(p => !changed.has(p.accountId)), ...after.filter(p => changed.has(p.accountId))];
+    return {
+      ids,
+      blocked: ids.filter(id => linked.unloadedIds.has(id)),
+      moved: ids.filter(id => !sameRows(rowsOf(before, id), rowsOf(enginePositions, id))),
+      // Edits in place keep the row order.
+      edit: editPositions(
+        { accounts, positions, linkedPositionOverrides }, linked.times, enginePositions,
+        before === enginePositions ? after : merged, Date.now(),
+      ),
+    };
+  }
+  function applyEdit(edit: PositionEdit) {
+    setPositions(edit.positions);
+    setLinkedPositionOverrides(edit.linkedPositionOverrides);
+  }
+  /** The Positions tab edits what is shown; replacing a synced set asks first. False
+   *  when it isn't applied yet: `onApplied` runs if it is. */
+  function handleEditPositions(after: Position[], onApplied?: () => void): boolean {
+    const { blocked, edit } = planEdit(enginePositions, after);
+    const ask = blocked.length + edit.overwrites.length + edit.refused.length + edit.reverts.length > 0;
+    if (ask) setPendingEdit({ before: enginePositions, after, portfolioId, onApplied });
+    else applyEdit(edit);
+    return !ask;
+  }
+  const plan = pendingEdit && planEdit(pendingEdit.before, pendingEdit.after);
+  const accountNames = (ids: string[]) => ids.map(id => accounts.find(a => a.id === id)?.name ?? id).join(', ');
+  const editDialog = ((): { title: string; message: string; confirm: string; apply: boolean } | null => {
+    if (!plan || !pendingEdit) return null;
+    if (pendingEdit.portfolioId !== portfolioId || plan.moved.length > 0) {
+      return { title: 'Positions just changed', message: "These positions changed while you were deciding, so your change wasn't applied. Check them and try again.", confirm: 'OK', apply: false };
+    }
+    if (plan.blocked.length > 0) {
+      return { title: "Linked accounts aren't loaded", message: `${accountNames(plan.blocked)} can't be changed until linked accounts load. ${linked.status === 'none' ? 'Sign in and connect to load them.' : 'Try again in a moment.'} Nothing was changed.`, confirm: 'OK', apply: false };
+    }
+    const { overwrites, refused, reverts } = plan.edit;
+    const others = plan.ids.length > refused.length;
+    return {
+      title: overwrites.length > 0 ? 'Replace synced positions?'
+        : reverts.length > 0 ? 'Go back to synced positions?'
+        : "Synced positions can't be cleared",
+      message: [
+        overwrites.length > 0 && `Your change replaces the synced positions in ${accountNames(overwrites)}: the whole account, not just this row. It stays linked, and the next sync with newer data will overwrite your change.`,
+        reverts.length > 0 && `Removing every row in ${accountNames(reverts)} shows its synced positions again.`,
+        refused.length > 0 && `${accountNames(refused)} is linked, so its positions stay until you unlink it.${others ? ' Your other changes will be applied.' : ''}`,
+      ].filter(Boolean).join(' '),
+      confirm: overwrites.length > 0 ? 'Replace until next sync' : reverts.length > 0 ? 'Show synced' : others ? 'Apply the rest' : 'OK',
+      apply: others,
+    };
+  })();
+
   const didMountRef = useRef(false);
 
   useEffect(() => {
@@ -175,19 +265,20 @@ export default function App() {
   }, []);
 
   const result = useMemo(
-    () => rebalance(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal),
-    [accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal],
+    () => rebalance(accounts, enginePositions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal),
+    [accounts, enginePositions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal],
   );
 
   const resolvedTrades = useMemo(() => {
     const classify = makeClassifier(tickerOverrides);
-    return resolveTradeVehicles(result.trades, positions, decompositions, classify, strategy.targets);
-  }, [result.trades, positions, decompositions, tickerOverrides, strategy.targets]);
+    if (linked.withheld) return [];
+    return resolveTradeVehicles(result.trades, enginePositions, decompositions, classify, strategy.targets);
+  }, [linked.withheld, result.trades, enginePositions, decompositions, tickerOverrides, strategy.targets]);
 
   const unmappedCount = result.flags.filter(f => f.kind === 'UNMAPPED_HOLDING').length;
 
   const hasAccounts   = accounts.length > 0;
-  const hasPositions  = positions.length > 0;
+  const hasPositions  = enginePositions.length > 0;
   const allClassified = hasPositions && unmappedCount === 0;
 
   // ── Drift-from-target summary (Overview "Drift from target" cell) ───────────
@@ -243,7 +334,7 @@ export default function App() {
       case 'accounts':
         return { text: hasAccounts ? `${accounts.length} account${accounts.length !== 1 ? 's' : ''}` : 'No accounts yet', warn: false };
       case 'positions':
-        return { text: hasPositions ? `${positions.length} position${positions.length !== 1 ? 's' : ''}` : 'No positions yet', warn: false };
+        return { text: hasPositions ? `${enginePositions.length} position${enginePositions.length !== 1 ? 's' : ''}` : 'No positions yet', warn: false };
       case 'classify':
         return unmappedCount > 0
           ? { text: `${unmappedCount} ticker${unmappedCount !== 1 ? 's' : ''} need tagging`, warn: true }
@@ -251,11 +342,12 @@ export default function App() {
       case 'strategy':
         return { text: 'Target allocation', warn: false };
       case 'results':
+        if (linked.withheld) return { text: 'Waiting for linked accounts', warn: true };
         return resolvedTrades.length > 0
           ? { text: `${resolvedTrades.length} trade${resolvedTrades.length !== 1 ? 's' : ''}`, warn: false }
           : { text: 'Within tolerance', warn: false };
     }
-  }, [activeTab, hasAccounts, hasPositions, unmappedCount, accounts.length, positions.length, resolvedTrades.length]);
+  }, [activeTab, hasAccounts, hasPositions, unmappedCount, accounts.length, enginePositions.length, resolvedTrades.length, linked.withheld]);
 
   const activeTabLabel = TABS.find(t => t.id === activeTab)?.label ?? 'Overview';
 
@@ -601,6 +693,7 @@ export default function App() {
         </div>
 
         {/* ── Banners (relocated under the context bar) ────────────────────── */}
+        <LinkedNotice linked={linked} />
         {banners}
 
         {/* ── Panel content ────────────────────────────────────────────────── */}
@@ -613,7 +706,7 @@ export default function App() {
           {activeTab === 'overview' && (
             <OverviewPanel
               accounts={accounts}
-              positions={positions}
+              positions={enginePositions}
               unmappedCount={unmappedCount}
               householdValue={result.householdValue}
               driftMaxAbs={driftInfo.maxAbs}
@@ -639,14 +732,14 @@ export default function App() {
           {activeTab === 'positions' && (
             <PositionsPanel
               accounts={accounts}
-              positions={positions}
-              setPositions={setPositions}
+              positions={enginePositions}
+              setPositions={handleEditPositions}
             />
           )}
           {activeTab === 'classify' && (
             <ClassifyPanel
               accounts={accounts}
-              positions={positions}
+              positions={enginePositions}
               flags={result.flags}
               tickerOverrides={tickerOverrides}
               setTickerOverrides={setTickerOverrides}
@@ -670,7 +763,10 @@ export default function App() {
               taxAdjustedTargetWeights={result.taxAdjusted ? result.projectedWeights : undefined}
             />
           )}
-          {activeTab === 'results' && (
+          {activeTab === 'results' && linked.withheld && (
+            <p className="text-[13px] text-muted-1">Results needs your linked accounts. It will show once they load.</p>
+          )}
+          {activeTab === 'results' && !linked.withheld && (
             <ResultsPanel
               result={result}
               accounts={accounts}
@@ -724,6 +820,15 @@ export default function App() {
         destructive
         onConfirm={confirmReset}
         onCancel={() => setResetConfirmOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={editDialog !== null}
+        title={editDialog?.title ?? ''}
+        message={editDialog?.message ?? ''}
+        confirmLabel={editDialog?.confirm ?? 'OK'}
+        onConfirm={() => { if (plan && editDialog?.apply) { applyEdit(plan.edit); pendingEdit?.onApplied?.(); } setPendingEdit(null); }}
+        onCancel={() => setPendingEdit(null)}
       />
 
       <SyncDialogs sync={sync} />

@@ -25,41 +25,111 @@ export function linkedOverrideKey(accountId: string, key: string): string {
   return `${accountId}:${key}`;
 }
 
+/** Linked Drift account → the time of its synced set; null when part of it was
+ *  never read. Accounts not in it aren't linked. */
+export type SyncTimes = ReadonlyMap<string, number | null>;
+
+type ComposeState = Pick<AppState, 'accounts' | 'positions' | 'linkedPositionOverrides'>;
+
+/** The oldest time among the linked accounts feeding each Drift account, so a manual
+ *  set is replaced only when every source is newer. An account none of whose sources
+ *  was ever read isn't linked yet. */
+export function syncTimes(accounts: { accountId: string | null; lastSyncedAt: string | null }[]): SyncTimes {
+  const parts = new Map<string, (number | null)[]>();
+  for (const a of accounts) {
+    if (a.accountId === null) continue;
+    const t = a.lastSyncedAt === null ? NaN : Date.parse(a.lastSyncedAt);
+    parts.set(a.accountId, [...(parts.get(a.accountId) ?? []), Number.isNaN(t) ? null : t]);
+  }
+  const out = new Map<string, number | null>();
+  for (const [id, times] of parts) {
+    const read = times.filter((t): t is number => t !== null);
+    if (read.length > 0) out.set(id, read.length < times.length ? null : Math.min(...read));
+  }
+  return out;
+}
+
+/** Accounts showing their synced set: linked, with no manual rows newer than it. Sets
+ *  are compared whole, never row by row, which would bring back sold positions. */
+export function syncedAccounts(state: ComposeState, times: SyncTimes): Set<string> {
+  const out = new Set<string>();
+  for (const { id } of state.accounts) {
+    const syncedAt = times.get(id);
+    if (syncedAt === undefined) continue;
+    const rows = state.positions.filter(p => p.accountId === id);
+    const newest = Math.max(...rows.map(p => p.lastUpdatedAt ?? -Infinity));
+    if (rows.length === 0 || (syncedAt !== null && newest <= syncedAt)) out.add(id);
+  }
+  return out;
+}
+
+type Overrides = AppState['linkedPositionOverrides'];
+
+/** Tickers match whatever their case: hand edits uppercase them, SnapTrade IDs don't. */
+const lockKey = (accountId: string, ticker: string) => linkedOverrideKey(accountId, ticker.toUpperCase());
+
+/** Lock key → locked, for the account's rows (any locked lot locks the ticker). */
+function rowLocks(rows: Position[]): Map<string, boolean> {
+  const out = new Map<string, boolean>();
+  for (const p of rows) {
+    const key = lockKey(p.accountId, p.ticker);
+    out.set(key, out.get(key) === true || p.locked === true);
+  }
+  return out;
+}
+
+function overrideLocks(overrides: Overrides, accountId: string): Map<string, boolean> {
+  const prefix = linkedOverrideKey(accountId, '');
+  const out = new Map<string, boolean>();
+  for (const [key, { locked }] of Object.entries(overrides ?? {})) {
+    if (!key.startsWith(prefix)) continue;
+    const k = lockKey(accountId, key.slice(prefix.length));
+    out.set(k, out.get(k) === true || locked);
+  }
+  return out;
+}
+
+/** Set (or with null, remove) one override, whatever case it was stored in. */
+function setOverride(overrides: Overrides, accountId: string, ticker: string, locked: boolean | null): void {
+  const key = lockKey(accountId, ticker);
+  const prefix = linkedOverrideKey(accountId, '');
+  for (const k of Object.keys(overrides)) {
+    if (k.startsWith(prefix) && lockKey(accountId, k.slice(prefix.length)) === key) delete overrides[k];
+  }
+  if (locked !== null) overrides[linkedOverrideKey(accountId, ticker)] = { locked };
+}
+
+/** Move removed rows' locks to overrides: the row's choice is the latest one. */
+export function moveLocks(overrides: Overrides, rows: Position[]): Overrides {
+  const out = { ...overrides };
+  const locks = rowLocks(rows);
+  for (const p of rows) setOverride(out, p.accountId, p.ticker, locks.get(lockKey(p.accountId, p.ticker)) ? true : null);
+  return out;
+}
+
 /**
- * Compose the engine's positions.
+ * Compose the engine's positions: for each account, the newer of its manual set
+ * (CSV or hand-entered, `AppState.positions`) and its synced set.
  *
- * - An account fed by at least one linked account takes its positions **only** from
- *   linked holdings; its `AppState.positions` rows are ignored.
  * - Several linked accounts mapped to one account are **combined, not dropped**
- *   (#234). Holdings with the same key are summed into one position, so each
- *   (account, key) appears once — the Positions table and `linkedPositionOverrides`
- *   both address a position by account + ticker.
- * - Other accounts keep their `AppState.positions` (CSV/manual) unchanged and in order.
- * - `lastUpdatedAt` is the holding's `as_of` (the oldest, when holdings are combined,
- *   so a stale source is never hidden by a fresh one).
- * - `linkedPositionOverrides[accountId:key].locked` applies `locked`.
- * - Holdings that are unmapped (`account_id` null) or mapped to an account not in
- *   `state.accounts` are left out.
- *
- * `linkedAccountIds` optionally names Drift accounts that are linked even when they
- * currently have no holdings (an emptied account), so their stale manual rows are
- * not shown. Without it, "linked" means "has at least one holding in `linked`".
+ *   (#234): holdings with the same key are summed, so each (account, key) appears
+ *   once; the Positions table and `linkedPositionOverrides` both address a position
+ *   by account + ticker.
+ * - `lastUpdatedAt` is the holding's `as_of` (the oldest, when combined, so a stale
+ *   source is never hidden by a fresh one).
+ * - Locks come from the replaced manual row while it is stored, otherwise from
+ *   `linkedPositionOverrides[accountId:key]`.
+ * - Holdings that are unmapped, mapped to an account not in `state.accounts`, or whose
+ *   account isn't in `times`, are left out.
  */
-export function composePositions(
-  state: Pick<AppState, 'accounts' | 'positions' | 'linkedPositionOverrides'>,
-  linked: LinkedHolding[],
-  linkedAccountIds: Iterable<string> = [],
-): Position[] {
-  const known = new Set(state.accounts.map(a => a.id));
-  const linkedAccounts = new Set<string>();
-  for (const id of linkedAccountIds) if (known.has(id)) linkedAccounts.add(id);
+export function composePositions(state: ComposeState, linked: LinkedHolding[], times: SyncTimes = new Map()): Position[] {
+  const synced = syncedAccounts(state, times);
 
   // accountId → key → combined position (Map keeps first-seen order).
   const byAccount = new Map<string, Map<string, Position>>();
   for (const h of linked) {
     const accountId = h.account_id;
-    if (accountId === null || !known.has(accountId)) continue;
-    linkedAccounts.add(accountId);
+    if (accountId === null || !synced.has(accountId)) continue;
 
     const key = linkedHoldingKey(h);
     const asOf = Date.parse(h.as_of);
@@ -78,17 +148,125 @@ export function composePositions(
     positions.set(key, prev ? combine(prev, incoming) : incoming);
   }
 
-  const overrides = state.linkedPositionOverrides ?? {};
-  const out: Position[] = state.positions.filter(p => !linkedAccounts.has(p.accountId));
+  const locks = rowLocks(state.positions.filter(p => synced.has(p.accountId)));
+  const out: Position[] = state.positions.filter(p => !synced.has(p.accountId));
   for (const account of state.accounts) {
     const positions = byAccount.get(account.id);
     if (!positions) continue;
+    const overrides = overrideLocks(state.linkedPositionOverrides, account.id);
     for (const p of positions.values()) {
-      const locked = overrides[linkedOverrideKey(account.id, p.ticker)]?.locked;
+      const key = lockKey(account.id, p.ticker);
+      const locked = locks.get(key) ?? overrides.get(key);
       out.push(locked ? { ...p, locked: true } : p);
     }
   }
   return out;
+}
+
+/** Manual rows that a newer synced set replaced, in the accounts whose rows may go. */
+export function replacedRows(state: ComposeState, times: SyncTimes, ids: ReadonlySet<string>): Position[] {
+  const synced = syncedAccounts(state, times);
+  return state.positions.filter(p => synced.has(p.accountId) && ids.has(p.accountId));
+}
+
+export interface PositionEdit {
+  positions: Position[];
+  linkedPositionOverrides: Overrides;
+  /** Accounts whose synced set this edit replaces: ask first. */
+  overwrites: string[];
+  /** Synced accounts the edit would empty. Refused: unlinking is how to do that. */
+  refused: string[];
+  /** Linked accounts whose manual set it empties: they show their synced set again. */
+  reverts: string[];
+}
+
+const exceptLock = (p: Position) => JSON.stringify({ ...p, locked: undefined });
+
+/** True when an account's rows are the same, locks included. */
+export function sameRows(a: Position[], b: Position[]): boolean {
+  return a.length === b.length
+    && a.every((p, i) => exceptLock(p) === exceptLock(b[i]) && !!p.locked === !!b[i].locked);
+}
+
+/** Accounts whose rows an edit changes. */
+export function editedAccounts(before: Position[], after: Position[]): string[] {
+  const ids = [...new Set([...before, ...after].map(p => p.accountId))];
+  return ids.filter(id => !sameRows(before.filter(p => p.accountId === id), after.filter(p => p.accountId === id)));
+}
+
+/**
+ * Turn an edit of the composed positions (`before` → `after`) into stored decisions.
+ *
+ * Changing anything but locks in a linked account stores a manual set: a full copy of
+ * what was shown, with the edit. All of its rows are dated now (and after anything
+ * synced, if this device's clock is behind), so it wins until every source is newer.
+ * Being a full copy, it needs no grouping of rows entered at different times.
+ * Unchanged synced accounts store nothing. Locks carry over by ticker; an unlock is an
+ * explicit `locked: false`.
+ */
+export function editPositions(
+  state: ComposeState, times: SyncTimes, before: Position[], after: Position[], now: number,
+): PositionEdit {
+  const synced = syncedAccounts(state, times);
+  let overrides: Overrides = { ...state.linkedPositionOverrides };
+  const overwrites: string[] = [];
+  const refused: string[] = [];
+  const reverts: string[] = [];
+  const linked = new Set(state.accounts.map(a => a.id).filter(id => times.has(id)));
+  const positions = after.filter(p => !linked.has(p.accountId));
+
+  for (const id of linked) {
+    const old = before.filter(p => p.accountId === id);
+    const next = after.filter(p => p.accountId === id);
+    const stored = state.positions.filter(p => p.accountId === id);
+    if (!synced.has(id) && sameRows(old, next)) {
+      positions.push(...next);
+    } else if (old.length === next.length && old.every((p, i) => exceptLock(p) === exceptLock(next[i]))) {
+      if (!synced.has(id)) { positions.push(...next); continue; }
+      // Locks only. A replaced row still stored is the lock's record until it goes.
+      const changed = new Map<string, boolean>();
+      old.forEach((p, i) => {
+        if (!!p.locked === !!next[i].locked) return;
+        changed.set(lockKey(id, p.ticker), !!next[i].locked);
+        setOverride(overrides, id, p.ticker, next[i].locked ? true : null);
+      });
+      positions.push(...stored.map(p => {
+        const locked = changed.get(lockKey(id, p.ticker));
+        return locked === undefined ? p : { ...p, locked };
+      }));
+    } else if (next.length === 0) {
+      if (synced.has(id)) {
+        refused.push(id);
+        positions.push(...stored);
+      } else {
+        reverts.push(id);
+        overrides = moveLocks(overrides, old);
+      }
+    } else {
+      if (synced.has(id)) overwrites.push(id);
+      const at = Math.max(now, (times.get(id) ?? 0) + 1, ...old.map(p => (p.lastUpdatedAt ?? 0) + 1));
+      // Rows the edit left alone or changed in place keep their own lock; imported or
+      // added ones take their ticker's.
+      const kept = new Map<string, number>();
+      for (const p of old) kept.set(JSON.stringify(p), (kept.get(JSON.stringify(p)) ?? 0) + 1);
+      const isKept = (p: Position) => {
+        const n = kept.get(JSON.stringify(p)) ?? 0;
+        if (n > 0) kept.set(JSON.stringify(p), n - 1);
+        return n > 0 || p.edited === true;
+      };
+      const locks = new Map([...overrideLocks(state.linkedPositionOverrides, id), ...rowLocks(old)]);
+      for (const p of next) {
+        const locked = isKept(p) ? p.locked : p.locked ?? locks.get(lockKey(id, p.ticker));
+        positions.push({ ...p, lastUpdatedAt: at, ...(locked === undefined ? {} : { locked }) });
+        // The row is the lock's record now.
+        setOverride(overrides, id, p.ticker, null);
+      }
+      // A locked holding the new set lacks is locked again if a sync brings it back.
+      const nextKeys = new Set(next.map(p => lockKey(id, p.ticker)));
+      for (const p of old) if (p.locked && !nextKeys.has(lockKey(id, p.ticker))) setOverride(overrides, id, p.ticker, true);
+    }
+  }
+  return { positions, linkedPositionOverrides: overrides, overwrites, refused, reverts };
 }
 
 function combine(a: Position, b: Position): Position {
