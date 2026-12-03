@@ -126,6 +126,14 @@ describe('App with linked accounts', { timeout: 30_000 }, () => {
     expect(dialog().textContent).toContain("Linked accounts aren't loaded");
   });
 
+  it('a guest whose session ended is told to sign in', async () => {
+    await renderApp({ status: 'none', withheld: true, unloadedIds: new Set(['roth']) });
+    await act(async () => applyState(STATE));
+    await tab('positions');
+    await act(async () => inPositions(/remove|delete/i).click());
+    expect(dialog().textContent).toContain('Sign in');
+  });
+
   it.each([['synced', true, false], ['choice', true, true], ['synced', false, true]])(
     'replaced manual rows: sync %s, complete %s → rows kept %s', async (status, complete, kept) => {
       await renderApp({ holdings: [holding], times: TIMES, completeIds: new Set(complete ? ['roth'] : []) }, status);

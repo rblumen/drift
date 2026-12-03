@@ -172,14 +172,17 @@ export default function App() {
     if (gone.length === 0) return;
     saveBackup(buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides));
     // Updaters: another device's version may have arrived since this render.
-    setPositions(cur => cur.filter(p => !gone.includes(p)));
-    setLinkedPositionOverrides(cur => moveLocks(cur, gone));
+    // If one has, neither changes; this runs again for the new one.
+    setPositions(cur => (cur === positions ? cur.filter(p => !gone.includes(p)) : cur));
+    setLinkedPositionOverrides(cur => (cur === linkedPositionOverrides ? moveLocks(cur, gone) : cur));
   }, [settled, linked.status, linked.times, linked.completeIds, accounts, positions, linkedPositionOverrides]);
 
   // An edit waiting for an answer: only the accounts it changes, worked out again on
   // confirm. If what they show changes meanwhile, it isn't applied.
   const portfolioId = sync.snapshot?.portfolioId ?? null;
-  const [pendingEdit, setPendingEdit] = useState<{ before: Position[]; after: Position[]; portfolioId: string | null } | null>(null);
+  const [pendingEdit, setPendingEdit] = useState<{
+    before: Position[]; after: Position[]; portfolioId: string | null; onApplied?: () => void;
+  } | null>(null);
   const rowsOf = (ps: Position[], id: string) => ps.filter(p => p.accountId === id);
   function planEdit(before: Position[], after: Position[]) {
     const ids = editedAccounts(before, after);
@@ -200,12 +203,14 @@ export default function App() {
     setPositions(edit.positions);
     setLinkedPositionOverrides(edit.linkedPositionOverrides);
   }
-  /** The Positions tab edits what is shown; replacing a synced set asks first. */
-  function handleEditPositions(after: Position[]) {
+  /** The Positions tab edits what is shown; replacing a synced set asks first. False
+   *  when it isn't applied yet: `onApplied` runs if it is. */
+  function handleEditPositions(after: Position[], onApplied?: () => void): boolean {
     const { blocked, edit } = planEdit(enginePositions, after);
     const ask = blocked.length + edit.overwrites.length + edit.refused.length + edit.reverts.length > 0;
-    if (ask) setPendingEdit({ before: enginePositions, after, portfolioId });
+    if (ask) setPendingEdit({ before: enginePositions, after, portfolioId, onApplied });
     else applyEdit(edit);
+    return !ask;
   }
   const plan = pendingEdit && planEdit(pendingEdit.before, pendingEdit.after);
   const accountNames = (ids: string[]) => ids.map(id => accounts.find(a => a.id === id)?.name ?? id).join(', ');
@@ -215,7 +220,7 @@ export default function App() {
       return { title: 'Positions just changed', message: "These positions changed while you were deciding, so your change wasn't applied. Check them and try again.", confirm: 'OK', apply: false };
     }
     if (plan.blocked.length > 0) {
-      return { title: "Linked accounts aren't loaded", message: `${accountNames(plan.blocked)} can be changed once its synced positions load. Nothing was changed.`, confirm: 'OK', apply: false };
+      return { title: "Linked accounts aren't loaded", message: `${accountNames(plan.blocked)} can't be changed until linked accounts load. ${linked.status === 'none' ? 'Sign in and connect to load them.' : 'Try again in a moment.'} Nothing was changed.`, confirm: 'OK', apply: false };
     }
     const { overwrites, refused, reverts } = plan.edit;
     const others = plan.ids.length > refused.length;
@@ -822,7 +827,7 @@ export default function App() {
         title={editDialog?.title ?? ''}
         message={editDialog?.message ?? ''}
         confirmLabel={editDialog?.confirm ?? 'OK'}
-        onConfirm={() => { if (plan && editDialog?.apply) applyEdit(plan.edit); setPendingEdit(null); }}
+        onConfirm={() => { if (plan && editDialog?.apply) { applyEdit(plan.edit); pendingEdit?.onApplied?.(); } setPendingEdit(null); }}
         onCancel={() => setPendingEdit(null)}
       />
 

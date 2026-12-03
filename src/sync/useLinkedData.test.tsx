@@ -78,6 +78,21 @@ describe('useLinkedData', () => {
     expect([latest.status, latest.withheld]).toEqual(['ready', false]);
   });
 
+  it('until linked data loads for this version, no account can be edited, known or not', async () => {
+    let fail!: (e: Error) => void;
+    fetchLinkedData.mockReturnValueOnce(new Promise((_r, j) => { fail = j; })).mockResolvedValue({ accounts: [], holdings: [] });
+    await render('p1');
+    expect([...latest.unloadedIds]).toEqual(['roth']);
+    await act(async () => fail(new Error('x')));
+    expect([latest.status, ...latest.unloadedIds]).toEqual(['error', 'roth']);
+    await act(() => latest.refresh());
+    expect(latest.unloadedIds.size).toBe(0);
+    // Linked elsewhere since: unknown here until it loads.
+    fetchLinkedData.mockRejectedValue(new Error('x'));
+    await render('p1', false, 1);
+    expect([...latest.unloadedIds]).toEqual(['roth']);
+  });
+
   it('a failed refresh keeps what was loaded', async () => {
     fetchLinkedData.mockResolvedValueOnce(linkedTo('roth')).mockRejectedValue(new Error('x'));
     await render('p1');

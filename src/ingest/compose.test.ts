@@ -327,6 +327,15 @@ describe('newest set wins per account', () => {
         expect(tickers(st)).toEqual(['VTI*']);
       });
 
+      it('editing a row leaves locks on other rows alone; a renamed row keeps its own', () => {
+        const lots = { ...s, positions: [row('VTI', T + 5, { locked: true }), row('VTI', T + 5, { marketValue: 2 }), row('BND', T + 5)],
+          linkedPositionOverrides: { 'roth:OLD': { locked: true } } };
+        let st = step(lots, ps => bnd(ps, { marketValue: 4, edited: true }), T + 50);
+        expect(tickers(st)).toEqual(['VTI*', 'VTI', 'BND']);
+        st = step(st, ps => bnd(ps, { ticker: 'OLD', edited: true }), T + 60);
+        expect(tickers(st)).toEqual(['VTI*', 'VTI', 'OLD']);
+      });
+
       it('a locked row deleted from a manual set is locked if a sync brings it back', () => {
         let st = step(s, ps => vti(ps, { locked: true }), T + 1);
         st = step(st, ps => bnd(ps, { marketValue: 3 }), T + 2);

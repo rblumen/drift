@@ -29,7 +29,8 @@ type InputMethod = 'file' | 'empower-totals' | 'manual';
 interface Props {
   accounts: Account[];
   positions: Position[];
-  setPositions: (p: Position[]) => void;
+  /** False: not applied yet (a question is open); `onApplied` runs if it is. */
+  setPositions: (p: Position[], onApplied?: () => void) => boolean | void;
 }
 
 const FORMAT_META: { id: FileFormat; label: string; hint: string }[] = [
@@ -185,6 +186,19 @@ export function PositionsPanel({ accounts, positions, setPositions }: Props) {
   const [accountMapping, setAccountMapping] = useState<Record<string, string>>({});
   // Set of account IDs whose position rows are collapsed.
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  // Row keys follow a holding by ticker, and a row through a ticker edit, so neither a
+  // refresh nor the edit itself swaps the row under the pointer.
+  const renamedFrom = useRef(new Map<string, string>());
+  const rowKeys = (rows: { pos: Position }[]) => {
+    const used = new Set<string>();
+    return rows.map(({ pos }) => {
+      const natural = `${pos.accountId}:${pos.ticker}`;
+      let key = renamedFrom.current.get(natural) ?? natural;
+      while (used.has(key)) key += '+';
+      used.add(key);
+      return key;
+    });
+  };
   const fileRef = useRef<HTMLInputElement>(null);
 
   function toggleCollapsed(id: string) {
@@ -315,6 +329,11 @@ export function PositionsPanel({ accounts, positions, setPositions }: Props) {
     resetImport();
   }
 
+  /** Save, then `done` (clear the preview or draft) once it is applied. */
+  function save(next: Position[], done: () => void) {
+    if (setPositions(next, done) !== false) done();
+  }
+
   function confirmImport() {
     if (!preview) return;
     // One Date.now() for the whole import (issue #212) — every row in this
@@ -323,9 +342,10 @@ export function PositionsPanel({ accounts, positions, setPositions }: Props) {
     // via the account's "Updated just now" freshness reading.
     const stampedAt = Date.now();
     const stamped = preview.map(p => ({ ...p, lastUpdatedAt: stampedAt }));
-    setPositions(mergePositions(positions, stamped, accountId));
-    setPreview(null);
-    setParseErrors([]);
+    save(mergePositions(positions, stamped, accountId), () => {
+      setPreview(null);
+      setParseErrors([]);
+    });
   }
 
   function confirmMultiImport() {
@@ -339,21 +359,22 @@ export function PositionsPanel({ accounts, positions, setPositions }: Props) {
         .map(p => ({ ...p, accountId: appId, lastUpdatedAt: stampedAt }));
       updated = mergePositions(updated, remapped, appId);
     }
-    setPositions(updated);
-    setMultiAccount(null);
-    setAccountMapping({});
-    setParseErrors([]);
+    save(updated, () => {
+      setMultiAccount(null);
+      setAccountMapping({});
+      setParseErrors([]);
+    });
   }
 
   // Shared add-a-position path (issue #222): both the top-of-page manual-add
   // control and the per-account inline "+ Add position" affordance funnel
   // through here, so a position added either way gets the same validation and
   // the same fresh lastUpdatedAt stamp (issue #212) — a newly added position
-  // must never read as stale. Returns whether a position was actually added,
-  // so callers can decide whether to clear their draft.
-  function addPositionTo(targetAccountId: string, row: { ticker: string; marketValue: string; price: string }): boolean {
+  // must never read as stale. Runs `done` once the position is added, so callers
+  // can clear their draft.
+  function addPositionTo(targetAccountId: string, row: { ticker: string; marketValue: string; price: string }, done: () => void): void {
     const mv = parseFloat(row.marketValue);
-    if (!row.ticker.trim() || !targetAccountId || isNaN(mv) || mv <= 0) return false;
+    if (!row.ticker.trim() || !targetAccountId || isNaN(mv) || mv <= 0) return;
     const pos: Position = {
       accountId:   targetAccountId,
       ticker:      row.ticker.trim().toUpperCase(),
@@ -361,17 +382,14 @@ export function PositionsPanel({ accounts, positions, setPositions }: Props) {
       price:       row.price ? parseFloat(row.price) || undefined : undefined,
       lastUpdatedAt: Date.now(),
     };
-    setPositions(mergePositions(positions, [
+    save(mergePositions(positions, [
       ...positions.filter(p => p.accountId === targetAccountId && p.ticker !== pos.ticker),
       pos,
-    ], targetAccountId));
-    return true;
+    ], targetAccountId), done);
   }
 
   function addManualRow() {
-    if (addPositionTo(accountId, manualRow)) {
-      setManualRow({ ticker: '', marketValue: '', price: '' });
-    }
+    addPositionTo(accountId, manualRow, () => setManualRow({ ticker: '', marketValue: '', price: '' }));
   }
 
   // ── Per-account inline "+ Add position" affordance (issue #222) ────────────
@@ -402,9 +420,7 @@ export function PositionsPanel({ accounts, positions, setPositions }: Props) {
   // entry of several positions in a row.
   function commitInlineAdd(id: string) {
     const draft = inlineAddDrafts[id] ?? blankInlineDraft;
-    if (addPositionTo(id, draft)) {
-      setInlineAddDrafts(prev => ({ ...prev, [id]: blankInlineDraft }));
-    }
+    addPositionTo(id, draft, () => setInlineAddDrafts(prev => ({ ...prev, [id]: blankInlineDraft })));
   }
   // Header "+ Add position" trigger: the entry row lives inside the account's
   // (collapsible) table, so make sure the group is expanded before opening it.
@@ -427,8 +443,7 @@ export function PositionsPanel({ accounts, positions, setPositions }: Props) {
     }
     const stampedAt = Date.now();
     const incoming = parseEmpowerTotals(accountId, numericTotals).map(p => ({ ...p, lastUpdatedAt: stampedAt }));
-    setPositions(mergePositions(positions, incoming, accountId));
-    setEmpowerTotals({});
+    save(mergePositions(positions, incoming, accountId), () => setEmpowerTotals({}));
   }
 
   // Update one position by its index in the master `positions` array.
@@ -785,6 +800,7 @@ export function PositionsPanel({ accounts, positions, setPositions }: Props) {
             // positions, and the relative "Updated …" label. undefined = nothing tracked
             // yet (legacy) — the label is then suppressed rather than shown as stale.
             const freshest = accountFreshness(positions, account.id);
+            const keys = rowKeys(rows);
             const updatedLabel = formatRelativeUpdate(Date.now(), freshest);
             return (
               <div key={account.id}>
@@ -856,8 +872,7 @@ export function PositionsPanel({ accounts, positions, setPositions }: Props) {
                   <div className="overflow-x-auto"><table className="w-full text-[12.5px]">
                     <tbody className="divide-y divide-line-3">
                       {rows.map(({ pos: p, posIdx }, n) => (
-                        // Keyed by holding, so a refresh can't move an open edit to another row.
-                        <tr key={`${p.ticker}#${rows.slice(0, n).filter(r => r.pos.ticker === p.ticker).length}`} className={`hover:bg-paper ${p.locked ? 'opacity-60' : ''}`}>
+                        <tr key={keys[n]} className={`hover:bg-paper ${p.locked ? 'opacity-60' : ''}`}>
                           {/* Status indicators: stale-lag dot (issue #212) + manual-edit pencil */}
                           <td className="pl-3 pr-0 py-1.5 w-6">
                             <span className="inline-flex items-center gap-1">
@@ -880,6 +895,7 @@ export function PositionsPanel({ accounts, positions, setPositions }: Props) {
                               onCommit={v => {
                                 const next = v.trim().toUpperCase();
                                 if (!next) return;
+                                if (next !== p.ticker) renamedFrom.current.set(`${p.accountId}:${next}`, keys[n]);
                                 updatePositionByIdx(posIdx, { ticker: next }, true);
                               }}
                             />

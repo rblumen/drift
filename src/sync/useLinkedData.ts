@@ -22,7 +22,7 @@ export interface LinkedState {
   times: SyncTimes;
   /** Linked Drift accounts with everything read and nothing left out. */
   completeIds: ReadonlySet<string>;
-  /** Accounts known to be linked whose current holdings aren't loaded: don't edit. */
+  /** Accounts that are or may be linked, without current holdings: don't edit. */
   unloadedIds: ReadonlySet<string>;
   /** True while results would miss linked holdings: don't recommend trades. */
   withheld: boolean;
@@ -103,12 +103,14 @@ export function useLinkedData({ portfolioId, remoteVersion, isDemoMode, accounts
   const completeIds = useMemo(() => (data
     ? new Set([...times.keys()].filter(d => data.accounts.every(a => a.accountId !== d || a.holdingsComplete)))
     : NO_IDS), [data, times]);
-  // What this device last knew to be linked, while the truth isn't loaded.
+  // Until linked data loads for this version of the portfolio, any account may be
+  // linked. With no portfolio (guest, or offline start), only those this device knows.
   const unloadedIds = useMemo(() => {
     if (isDemoMode || current) return NO_IDS;
-    const known = new Set([...readLinkedIds(), ...times.keys()]);
+    if (id !== null) return new Set(accounts.map(a => a.id));
+    const known = new Set(readLinkedIds());
     return new Set(accounts.map(a => a.id).filter(a => known.has(a)));
-  }, [isDemoMode, current, times, accounts]);
+  }, [isDemoMode, current, id, accounts]);
 
   return {
     status,

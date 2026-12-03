@@ -245,16 +245,25 @@ export function editPositions(
     } else {
       if (synced.has(id)) overwrites.push(id);
       const at = Math.max(now, (times.get(id) ?? 0) + 1, ...old.map(p => (p.lastUpdatedAt ?? 0) + 1));
+      // Rows the edit left alone or changed in place keep their own lock; imported or
+      // added ones take their ticker's.
+      const kept = new Map<string, number>();
+      for (const p of old) kept.set(JSON.stringify(p), (kept.get(JSON.stringify(p)) ?? 0) + 1);
+      const isKept = (p: Position) => {
+        const n = kept.get(JSON.stringify(p)) ?? 0;
+        if (n > 0) kept.set(JSON.stringify(p), n - 1);
+        return n > 0 || p.edited === true;
+      };
       const locks = new Map([...overrideLocks(state.linkedPositionOverrides, id), ...rowLocks(old)]);
       for (const p of next) {
-        const locked = p.locked ?? locks.get(lockKey(id, p.ticker));
+        const locked = isKept(p) ? p.locked : p.locked ?? locks.get(lockKey(id, p.ticker));
         positions.push({ ...p, lastUpdatedAt: at, ...(locked === undefined ? {} : { locked }) });
         // The row is the lock's record now.
         setOverride(overrides, id, p.ticker, null);
       }
       // A locked holding the new set lacks is locked again if a sync brings it back.
-      const kept = new Set(next.map(p => lockKey(id, p.ticker)));
-      for (const p of old) if (p.locked && !kept.has(lockKey(id, p.ticker))) setOverride(overrides, id, p.ticker, true);
+      const nextKeys = new Set(next.map(p => lockKey(id, p.ticker)));
+      for (const p of old) if (p.locked && !nextKeys.has(lockKey(id, p.ticker))) setOverride(overrides, id, p.ticker, true);
     }
   }
   return { positions, linkedPositionOverrides: overrides, overwrites, refused, reverts };
