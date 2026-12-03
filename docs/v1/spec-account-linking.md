@@ -434,7 +434,7 @@ atomically.
 | `assign_account(linked_account_id, portfolio_id, owner_person_ids)` / `unassign_account(…)` | linker, editor+ in target | |
 | `move_account(linked_account_id, portfolio_id)` | editor+ (same household) or linker | |
 | `upsert_brokerage_data(user_id, logins jsonb, accounts jsonb, listed_at)` | server (secret key) | Inserts or updates the user's logins and accounts. Another user's row fails the call; logins being removed are skipped. With a complete list (`listed_at`), removals SnapTrade no longer lists settle, and stored logins it no longer lists become `error` (holdings kept). Returns the IDs written, and what is missing, being removed or overdue |
-| `replace_holdings(user_id, linked_account_id, rows jsonb, as_of, complete)` | server (secret key) | Checks the user is the linker. Deletes the account's holdings, inserts the new set and sets `last_synced_at` and `holdings_complete`, in one transaction. Data older than what is stored is ignored and reported (`stale_data`) |
+| `replace_holdings(user_id, linked_account_id, rows jsonb, as_of, complete)` | server (secret key) | Checks the user is the linker. Deletes the account's holdings, inserts the new set and sets `last_synced_at` and `holdings_complete`, in one transaction. Data older than what is stored is ignored and reported (`stale_data`); on its own that makes a run `partial`, not `error` |
 | `delete_brokerage_login(user_id, login_id)` | server (secret key) | Records the removal in `removed_logins` and deletes the login (cascades) |
 | `require_session()` | user | The caller's ID, if the session satisfies MFA. Linking routes call it before any SnapTrade call, which RLS can't protect |
 | `begin_sync(trigger, portfolio_id)` / `finish_sync(run_id, …)` | server (user's token) | Returns an existing unexpired `running` run instead of starting another |
@@ -850,13 +850,15 @@ export function normalizeSnapTrade(
   Supported kinds: `stock`, `etf`, `mutualfund`, `cef`, `adr`,
   `preferred_stock`, `bond`, `other`. Derivatives (`option`, `future`,
   `future_option`, `cfd`), `tokenized_asset`, crypto and any other kind are
-  unsupported in v1, as are short positions, margin debt, and anything not in
+  unsupported in v1, as are short positions, margin debt
+  (including a negative dollar balance another covers), and anything not in
   dollars (a blank position currency falls back to the security's listing
   currency): left out, reported, and the account marked incomplete. Practice
   accounts and lines of credit are ignored.
 - **One unreadable part makes the whole account unread** (a missing or
   unparseable quantity, price or dollar cash amount, or no usable SnapTrade timestamp):
-  its stored holdings stay, since a dropped position would look like a sale.
+  its stored holdings stay, since a dropped position would look like a sale. One
+  blank dollar cash balance is fine when a `kind: cash` position gives the amount.
 - `units`, `price` and `cost_basis` arrive as **decimal strings**. Parse them.
   `market_value` = units × price. `cost_basis` is per share: store units × it. An
   unreadable cost basis is dropped and the position kept. Tax
@@ -870,7 +872,7 @@ export function normalizeSnapTrade(
   cash to the cent) are taken out of the cash balance, so they count once. The
   account is marked incomplete when the cash may still include something: it
   covers only part of the flagged funds, is large enough to hold an unflagged $1
-  fund without matching, sits beside a flagged position that isn't a fund (which
+  fund (allowing for rounding) without matching, sits beside a flagged position that isn't a fund (which
   may count only towards buying power, so isn't taken out), or came as a
   `kind: cash` position and was reduced. They are ordinary
   `mutualfund` positions, sometimes flagged `cash_equivalent: true`; the flag
