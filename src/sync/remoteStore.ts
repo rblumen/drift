@@ -70,6 +70,7 @@ export interface SyncSnapshot {
   status: SyncStatus;
   /** The signed-in portfolio, once found. */
   portfolioId: string | null;
+  householdId: string | null;
   /** Goes up when another device's version arrives: linked data may have changed too. */
   remoteVersion: number;
   /** True while this device has edits the server doesn't. Drives "Not synced". */
@@ -100,7 +101,7 @@ export interface RemoteStoreDeps {
   realtime?: boolean;
 }
 
-const INITIAL: SyncSnapshot = { status: 'starting', portfolioId: null, remoteVersion: 0, unsynced: false, prompt: null, lastEdited: null, errorCode: null };
+const INITIAL: SyncSnapshot = { status: 'starting', portfolioId: null, householdId: null, remoteVersion: 0, unsynced: false, prompt: null, lastEdited: null, errorCode: null };
 
 function parseState(raw: unknown): AppState | null {
   const r = appStateSchema.safeParse(raw);
@@ -180,6 +181,7 @@ export class RemoteStore {
     const next: SyncSnapshot = {
       status,
       portfolioId: this.portfolioId,
+      householdId: this.householdId,
       remoteVersion: this.remoteVersion,
       unsynced: this.started && (this.pending !== null || prompt !== null),
       prompt,
@@ -458,6 +460,66 @@ export class RemoteStore {
     this.inflight = p;
     this.emit();
     return p;
+  }
+
+  /**
+   * Save a change to the portfolio together with linked-account mappings, in one call.
+   * Nothing shows here until it is saved, so an account is never seen between its
+   * manual rows and its synced ones. Throws `not_synced` while other edits can't be
+   * saved. `build` may run several times, on newer states.
+   */
+  async saveMapped(build: (state: AppState) => AppState, mappings: Record<string, string | null>): Promise<void> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      while (this.inflight) await this.inflight;
+      if (this.pending) {
+        await this.flushNow();
+        while (this.inflight) await this.inflight;
+      }
+      if (this.disposed || !this.started || !this.portfolioId || !this.base || this.pending || this.failure || this.promptNow()) {
+        throw this.failure ?? new api.SyncApiError('not_synced', true);
+      }
+      // An edit this store hasn't been told about yet.
+      if (!deepEqual(this.d.getLocal(), this.base)) throw new api.SyncApiError('not_synced', true);
+      const sent = build(this.base);
+      let res!: api.SaveResult;
+      let failed: unknown = null;
+      this.clearDebounce();
+      const saving = (async () => {
+        try {
+          res = await api.savePortfolio(this.d.client, this.portfolioId!, this.revision, sent, mappings);
+        } catch (err) {
+          failed = err;
+          return;
+        }
+        if (this.disposed) return;
+        if (res.status === 'conflict') {
+          this.integrate(res.portfolio);
+          return;
+        }
+        this.remoteVersion += 1; // linked data changed too: withhold until it reloads
+        this.adopt({
+          ...(this.lastRow as api.PortfolioRow), id: this.portfolioId!, revision: res.revision, state: sent,
+          updatedBy: this.d.userId, updatedAt: this.d.now().toISOString(),
+        }, sent);
+        this.emit();
+        // Edits made while saving stay: the change is applied on top of them.
+        const now = this.pending as AppState | null;
+        const next = now ? build(now) : sent;
+        this.pending = deepEqual(next, sent) ? null : next;
+        this.d.apply(next);
+      })().finally(() => {
+        this.inflight = null;
+        this.emit();
+        if (!this.disposed && (this.again || this.pending) && !this.failure) { this.again = false; void this.flush(); }
+        else if (this.remoteHint) { this.remoteHint = false; void this.refresh(); }
+      });
+      this.inflight = saving;
+      this.emit();
+      await saving;
+      if (failed) throw api.toSyncError(failed);
+      if (res.status === 'ok') return;
+    }
+    throw new api.SyncApiError('not_synced', true);
   }
 
   private async saveOnce(): Promise<void> {

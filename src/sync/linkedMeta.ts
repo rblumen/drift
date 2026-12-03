@@ -24,6 +24,22 @@ export function writeLinkedIds(ids: string[]): void {
   }
 }
 
+export const AUTO_SYNC_KEY = 'drift-last-autosync-v1';
+
+export function readLastAutoSync(): number | null {
+  try {
+    const n = Number(globalThis.localStorage?.getItem(AUTO_SYNC_KEY) ?? NaN);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeLastAutoSync(at: number): void {
+  try { globalThis.localStorage?.setItem(AUTO_SYNC_KEY, String(at)); } catch { /* blocked storage */ }
+}
+
 export function clearLinkedIds(): void {
   writeLinkedIds([]);
+  try { globalThis.localStorage?.removeItem(AUTO_SYNC_KEY); } catch { /* blocked storage */ }
 }

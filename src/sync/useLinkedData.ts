@@ -51,7 +51,13 @@ export function useLinkedData({ portfolioId, remoteVersion, isDemoMode, accounts
   const id = isDemoMode ? null : portfolioId;
   const want = `${id}:${remoteVersion}`;
 
+  // Read when called: a refresh asked for by an older render must load the current
+  // version, not replace it with one that no longer counts.
+  const wanted = useRef({ id, remoteVersion, want });
+  wanted.current = { id, remoteVersion, want };
+
   const refresh = useCallback(async () => {
+    const { id, remoteVersion, want } = wanted.current;
     const run = ++latest.current;
     if (id === null) return;
     setFailedFor(null);
@@ -74,7 +80,7 @@ export function useLinkedData({ portfolioId, remoteVersion, isDemoMode, accounts
     } catch {
       if (run === latest.current) setFailedFor(want);
     }
-  }, [id, remoteVersion, want]);
+  }, []);
 
   useEffect(() => {
     if (id === null) {
@@ -92,7 +98,7 @@ export function useLinkedData({ portfolioId, remoteVersion, isDemoMode, accounts
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', onOnline);
     };
-  }, [id, refresh]);
+  }, [id, remoteVersion, refresh]);
 
   // Data for another portfolio is never shown, not even for one render. Data from
   // before another device's change still shows, but isn't current.

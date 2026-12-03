@@ -245,6 +245,9 @@ export const appStateSchema = z.object({
   // `positions` (spec-account-linking §4.4). Key: `${accountId}:${tickerOrSecKey}`,
   // where a ticker-less holding uses `SEC:<security_id>`. Applied by composePositions.
   linkedPositionOverrides: z.record(z.string(), linkedPositionOverrideSchema).optional().default({}),
+  // Linked accounts: false turns off automatic syncs (on open, and the daily job).
+  // Absent means on.
+  linking:        z.object({ autoSync: z.boolean() }).optional(),
   // Guest mode's list of people for owner labels (households R9). Signed-in mode
   // uses household_people instead. Optional so older saves still parse.
   people:         z.array(personSchema).optional().default([]),

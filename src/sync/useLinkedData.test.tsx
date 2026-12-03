@@ -141,6 +141,15 @@ describe('useLinkedData', () => {
     expect(navigate).toHaveBeenCalledTimes(redirects);
   });
 
+  it('a refresh asked for by an older render loads the current version', async () => {
+    fetchLinkedData.mockResolvedValue(linkedTo('roth'));
+    await render('p1');
+    const old = latest.refresh;
+    await render('p1', false, 1);
+    await act(() => old());
+    expect([latest.status, latest.withheld]).toEqual(['ready', false]);
+  });
+
   it('signing out forgets the data', async () => {
     fetchLinkedData.mockResolvedValue(linkedTo('roth'));
     await render('p1');

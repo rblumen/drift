@@ -17,7 +17,7 @@ function makeSync(snapshot: SyncSnapshot | null, active = true): PortfolioSync {
   return {
     active, snapshot,
     schedule: vi.fn(), chooseUpload: vi.fn(async () => {}), chooseReplace: vi.fn(),
-    resolveConflict: vi.fn(), retry: vi.fn(),
+    resolveConflict: vi.fn(), retry: vi.fn(), saveMapped: vi.fn(async () => {}),
   };
 }
 
@@ -26,7 +26,7 @@ async function render(node: React.ReactNode) {
   await act(async () => { root!.render(node); });
 }
 
-const base: SyncSnapshot = { status: 'synced', portfolioId: null, remoteVersion: 0, unsynced: false, prompt: null, lastEdited: null, errorCode: null };
+const base: SyncSnapshot = { status: 'synced', portfolioId: null, householdId: null, remoteVersion: 0, unsynced: false, prompt: null, lastEdited: null, errorCode: null };
 
 describe('ConflictDialog', () => {
   const local = { ...DEFAULT_APP_STATE, accounts: [{ id: 'a', name: 'A', institution: 'X', type: 'TAXABLE' as const }] };
