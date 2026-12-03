@@ -49,6 +49,8 @@ describe('money-market funds also counted in cash', () => {
     ['flag missing, but cash equals the fund to the cent', [fund(50000, {})], 50000, { cash: 0, funds: 50000, incomplete: 0 }],
     ['flag missing, cash differs', [fund(50000, {})], 700, { cash: 700, funds: 50000, incomplete: 0 }],
     ['flag missing, cash could include it', [fund(300, {})], 350, { cash: 350, funds: 300, incomplete: 1 }],
+    ['flag missing, fund slightly above the cash', [fund(50000.37, {})], 50000, { cash: 50000, funds: 50000.37, incomplete: 1 }],
+    ['flag missing, fund clearly above the cash', [fund(50100, {})], 50000, { cash: 50000, funds: 50100, incomplete: 0 }],
     ['flag null, cash could include it', [fund(300, { cash_equivalent: null })], 350, { cash: 350, funds: 300, incomplete: 1 }],
     ['flags missing, cash could include the smaller', [fund(300, {}), fund(200, {})], 250, { cash: 250, funds: 500, incomplete: 1 }],
     ['one flagged, one not: the rest could include it', [fund(500), fund(300, {})], 850, { cash: 350, funds: 800, incomplete: 1 }],
@@ -74,6 +76,14 @@ describe('money-market funds also counted in cash', () => {
   it('two dollar balances are added before the fund is taken out', () => {
     const out = normalizeSnapTrade([oneAccount([fund(500)], { balances: [{ currency: 'USD', cash: 500 }, { currency: 'USD', cash: 100 }] })]);
     expect(out.holdings.find(h => h.kind === 'cash')!.market_value).toBe(100);
+  });
+
+  it('a negative dollar balance marks the account, even when another covers it', () => {
+    for (const other of [500, 100]) {
+      const out = normalizeSnapTrade([oneAccount([], { balances: [{ currency: 'USD', cash: other }, { currency: 'USD', cash: -100 }] })]);
+      expect(out.holdings.map(h => h.market_value)).toEqual(other === 500 ? [400] : []);
+      expect(out.incomplete).toEqual(['acct-x']);
+    }
   });
 
   it('margin debt beside a fund is still reported', () => {
@@ -273,6 +283,22 @@ describe('normalizeSnapTrade — edge cases', () => {
   ])('blank cash %j keeps the stored holdings', balances => {
     const out = normalizeSnapTrade([oneAccount([good], { balances: balances as never })]);
     expect([out.holdings, out.accounts[0].last_synced_at]).toEqual([[], null]);
+  });
+
+  it('a blank dollar balance is fine when a cash position gives the amount', () => {
+    const cash = (units: string) => ({ instrument: { kind: 'cash', code: 'USD' }, units, price: '1' });
+    const blank = { currency: { code: 'USD' }, cash: null };
+    const go = (positions: SnapTradePosition[], balances: unknown[]) =>
+      normalizeSnapTrade([oneAccount(positions, { balances: balances as never })]);
+    const ok = go([good, cash('300')], [blank]);
+    expect(ok.holdings.find(h => h.kind === 'cash')!.market_value).toBe(300);
+    expect([ok.holdings.length, ok.incomplete]).toEqual([2, []]);
+    expect(go([good, cash('0')], [blank]).accounts[0].last_synced_at).not.toBeNull();
+    // Nothing gives the blank part: another currency, an unreadable amount, a second balance.
+    const cad = { instrument: { kind: 'cash', code: 'CAD' }, units: '300', price: '1' };
+    expect(go([good, cad], [blank]).holdings).toEqual([]);
+    expect(go([good, cash('x')], [blank]).holdings).toEqual([]);
+    expect(go([good], [blank, { currency: { code: 'USD' }, cash: 100 }]).holdings).toEqual([]);
   });
 
   it('a blank position currency falls back to the security\'s', () => {

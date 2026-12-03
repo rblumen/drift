@@ -267,7 +267,8 @@ export function createSyncHandler(deps: SyncDeps) {
       const notSynced = total - synced;
       const status: SyncStatus =
         notSynced === 0 && missing === 0 && incompleteStored === 0 ? 'ok'
-        : synced > 0 || total === 0 ? 'partial'
+        // Older data ignored is not a failure.
+        : synced > 0 || notSynced === stale ? 'partial'
         : 'error';
       const errorCode =
         rateLimited ? 'snaptrade_rate_limited'

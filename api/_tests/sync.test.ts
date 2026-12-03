@@ -400,6 +400,17 @@ describe('POST /api/v1/snaptrade/sync', () => {
     });
   });
 
+  it('a run where every account is older than what is stored is partial, not an error', async () => {
+    const clock = { now: T0 };
+    const db = new FakeDb(clock);
+    let asOf = '2026-12-01T11:00:00Z';
+    const positions = vi.fn(async (id: string) => ({ ...positionsFor(id), data_freshness: { as_of: asOf } }));
+    const { sync } = setup({ db, clock, api: { positions } });
+    await sync();
+    asOf = '2026-11-01T11:00:00Z';
+    expect((await sync()).body.run).toMatchObject({ status: 'partial', error_code: 'stale_data', accounts_synced: 0 });
+  });
+
   it('data older than what is stored is not counted as synced', async () => {
     const clock = { now: T0 };
     const db = new FakeDb(clock);

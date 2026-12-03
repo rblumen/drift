@@ -295,7 +295,10 @@ function cashBeyondFunds(cash: number, results: SnapTradePosition[]): { cash: nu
   if (unflagged.length > 0 && left > 0) {
     const total = unflagged.reduce((a, b) => a + b, 0);
     if (Math.abs(left - total) < 0.005) left = 0;
-    else if (left > Math.min(...unflagged) - 0.005) unclear = true;
+    else {
+      const smallest = Math.min(...unflagged);
+      if (left >= smallest - Math.max(1, smallest * 0.001)) unclear = true; // same rounding
+    }
   }
   return { cash: left, unclear };
 }
@@ -428,13 +431,17 @@ export function normalizeSnapTrade(accounts: SnapTradeAccountData[]): SnapTradeN
     // Cash from balances.
     const cashFromBalances = new Set<string>();
     let usdCash = 0;
+    let usdDebt = false;
+    /** A blank dollar balance; a `kind: cash` position may still give the amount. */
+    let usdBlank: string | null = null;
     for (const b of balances) {
       const ccy = b && typeof b === 'object' ? balanceCurrency(b) : null;
       const cash = b && typeof b === 'object' ? parseDecimal(b.cash) : null;
       if (cash === null) {
         // Blank dollars (or an unknown currency) would look like spent cash.
         const message = `account ${accountId}: ${ccy === null ? 'balance' : cashKey(ccy)} blank`;
-        if (ccy === null || isUsd(ccy)) unread(message);
+        if (ccy === null) unread(message);
+        else if (isUsd(ccy)) usdBlank = message;
         else skip(`${message}; skipped`);
         continue;
       }
@@ -453,16 +460,19 @@ export function normalizeSnapTrade(accounts: SnapTradeAccountData[]): SnapTradeN
         continue;
       }
       usdCash += cash;
+      if (cash < 0) usdDebt = true;
     }
 
     /** Stores the account's dollar cash. `documented`: from the balances response,
      *  which SnapTrade says includes money-market funds. */
-    const addUsdCash = (cash: number, documented: boolean) => {
+    const addUsdCash = (cash: number, documented: boolean, debt: boolean) => {
       const key = cashKey('USD');
       const beyond = cashBeyondFunds(cash, positions.results ?? []);
       if (beyond.unclear || (!documented && beyond.cash !== cash)) {
         skip(`account ${accountId}: ${key} may include part of another position`);
       }
+      // A negative total is reported below.
+      if (debt && cash >= 0) skip(`account ${accountId}: ${key} includes a negative balance`);
       if (beyond.cash === 0) return;
       const row: HoldingRow = {
         linked_account_id: accountId, security_id: key, ticker: key,
@@ -472,9 +482,11 @@ export function normalizeSnapTrade(accounts: SnapTradeAccountData[]): SnapTradeN
       if (failsPositionSchema(row)) skip(`account ${accountId}: ${key} cash is negative; skipped`);
       else add(row);
     };
-    addUsdCash(usdCash, true);
+    addUsdCash(usdCash, true, usdDebt);
 
     let usdCashPositions = 0;
+    let usdCashPositionSeen = false;
+    let usdCashPositionDebt = false;
     positions.results.forEach((p, i) => {
       const where = `account ${accountId}: position ${i}`;
       const inst = p?.instrument ?? null;
@@ -491,9 +503,11 @@ export function normalizeSnapTrade(accounts: SnapTradeAccountData[]): SnapTradeN
           return;
         }
         const value = units * (price ?? 1);
+        if (isUsd(ccy)) usdCashPositionSeen = true;
         if (value === 0) return;
         if (!isUsd(ccy)) { skip(`${where}: ${cashKey(ccy)} is not in dollars; skipped`); return; }
         usdCashPositions += value;
+        if (value < 0) usdCashPositionDebt = true;
         return;
       }
 
@@ -541,7 +555,8 @@ export function normalizeSnapTrade(accounts: SnapTradeAccountData[]): SnapTradeN
       add(row);
     });
 
-    addUsdCash(usdCashPositions, false);
+    addUsdCash(usdCashPositions, false, usdCashPositionDebt);
+    if (usdBlank !== null && !usdCashPositionSeen) unread(usdBlank);
 
     if (unreadable) {
       errors.push(`account ${accountId}: holdings not updated`);
