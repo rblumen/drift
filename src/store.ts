@@ -210,9 +210,11 @@ export function buildState(
   reminder:        Reminder = {},
   people:          Person[] = [],
   linkedPositionOverrides: Record<string, LinkedPositionOverride> = {},
+  linking?: AppState['linking'],
 ): AppState {
   return {
     version: SCHEMA_VERSION, accounts, positions, strategy, tickerOverrides, decompositions,
     freeCash, plannedWithdrawal, reminder, linkedPositionOverrides, people,
+    ...(linking ? { linking } : {}),
   };
 }

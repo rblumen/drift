@@ -144,6 +144,72 @@ describe('first sign-in (spec §5.3)', () => {
   });
 });
 
+describe('saveMapped', () => {
+  const setup = async (o: object = {}) => {
+    const server = new FakeSupabase();
+    const pid = server.addPortfolio(personal(server), LOCAL, ALEX);
+    const d = makeDevice(server, ALEX, LOCAL, { syncMeta: known(pid, LOCAL, 0), ...o });
+    await d.store.start();
+    await settle();
+    return { server, pid, d };
+  };
+  const cash = (n: number) => (s: AppState): AppState => ({ ...s, freeCash: n });
+
+  it('saves state and mappings in one call, then shows it and raises remoteVersion', async () => {
+    const { server, pid, d } = await setup();
+    const before = d.store.getSnapshot().remoteVersion;
+    await d.store.saveMapped(cash(5), { l1: 'roth', l2: null });
+    expect(server.stateOf(pid)).toMatchObject({ freeCash: 5 });
+    expect(server.mappings).toEqual({ l1: 'roth', l2: null });
+    expect(d.state().freeCash).toBe(5);
+    expect(d.store.getSnapshot()).toMatchObject({ status: 'synced', remoteVersion: before + 1 });
+    expect(server.portfolios.get(pid)!.revision).toBe(1);
+  });
+
+  it('waiting edits are saved first', async () => {
+    const { server, pid, d } = await setup();
+    d.edit(s => ({ ...s, plannedWithdrawal: 3 }));
+    await d.store.saveMapped(cash(5), { l1: 'roth' });
+    expect(server.stateOf(pid)).toMatchObject({ freeCash: 5, plannedWithdrawal: 3 });
+  });
+
+  it('another device saved first: applied on top of it', async () => {
+    const { server, pid, d } = await setup();
+    server.serverSave(pid, { ...LOCAL, plannedWithdrawal: 9 }, ALEX);
+    await d.store.saveMapped(cash(5), { l1: 'roth' });
+    expect(server.stateOf(pid)).toMatchObject({ freeCash: 5, plannedWithdrawal: 9 });
+    expect(d.state()).toMatchObject({ freeCash: 5, plannedWithdrawal: 9 });
+  });
+
+  it('an edit made while saving survives', async () => {
+    const { server, pid, d } = await setup();
+    const saving = d.store.saveMapped(cash(5), { l1: 'roth' });
+    d.edit(s => ({ ...s, plannedWithdrawal: 4 }));
+    await saving;
+    await d.store.flushNow();
+    await settle();
+    expect(server.stateOf(pid)).toMatchObject({ freeCash: 5, plannedWithdrawal: 4 });
+    expect(d.state()).toMatchObject({ freeCash: 5, plannedWithdrawal: 4 });
+  });
+
+  it('offline: nothing is shown or mapped, and it throws', async () => {
+    const { server, d } = await setup();
+    d.net.offline = true;
+    await expect(d.store.saveMapped(cash(5), { l1: 'roth' })).rejects.toMatchObject({ transient: true });
+    expect(d.state().freeCash).toBe(LOCAL.freeCash);
+    expect(server.mappings).toEqual({});
+  });
+
+  it('unsaved edits that cannot be saved: refused', async () => {
+    const { server, d } = await setup();
+    d.net.offline = true;
+    d.edit(s => ({ ...s, plannedWithdrawal: 3 }));
+    await d.store.flushNow();
+    await expect(d.store.saveMapped(cash(5), { l1: 'roth' })).rejects.toBeInstanceOf(Error);
+    expect(server.mappings).toEqual({});
+  });
+});
+
 describe('returning device', () => {
   it('no local edits since the last sync: a newer remote loads silently', async () => {
     const server = new FakeSupabase();

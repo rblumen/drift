@@ -48,6 +48,8 @@ export class FakeSupabase {
   members: MemberRow[] = [];
   people: PersonRow[] = [];
   portfolios = new Map<string, PortfolioRowRaw>();
+  /** Every mapping saved through save_portfolio. */
+  mappings: Record<string, unknown> = {};
   private subs = new Set<Subscription>();
   private seq = 0;
   private tick = Date.parse('2026-11-29T12:00:00Z');
@@ -227,6 +229,7 @@ export class FakeSupabase {
             error: null,
           };
         }
+        Object.assign(this.mappings, a.p_mappings);
         Object.assign(row, { state: a.p_state, revision: row.revision + 1, updated_by: userId, updated_at: this.now() });
         this.notify(row);
         return { data: { status: 'ok', revision: row.revision }, error: null };
