@@ -207,3 +207,104 @@ describe('PositionsPanel source segmented control', () => {
     expect(container!.textContent).not.toContain('Drop a broker CSV here');
   });
 });
+
+// ── CSV import guards (#304) ──────────────────────────────────────────────────
+// Synthetic Fidelity-format files: the import flow runs through the real file
+// input, format detection, adapter, and confirm path.
+
+const IMPORT_ACCOUNTS: Account[] = [
+  { id: 'a1', name: 'Brokerage', institution: 'Fidelity', type: 'TAXABLE' },
+  { id: 'a2', name: 'Roth',      institution: 'Fidelity', type: 'ROTH_IRA' },
+];
+const FID_HEADER = 'Account Number,Account Name,Symbol,Description,Quantity,Last Price,Last Price Change,Current Value,Cost Basis Total';
+const fidRow = (num: string, name: string, ticker: string, value: string) =>
+  `${num},${name},${ticker},${ticker} FUND,1,$1.00,,"${value}",`;
+const fidCsv = (...rows: string[]) => [FID_HEADER, ...rows, '', '"Synthetic disclaimer."'].join('\n');
+
+const EXISTING: Position[] = [
+  { accountId: 'a1', ticker: 'VTI', marketValue: 1000 },
+  { accountId: 'a1', ticker: 'BND', marketValue: 500 },
+  { accountId: 'a2', ticker: 'VXUS', marketValue: 700 },
+];
+
+async function renderImport(positions: Position[] = EXISTING) {
+  const calls: Position[][] = [];
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => {
+    root!.render(
+      <PositionsPanel accounts={IMPORT_ACCOUNTS} positions={positions} setPositions={p => { calls.push(p); }} />,
+    );
+  });
+  return calls;
+}
+
+async function upload(csv: string) {
+  const input = container!.querySelector('input[type="file"]') as HTMLInputElement;
+  Object.defineProperty(input, 'files', { value: [new File([csv], 'export.csv', { type: 'text/csv' })], configurable: true });
+  await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+  // FileReader resolves asynchronously; wait for the preview or mapping step.
+  for (let i = 0; i < 50 && !/Preview ·|Map accounts ·/.test(container!.textContent ?? ''); i++) {
+    await act(async () => { await new Promise(r => setTimeout(r, 5)); });
+  }
+}
+
+function button(label: string): HTMLButtonElement {
+  const btn = [...container!.querySelectorAll('button')].find(b => b.textContent?.trim() === label);
+  if (!btn) throw new Error(`No button labelled "${label}"`);
+  return btn as HTMLButtonElement;
+}
+
+const nativeSelectValueSetter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')!.set!;
+async function choose(ariaLabel: string, value: string) {
+  const sel = container!.querySelector(`select[aria-label="${ariaLabel}"]`) as HTMLSelectElement;
+  if (!sel) throw new Error(`No select labelled "${ariaLabel}"`);
+  await act(async () => {
+    nativeSelectValueSetter.call(sel, value);
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+
+describe('PositionsPanel import: an empty preview cannot empty an account (#304)', () => {
+  it('disables Confirm and says why when the file yields no positions', async () => {
+    const calls = await renderImport();
+    // Detects as Fidelity, but the only row is pending activity.
+    await upload(fidCsv(fidRow('Z91', 'Test IRA', '', '$0.00')));
+    expect(container!.textContent).toContain('Preview · 0 positions parsed');
+    expect(container!.textContent).toContain('No positions found in this file');
+    const confirm = button('Confirm import');
+    expect(confirm.disabled).toBe(true);
+    await act(async () => { confirm.click(); });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('says how many rows the import replaces, and which file account it came from', async () => {
+    const calls = await renderImport();
+    await upload(fidCsv(fidRow('Z91', 'Test IRA', 'FZROX', '$2,000.00')));
+    expect(container!.textContent).toContain('From Test IRA (Z91) in the file.');
+    expect(container!.textContent).toContain('Replaces 2 positions in Brokerage with 1.');
+    await act(async () => { button('Confirm import').click(); });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].filter(p => p.accountId === 'a1').map(p => p.ticker)).toEqual(['FZROX']);
+    expect(calls[0].filter(p => p.accountId === 'a2').map(p => p.ticker)).toEqual(['VXUS']);
+  });
+
+  it('does not auto-map a file account with no positions, and blocks mapping it by hand', async () => {
+    const calls = await renderImport();
+    await upload(fidCsv(
+      fidRow('Z91', 'Brokerage IRA', '', '$0.00'),        // name matches "Brokerage", but nothing to import
+      fidRow('Z92', 'Test Roth', 'FZILX', '$300.00'),
+    ));
+    const z91 = container!.querySelector('select[aria-label="Map Brokerage IRA to an account"]') as HTMLSelectElement;
+    expect(z91.value).toBe('');
+    expect(button('Confirm import').disabled).toBe(false);   // Z92 → Roth by name
+
+    await choose('Map Brokerage IRA to an account', 'a1');
+    expect(container!.textContent).toContain('Nothing to import from this account. Importing it would empty Brokerage');
+    const confirm = button('Confirm import');
+    expect(confirm.disabled).toBe(true);
+    await act(async () => { confirm.click(); });
+    expect(calls).toHaveLength(0);
+  });
+});
