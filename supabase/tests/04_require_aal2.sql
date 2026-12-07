@@ -294,7 +294,8 @@ from (values
   ('require_session',    $$public.require_session()$$),
   ('deletion_blockers',  $$public.deletion_blockers()$$),
   ('set_member_role',    $$public.set_member_role('b0000000-0000-4000-8000-000000000041', 'a0000000-0000-4000-8000-000000000041', 'owner')$$),
-  ('delete_household',   $$public.delete_household('b0000000-0000-4000-8000-000000000041')$$)
+  ('delete_household',   $$public.delete_household('b0000000-0000-4000-8000-000000000041')$$),
+  ('accept_invite',      $$public.accept_invite(repeat('a', 64))$$)
 ) as f(fn, sql)
 cross join (values ('aal1'), (null)) as s(aal)
 order by f.fn, s.aal nulls first;

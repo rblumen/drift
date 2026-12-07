@@ -23,7 +23,9 @@ insert into tests.actors (name, id) values
   ('pia',  'a0000000-0000-4000-8000-000000000065'),
   ('quin', 'a0000000-0000-4000-8000-000000000066'),
   ('rae',  'a0000000-0000-4000-8000-000000000067'),
-  ('solo', 'a0000000-0000-4000-8000-000000000068');
+  ('solo', 'a0000000-0000-4000-8000-000000000068'),
+  ('ina',  'a0000000-0000-4000-8000-000000000069'),
+  ('uma',  'a0000000-0000-4000-8000-00000000006a');
 
 create function tests.act_as(p_actor text) returns void language plpgsql as $$
 declare
@@ -92,12 +94,15 @@ $$;
 -- ---------------------------------------------------------------------------
 insert into auth.users (id, email, email_confirmed_at)
 select a.id, a.name || '@example.test', now() from tests.actors a;
+-- uma never confirmed her email.
+update auth.users set email_confirmed_at = null where id = 'a0000000-0000-4000-8000-00000000006a';
 
 insert into public.households (id, name, created_by) values
   ('b0000000-0000-4000-8000-000000000061', 'Shared', 'a0000000-0000-4000-8000-000000000061'),
   ('b0000000-0000-4000-8000-000000000062', 'Eddy other', 'a0000000-0000-4000-8000-000000000062'),
   ('b0000000-0000-4000-8000-000000000064', 'Otto & Pia', 'a0000000-0000-4000-8000-000000000064'),
-  ('b0000000-0000-4000-8000-000000000065', 'Quin & Rae', 'a0000000-0000-4000-8000-000000000066');
+  ('b0000000-0000-4000-8000-000000000065', 'Quin & Rae', 'a0000000-0000-4000-8000-000000000066'),
+  ('b0000000-0000-4000-8000-000000000063', 'Team two', 'a0000000-0000-4000-8000-000000000061');
 
 insert into public.household_members (household_id, user_id, role, display_name) values
   ('b0000000-0000-4000-8000-000000000061', 'a0000000-0000-4000-8000-000000000061', 'owner', 'Olga'),
@@ -107,7 +112,17 @@ insert into public.household_members (household_id, user_id, role, display_name)
   ('b0000000-0000-4000-8000-000000000064', 'a0000000-0000-4000-8000-000000000064', 'owner', 'Otto'),
   ('b0000000-0000-4000-8000-000000000064', 'a0000000-0000-4000-8000-000000000065', 'editor', 'Pia'),
   ('b0000000-0000-4000-8000-000000000065', 'a0000000-0000-4000-8000-000000000066', 'owner', 'Quin'),
-  ('b0000000-0000-4000-8000-000000000065', 'a0000000-0000-4000-8000-000000000067', 'editor', 'Rae');
+  ('b0000000-0000-4000-8000-000000000065', 'a0000000-0000-4000-8000-000000000067', 'editor', 'Rae'),
+  ('b0000000-0000-4000-8000-000000000063', 'a0000000-0000-4000-8000-000000000061', 'owner', 'Olga');
+
+-- Invites (token hashes are synthetic). S is "Shared", T is "Team two".
+insert into public.household_invites (household_id, email, role, token_hash, expires_at, invited_by, revoked_at) values
+  ('b0000000-0000-4000-8000-000000000061', 'Ina@Example.TEST',   'editor', repeat('1', 64), now() + interval '7 days', 'a0000000-0000-4000-8000-000000000061', null),
+  ('b0000000-0000-4000-8000-000000000063', 'ina@example.test',   'editor', repeat('2', 64), now() - interval '1 minute', 'a0000000-0000-4000-8000-000000000061', null),
+  ('b0000000-0000-4000-8000-000000000061', 'ina@example.test',   'owner',  repeat('3', 64), now() + interval '7 days', 'a0000000-0000-4000-8000-000000000061', now()),
+  ('b0000000-0000-4000-8000-000000000063', 'other@example.test', 'editor', repeat('4', 64), now() + interval '7 days', 'a0000000-0000-4000-8000-000000000061', null),
+  ('b0000000-0000-4000-8000-000000000061', 'uma@example.test',   'editor', repeat('5', 64), now() + interval '7 days', 'a0000000-0000-4000-8000-000000000061', null),
+  ('b0000000-0000-4000-8000-000000000061', 'eddy@example.test',  'owner',  repeat('6', 64), now() + interval '7 days', 'a0000000-0000-4000-8000-000000000061', null);
 
 insert into public.portfolios (id, household_id, name, state, schema_version) values
   ('c0000000-0000-4000-8000-000000000061', 'b0000000-0000-4000-8000-000000000061', 'Ours', '{"version": 1}', 1),
@@ -394,6 +409,76 @@ select is(
   (select count(*)::integer from public.households where id in (select household_id from solo_households)),
   0,
   'and their households are deleted with them'
+);
+
+-- ---------------------------------------------------------------------------
+-- Accepting an invite (R2.4): single use, unexpired, unrevoked, the invitee's
+-- confirmed email; every failure looks the same
+-- ---------------------------------------------------------------------------
+select throws_ok(
+  format($$ select tests.eval_as(%L, %L) $$, x.actor, format('select public.accept_invite(%L)', x.token)),
+  '22023', 'invite_invalid', x.label
+)
+from (values
+  ('ina',  repeat('2', 64), 'accept_invite: an expired invite is invalid'),
+  ('ina',  repeat('3', 64), 'accept_invite: a revoked invite is invalid'),
+  ('ina',  repeat('4', 64), 'accept_invite: an invite to another email is invalid'),
+  ('uma',  repeat('5', 64), 'accept_invite: an unconfirmed email cannot accept'),
+  ('eddy', repeat('6', 64), 'accept_invite: an existing member cannot accept'),
+  ('ina',  repeat('7', 64), 'accept_invite: an unknown token is invalid'),
+  ('ina',  'not-a-hash',    'accept_invite: a malformed token is invalid')
+) as x(actor, token, label);
+
+select is(
+  (select count(*)::integer from public.household_members where user_id = 'a0000000-0000-4000-8000-000000000069' and household_id in ('b0000000-0000-4000-8000-000000000061', 'b0000000-0000-4000-8000-000000000063'))
+  + (select count(*)::integer from public.household_invites where token_hash = repeat('6', 64) and accepted_at is not null),
+  0,
+  'failed accepts add no membership and use up no invite'
+);
+
+select is(
+  tests.eval_as('ina', $$select public.accept_invite(repeat('1', 64))$$),
+  'b0000000-0000-4000-8000-000000000061',
+  'accept_invite: the invitee joins (email matched case-insensitively) and gets the household ID'
+);
+select results_eq(
+  $$ select role, invited_by from public.household_members
+     where household_id = 'b0000000-0000-4000-8000-000000000061' and user_id = 'a0000000-0000-4000-8000-000000000069' $$,
+  $$ values ('editor'::text, 'a0000000-0000-4000-8000-000000000061'::uuid) $$,
+  'the membership has the invite''s role and inviter'
+);
+select isnt(
+  (select accepted_at from public.household_invites where token_hash = repeat('1', 64)), null,
+  'the invite is marked accepted'
+);
+select is(
+  (select count(*)::integer from public.household_events
+   where household_id = 'b0000000-0000-4000-8000-000000000061' and kind = 'member_joined'
+     and actor_id = 'a0000000-0000-4000-8000-000000000069' and subject_id = 'a0000000-0000-4000-8000-000000000069'),
+  1,
+  'the join is logged'
+);
+select is(
+  (select count(*)::integer from public.household_people
+   where household_id = 'b0000000-0000-4000-8000-000000000061' and user_id = 'a0000000-0000-4000-8000-000000000069'),
+  1,
+  'the new member gets a person for owner labels'
+);
+select throws_ok(
+  $$ select tests.eval_as('ina', $q$select public.accept_invite(repeat('1', 64))$q$) $$,
+  '22023', 'invite_invalid',
+  'accept_invite: an invite works once'
+);
+select throws_ok(
+  $$ insert into public.household_invites (household_id, email, role, token_hash)
+     values ('b0000000-0000-4000-8000-000000000061', 'UMA@example.test', 'editor', repeat('8', 64)) $$,
+  '23505', null,
+  'one pending invite per household and email (case-insensitive)'
+);
+select lives_ok(
+  $$ insert into public.household_invites (household_id, email, role, token_hash)
+     values ('b0000000-0000-4000-8000-000000000061', 'ina@example.test', 'editor', repeat('9', 64)) $$,
+  'accepted and revoked invites do not block a new one'
 );
 
 -- ---------------------------------------------------------------------------
