@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Removing a brokerage connection** (signed-in alpha) only ever deletes a connection that is yours: one Drift has stored for you, or one SnapTrade lists for your own linking. Any other ID gets the same "nothing removed" answer.
+
 ## [0.8.0] - 2026-12-06
 
 ### Added

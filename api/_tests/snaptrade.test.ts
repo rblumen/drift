@@ -385,12 +385,60 @@ describe('DELETE /api/v1/snaptrade/connections/:id', () => {
     expect(await call('remove', { method: 'DELETE', path })).toMatchObject({ status: 200, body: { ok: true, removed: false } });
   });
 
-  it('a connection never synced is removed, and the removal recorded so a late sync cannot store it', async () => {
-    const { call, writer, writerFor, api } = setup({ writer: { deleteLogin: vi.fn(async () => false) } });
+  it('a connection stored as the caller\'s is removed without asking SnapTrade for its list', async () => {
+    const { call, api, db } = setup();
     expect((await call('remove', { method: 'DELETE', path })).body).toEqual({ ok: true, removed: true });
+    expect(db.ownsLogin).toHaveBeenCalledWith(OWNER, LOGIN);
+    expect(api.listConnections).not.toHaveBeenCalled();
+    expect(api.deleteConnection).toHaveBeenCalledWith(LOGIN);
+  });
+
+  it('a connection never synced is removed when SnapTrade lists it for the caller, and the removal recorded so a late sync cannot store it', async () => {
+    const { call, writer, writerFor, api } = setup({
+      db: { ownsLogin: vi.fn(async () => false) },
+      api: { listConnections: vi.fn(async () => [{ id: 'other-login' }, { id: LOGIN }]) },
+      writer: { deleteLogin: vi.fn(async () => false) },
+    });
+    expect((await call('remove', { method: 'DELETE', path })).body).toEqual({ ok: true, removed: true });
+    expect(api.listConnections).toHaveBeenCalledTimes(1);
     expect(api.deleteConnection).toHaveBeenCalledWith(LOGIN);
     expect(writer.deleteLogin).toHaveBeenCalledWith(LOGIN);
     expect(writerFor).toHaveBeenCalledWith(OWNER);
+  });
+
+  it('a connection that is neither stored as the caller\'s nor listed for them is never deleted, and the answer does not say so', async () => {
+    const { call, writer, api } = setup({
+      db: { ownsLogin: vi.fn(async () => false) },
+      api: { listConnections: vi.fn(async () => [{ id: 'other-login' }]) },
+    });
+    const res = await call('remove', { method: 'DELETE', path });
+    // The same answer as an already-removed connection of the caller's.
+    expect(res).toMatchObject({ status: 200, body: { ok: true, removed: false } });
+    expect(api.deleteConnection).not.toHaveBeenCalled();
+    expect(writer.deleteLogin).not.toHaveBeenCalled();
+  });
+
+  it('an unsynced connection whose database record failed is finished on retry while SnapTrade still lists it', async () => {
+    let down = true;
+    const { call, writer, api } = setup({
+      db: { ownsLogin: vi.fn(async () => false) },
+      api: { listConnections: vi.fn(async () => [{ id: LOGIN }]), deleteConnection: vi.fn(async () => down) },
+      writer: { deleteLogin: vi.fn(async () => { if (down) throw new HttpError(503, 'db_unavailable'); return false; }) },
+    });
+    expect((await call('remove', { method: 'DELETE', path })).status).toBe(503);
+    down = false;
+    expect(await call('remove', { method: 'DELETE', path })).toMatchObject({ status: 200, body: { ok: true } });
+    expect(api.deleteConnection).toHaveBeenCalledTimes(2);
+    expect(writer.deleteLogin).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failed ownership check deletes nothing', async () => {
+    const { call, api } = setup({
+      db: { ownsLogin: vi.fn(async () => false) },
+      api: { listConnections: vi.fn(async () => { throw new HttpError(502, 'snaptrade_unavailable'); }) },
+    });
+    expect(await call('remove', { method: 'DELETE', path })).toMatchObject({ status: 502, body: { error: 'snaptrade_unavailable' } });
+    expect(api.deleteConnection).not.toHaveBeenCalled();
   });
 
   it('SnapTrade ok, database down: 503, and a retry finishes', async () => {

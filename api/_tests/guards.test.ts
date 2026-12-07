@@ -117,6 +117,18 @@ describe('API guardrails', () => {
     expect(src.match(/\brpc\(/g)).toHaveLength(2); // the default, and the one call inside call()
   });
 
+  it('the connection delete route checks ownership before the SnapTrade delete', () => {
+    // Comments stripped: only code counts.
+    const src = read(join(ROOT, 'api/v1/snaptrade/connections/[id].ts')).replace(/^\s*\/\/.*$/gm, '');
+    const handlerBody = src.slice(src.indexOf('createDeleteConnectionHandler'));
+    const check = handlerBody.indexOf('isCallersConnection(');
+    const del = handlerBody.indexOf('deleteConnection(');
+    expect(check).toBeGreaterThan(-1);
+    expect(del).toBeGreaterThan(check);
+    expect(src).toMatch(/ownsLogin\(link\.userId, id\)/);
+    expect(src).toMatch(/listConnections\(\)/);
+  });
+
   it('the health route does not touch the secret key', () => {
     const src = read(join(ROOT, 'api/v1/health.ts'));
     expect(specifiers(src).some(s => s.includes('supabaseAdmin'))).toBe(false);
