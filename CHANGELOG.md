@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Household membership changes happen one at a time** (signed-in alpha) — when two owners step down or leave a household at the same moment, or its last two members leave together, the database now handles the changes in turn, so a household always keeps an owner while it has members, and one whose members have all left is deleted with its portfolios.
+- **Leaving a household removes your drift alerts for its portfolios** (signed-in alpha) — when you leave or are removed from a household, the alert settings you had on its portfolios are deleted too, so you get no further alert emails about portfolios you can no longer see. Your alerts in other households are unchanged.
 
 ## [0.8.0] - 2026-12-06
 

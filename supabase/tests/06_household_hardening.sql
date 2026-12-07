@@ -134,5 +134,32 @@ select throws_ok(
   'R1.3: the last owner still cannot step down'
 );
 
+-- ---------------------------------------------------------------------------
+-- Leaving drops the member's alerts for the household (R8.1, §5.13)
+-- Keep this section last: eddy leaves S here.
+-- ---------------------------------------------------------------------------
+delete from public.household_members
+where household_id = 'b0000000-0000-4000-8000-000000000061'
+  and user_id = 'a0000000-0000-4000-8000-000000000062';
+
+select is(
+  (select count(*)::integer from public.alert_checks
+   where user_id = 'a0000000-0000-4000-8000-000000000062' and portfolio_id = 'c0000000-0000-4000-8000-000000000061'),
+  0,
+  'R8.1: a member who leaves has their alerts on the household''s portfolios deleted'
+);
+select is(
+  (select count(*)::integer from public.alert_checks
+   where user_id = 'a0000000-0000-4000-8000-000000000062' and portfolio_id = 'c0000000-0000-4000-8000-000000000062'),
+  1,
+  'the leaving member keeps their alerts in their other households'
+);
+select is(
+  (select count(*)::integer from public.alert_checks
+   where user_id = 'a0000000-0000-4000-8000-000000000061' and portfolio_id = 'c0000000-0000-4000-8000-000000000061'),
+  1,
+  'the remaining members keep their alerts'
+);
+
 select * from finish();
 rollback;
