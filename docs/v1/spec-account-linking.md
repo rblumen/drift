@@ -92,7 +92,7 @@ docs, the UI, and the schema:
 | D17 | Supabase keys & tokens | Use the **new API keys** (`sb_publishable_…` in the browser, `sb_secret_…` on the server) and **asymmetric JWT signing keys** from day one. The legacy `anon`/`service_role` keys are being retired and can't be rotated. Functions verify access tokens locally against the project's JWKS (`jose`) |
 | D18 | Least privilege on the server | Functions act **as the user** (a Supabase client carrying the caller's token, so RLS applies). The secret key is used only for **writing synced brokerage rows** (D7), `snaptrade_users`, `waitlist`, rate limits, profile deletion, and the alert cron (§5.13), which has no user token. Synced rows come from a third party, so users can read theirs but never write them. That use is kept narrow: one server file may use the key for it, only to call three functions that check row ownership themselves, with the user ID from the verified token and never from a request body |
 | D19 | Environments | Two Supabase projects: **staging** (local dev and Vercel preview deploys) and **production** (production deploys only). Preview URLs are allowed as auth redirects in staging only. Real brokerage data only in production |
-| D20 | Second aggregator | **Plaid Investments** is the named alternative adapter. M0 removed the coverage trigger, but Plaid's pay-as-you-go pricing (no monthly minimum, billed per linked login; unverified until a spike) may beat SnapTrade's $100/mo floor at small scale; compared at Gate 3 (D24, §10). The pure-adapter design (§6.1) keeps a switch, or running both, to a new adapter plus server routes. Accounts no aggregator covers stay on CSV |
+| D20 | Second aggregator | **Plaid Investments** is the named alternative adapter. M0 removed the coverage trigger, but Plaid's pay-as-you-go pricing (no monthly minimum, billed per linked login; unverified until a spike) may beat SnapTrade's $100/mo floor at small scale; compared at Gate 3 (D24, §10). The pure-adapter design (§6.1) keeps a switch, or running both, to a new adapter plus server routes. Accounts no aggregator covers stay on CSV. A Dec 2026 review (§10) ruled out going without an aggregator (only Schwab offers a direct API to third-party apps) and the other aggregators (sales-led or dearer), so the choice stays SnapTrade or Plaid |
 | D21 | Error monitoring | **Sentry for `api/` only**, with `sendDefaultPii: false`, no request or response bodies, and a `beforeSend` that keeps only route, status, error type, and stack. No client-side SDK in the beta |
 | D22 | Maintainer access | **Drift stores users' personal financial data on its servers** (portfolios, holdings, balances, account names), and the people who maintain Drift **can access it** for debugging, support, security, and data repair, **without asking each time**. Rules: try logs, `sync_runs` (IDs, codes, timings only) and **user-initiated problem reports** (§5.9) first; read only what the task needs; read production data only through the admin scripts, which write every access to `support_access_log` (who, whose data, what, why); never copy real data into a PR, fixture, issue, or AI coding tool (reproduce with synthetic fixtures instead). The Privacy Notice says all of this plainly. No impersonation or "view as user" feature |
 | D23 | Mobile | **Mobile web first:** every beta flow works in a phone browser and the app is installable as a PWA (§5.10). A **native app** is in beta scope as a secondary priority (M8). Default approach: wrap the same React app with Capacitor for iOS and Android, so there is one UI codebase; confirmed at the start of M8 |
@@ -1102,6 +1102,32 @@ through logged maintainer access (D22).
     to SnapTrade past break-even is viable, but each move asks every user to
     re-link. Run a short Plaid spike (coverage, production-access review, and
     the real rate) before choosing.
+  - **What a Dec 2026 review of the alternatives found** (public pages only;
+    recheck before choosing):
+    - *SnapTrade* bills per connected user, however many brokerages that
+      user links. The $1 Daily rate is read-only; a manual sync on it costs
+      $0.05. Custom plans can change the platform fee but may add a monthly
+      minimum, so ask for a quote. Personal-key users cost $0 per user "for a
+      limited time"; the $100 fee still applies to a commercial app.
+    - *Plaid* pay-as-you-go has no minimum and includes Investments. It
+      bills each login every calendar month the link exists, with no
+      proration, even when the link is in an error state; only removing the
+      login stops it. The rate `r` isn't published: it is shown in the
+      Production access request, before submitting. A free Trial allows 10
+      production logins, enough for the spike. Holdings refresh at least
+      daily. On pay-as-you-go, Fidelity access must be requested by hand;
+      Schwab access is automatic within about 5 business days. **Empower
+      401(k) coverage is unverified** and is the spike's main question.
+    - *No aggregator* isn't an option. Schwab has a commercial API with no
+      stated fee, behind a review and a data access agreement. Fidelity
+      allows third-party access only through Akoya (sales-led, billed per
+      connection, possible setup fee). Empower has no public API. The CFPB
+      open-banking rule is enjoined and doesn't name brokerage accounts.
+    - *Other aggregators* don't beat the $100 floor: Yodlee, MX, Finicity
+      and Akoya sell through sales with unpublished prices; Quiltt starts at
+      $100/mo and sits on top of another aggregator; Vezgo is for crypto.
+    - *Risk:* banks began charging aggregators for data in 2025. Plaid says
+      it won't pass that on, but any rate seen today may rise.
   - SnapTrade's end-user consent step (an unchecked checkbox plus "Agree and
     Continue", with stored evidence; §11 Q6) before the connection portal.
   - Whether Premium is paid from day one (needs billing, below) or starts
