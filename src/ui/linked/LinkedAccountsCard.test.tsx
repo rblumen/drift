@@ -66,7 +66,7 @@ describe('LinkedAccountsCard', () => {
   it('linking over manual rows says they will be replaced', async () => {
     await render({ positions: [{ accountId: 'roth', ticker: 'A', marketValue: 1 }] });
     await choose(/Account for/, 'roth');
-    expect(box.textContent).toMatch(/The 1 row in this account will be replaced.*whichever is newer.*Locks are kept/);
+    expect(box.textContent).toMatch(/The 1 row in this account will be replaced by the synced positions, even if it is newer. Locks are kept, and a backup is kept in this browser./);
     await click('Replace rows and link');
     expect(fns.use).toHaveBeenCalledWith(expect.objectContaining({ id: 'l1' }), { kind: 'existing', accountId: 'roth' });
   });

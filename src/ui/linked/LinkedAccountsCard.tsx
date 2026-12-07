@@ -38,6 +38,7 @@ export function LinkedAccountsCard({
   const ready = linked.status === 'ready' && linking.busy === null;
   const mappedTo = new Map((linked.data?.accounts ?? []).map(a => [a.id, a.accountId]));
   const accountOf = (id: string) => accounts.find(a => a.id === mappedTo.get(id)) ?? null;
+  const sources = (accountId: string) => [...mappedTo].filter(([, to]) => to === accountId).map(([id]) => id);
 
   return (
     <Card
@@ -80,6 +81,7 @@ export function LinkedAccountsCard({
             positions={positions}
             now={now}
             accountOf={accountOf}
+            sources={sources}
             removeOldRows={removeOldRows}
           />
         ))}
@@ -105,6 +107,8 @@ interface BlockProps {
   positions: Position[];
   now: number;
   accountOf: (linkedId: string) => Account | null;
+  /** Linked accounts feeding a Drift account. */
+  sources: (accountId: string) => string[];
   removeOldRows: (accountId: string) => void;
 }
 
@@ -112,6 +116,9 @@ function ConnectionBlock(p: BlockProps) {
   const { connection: c, linking } = p;
   const [removing, setRemoving] = useState(false);
   const fed = [...new Set(p.accounts.map(a => p.accountOf(a.id)).filter((x): x is Account => x !== null))];
+  // Accounts that another connection feeds too stay linked to it.
+  const ours = new Set(p.accounts.map(a => a.id));
+  const shared = fed.filter(f => p.sources(f.id).some(id => !ours.has(id)));
   const remove = async (mode: UnlinkMode) => {
     if (await linking.remove(c.id, fed.map(a => a.id), mode)) setRemoving(false);
   };
@@ -132,8 +139,10 @@ function ConnectionBlock(p: BlockProps) {
         <UnlinkChoice
           text={`Remove ${c.institution}? Drift loses access to it and deletes its synced holdings.${
             fed.length > 0 ? ` It feeds ${fed.map(a => a.name).join(', ')}.` : ''
+          }${
+            shared.length > 0 ? ` ${shared.map(a => a.name).join(', ')} also ${shared.length === 1 ? 'gets' : 'get'} positions from another connection, so ${shared.length === 1 ? 'it stays' : 'they stay'} linked to that one, without this one's holdings.` : ''
           } Wait up to a day before linking the same brokerage again.`}
-          hasAccounts={fed.length > 0}
+          hasAccounts={fed.length > shared.length}
           disabled={!p.ready}
           onChoose={mode => { void remove(mode); }}
           onCancel={() => setRemoving(false)}
@@ -257,7 +266,7 @@ function MapForm(p: BlockProps & { account: OwnAccount }) {
       </div>
       {rows > 0 && (
         <p className="m-0 text-[12px] text-warn">
-          The {rows} row{rows === 1 ? '' : 's'} in this account will be replaced by the synced positions, whichever is newer. Locks are kept.
+          The {rows} row{rows === 1 ? '' : 's'} in this account will be replaced by the synced positions, even if {rows === 1 ? 'it is' : 'they are'} newer. Locks are kept, and a backup is kept in this browser.
         </p>
       )}
     </div>

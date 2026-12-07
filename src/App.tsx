@@ -265,6 +265,7 @@ export default function App() {
   const notices = linked.data ? resultNotices(linked.data, new Set(accounts.map(a => a.id)), syncedIds, Date.now()) : [];
   /** The user agreed to drop manual rows an incomplete sync replaced. */
   function removeOldRows(id: string) {
+    saveBackup(buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking));
     const gone = replacedRows({ accounts, positions, linkedPositionOverrides }, linked.times, new Set([id]));
     setPositions(positions.filter(p => !gone.includes(p)));
     setLinkedPositionOverrides(moveLocks(linkedPositionOverrides, gone));

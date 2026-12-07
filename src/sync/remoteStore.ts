@@ -157,8 +157,14 @@ export class RemoteStore {
       now: () => new Date(),
       realtime: true,
       ...deps,
+      // Remember what was last handed to the app: until it re-renders, getLocal still
+      // returns what it showed before.
+      apply: s => { this.applying = { from: deps.getLocal(), to: s }; deps.apply(s); },
     };
   }
+
+  /** The last state handed to the app, and what the app showed then. */
+  private applying: { from: AppState; to: AppState } | null = null;
 
   // ── Observing ────────────────────────────────────────────────────────────
 
@@ -478,9 +484,16 @@ export class RemoteStore {
       if (this.disposed || !this.started || !this.portfolioId || !this.base || this.pending || this.failure || this.promptNow()) {
         throw this.failure ?? new api.SyncApiError('not_synced', true);
       }
-      // An edit this store hasn't been told about yet.
-      if (!deepEqual(this.d.getLocal(), this.base)) throw new api.SyncApiError('not_synced', true);
-      const sent = build(this.base);
+      // An edit this store hasn't been told about yet (not a state it just applied).
+      const local = this.d.getLocal();
+      const catchingUp = this.applying !== null && deepEqual(this.applying.to, this.base) && deepEqual(local, this.applying.from);
+      if (!deepEqual(local, this.base) && !catchingUp) {
+        throw new api.SyncApiError('not_synced', true);
+      }
+      const before = this.base;
+      const sent = build(before);
+      // The rows a mapping replaces stay recoverable from this browser.
+      this.d.backup(before);
       let res!: api.SaveResult;
       let failed: unknown = null;
       this.clearDebounce();
@@ -497,16 +510,24 @@ export class RemoteStore {
           return;
         }
         this.remoteVersion += 1; // linked data changed too: withhold until it reloads
-        this.adopt({
+        const row: api.PortfolioRow = {
           ...(this.lastRow as api.PortfolioRow), id: this.portfolioId!, revision: res.revision, state: sent,
           updatedBy: this.d.userId, updatedAt: this.d.now().toISOString(),
-        }, sent);
+        };
+        this.adopt(row, sent);
         this.emit();
-        // Edits made while saving stay: the change is applied on top of them.
-        const now = this.pending as AppState | null;
-        const next = now ? build(now) : sent;
-        this.pending = deepEqual(next, sent) ? null : next;
-        this.d.apply(next);
+        // Edits made while saving are merged with it like another device's save: a
+        // part both changed is asked about, never dropped.
+        const local = this.pending as AppState | null;
+        if (!local) { this.d.apply(sent); return; }
+        const result = mergeAppState(before, local, sent);
+        if (result.conflicts.length > 0) {
+          this.conflict = { base: before, remote: sent, row };
+          this.clearDebounce();
+          return;
+        }
+        this.pending = deepEqual(result.merged, sent) ? null : result.merged;
+        this.d.apply(result.merged);
       })().finally(() => {
         this.inflight = null;
         this.emit();

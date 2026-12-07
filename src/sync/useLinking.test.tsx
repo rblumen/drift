@@ -34,10 +34,11 @@ const own = (o: Partial<OwnAccount> = {}): OwnAccount => ({
 const steps: string[] = [];
 let saved: AppState | null = null;
 const refresh = vi.fn(async () => { steps.push('refresh'); });
-const saveMapped = vi.fn(async (build: (s: AppState) => AppState, m: Record<string, string | null>) => {
+const defaultSave = async (build: (s: AppState) => AppState, m: Record<string, string | null>) => {
   steps.push(`save ${JSON.stringify(m)}`);
   saved = build({ ...DEFAULT_APP_STATE, accounts: [{ id: 'roth', name: 'R', institution: 'X', type: 'ROTH_IRA' }] });
-});
+};
+const saveMapped = vi.fn(defaultSave);
 const linked = (over: Partial<LinkedState> = {}): LinkedState => ({
   status: 'ready', holdings: [], times: new Map(), completeIds: new Set(), unloadedIds: new Set(), withheld: false, refresh,
   data: { accounts: ['l1', 'l2'].map(id => ({
@@ -68,6 +69,7 @@ beforeEach(() => {
   api.fetchOwnAccounts.mockResolvedValue([own()]);
   api.syncNow.mockResolvedValue(OK_RUN);
   saveMapped.mockClear();
+  saveMapped.mockImplementation(defaultSave);
   getSupabase.mockClear();
   refresh.mockClear();
   root = createRoot(document.body.appendChild(document.createElement('div')));
@@ -139,7 +141,18 @@ describe('useLinking', () => {
     await act(async () => { expect(await latest.remove('c1', ['roth'], 'keep')).toBe(false); });
     expect(steps.filter(s => /unassign|removeConnection/.test(s))).toEqual([]);
     expect(latest.message).toMatchObject({ tone: 'warn', text: expect.stringContaining("aren't saved yet") });
-    saveMapped.mockReset().mockImplementation(async () => { steps.push('save'); });
+  });
+
+  it('removing one connection leaves an account another connection feeds linked, and unchanged', async () => {
+    api.fetchOwnAccounts.mockResolvedValue([own({ id: 'l1', loginId: 'c1' }), own({ id: 'l2', loginId: 'c2' })]);
+    await render();
+    for (const mode of ['keep', 'remove'] as const) {
+      steps.length = 0;
+      await act(async () => { await latest.remove('c1', ['roth'], mode); });
+      expect(steps[0]).toBe('save {"l1":null}');
+      expect(saved!.accounts.map(a => a.id)).toEqual(['roth']);
+      expect(saved!.positions).toEqual([]);
+    }
   });
 
   it('removing unlinks first, then deletes the connection, and says to wait', async () => {

@@ -63,6 +63,8 @@ export function useLinking(o: Options): Linking {
   const latest = useRef(o);
   latest.current = o;
   const busyRef = useRef(false);
+  const accountsRef = useRef(accounts);
+  accountsRef.current = accounts;
   const scope = `${userId}:${portfolioId}`;
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
@@ -140,11 +142,14 @@ export function useLinking(o: Options): Linking {
   }, [userId, portfolioId, householdId, load, runSync]);
 
   /** Save the portfolio with these Drift accounts unlinked; what fed them, for unassigning. */
-  async function saveUnlinked(driftIds: string[], mode: UnlinkMode): Promise<string[]> {
+  async function saveUnlinked(driftIds: string[], mode: UnlinkMode, connectionId?: string): Promise<string[]> {
     const { shown, saveMapped, linked } = latest.current;
-    const ids = (linked.data?.accounts ?? [])
-      .filter(a => a.accountId !== null && driftIds.includes(a.accountId)).map(a => a.id);
-    const set = new Set(driftIds);
+    const fed = (linked.data?.accounts ?? []).filter(a => a.accountId !== null && driftIds.includes(a.accountId));
+    // Removing a connection unlinks only its own accounts.
+    const mine = new Set(accountsRef.current.filter(a => a.loginId === connectionId).map(a => a.id));
+    const ids = fed.filter(a => connectionId === undefined || mine.has(a.id)).map(a => a.id);
+    // A Drift account another connection still feeds stays linked, as it is.
+    const set = new Set(driftIds.filter(d => fed.every(a => a.accountId !== d || ids.includes(a.id))));
     await saveMapped(s => unlinkState(s, set, shown, mode), Object.fromEntries(ids.map(id => [id, null])));
     return ids;
   }
@@ -183,7 +188,7 @@ export function useLinking(o: Options): Linking {
     }),
     remove: (connectionId, driftIds, mode) => act('remove', async client => {
       try {
-        if (driftIds.length > 0) await saveUnlinked(driftIds, mode);
+        if (driftIds.length > 0) await saveUnlinked(driftIds, mode, connectionId);
         await removeConnection(client, connectionId);
       } finally {
         await done(client);

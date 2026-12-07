@@ -173,23 +173,42 @@ describe('saveMapped', () => {
     expect(server.stateOf(pid)).toMatchObject({ freeCash: 5, plannedWithdrawal: 3 });
   });
 
-  it('another device saved first: applied on top of it', async () => {
-    const { server, pid, d } = await setup();
+  it.each([false, true])('another device saved first: applied on top of it (app catches up later: %s)', async applyLater => {
+    const { server, pid, d } = await setup({ applyLater });
     server.serverSave(pid, { ...LOCAL, plannedWithdrawal: 9 }, ALEX);
     await d.store.saveMapped(cash(5), { l1: 'roth' });
     expect(server.stateOf(pid)).toMatchObject({ freeCash: 5, plannedWithdrawal: 9 });
+    await settle();
     expect(d.state()).toMatchObject({ freeCash: 5, plannedWithdrawal: 9 });
+    expect(server.mappings).toEqual({ l1: 'roth' });
+  });
+
+  it('backs up the portfolio first', async () => {
+    const { d } = await setup();
+    await d.store.saveMapped(cash(5), { l1: 'roth' });
+    expect(d.backups.at(-1)).toEqual(LOCAL);
+  });
+
+  it('a change to the same part made while saving is asked about, not dropped', async () => {
+    const { server, pid, d } = await setup();
+    const saving = d.store.saveMapped(s => ({ ...s, positions: [] }), { l1: 'roth' });
+    d.edit(s => ({ ...s, positions: [...s.positions, { accountId: 'x', ticker: 'NEW', marketValue: 1 }] }));
+    await saving;
+    await settle();
+    expect(d.store.getSnapshot().prompt).toMatchObject({ kind: 'conflict', sections: ['positions'] });
+    expect(d.state().positions.map(p => p.ticker)).toContain('NEW');
+    expect(server.stateOf(pid)).toMatchObject({ positions: [] });
   });
 
   it('an edit made while saving survives', async () => {
     const { server, pid, d } = await setup();
     const saving = d.store.saveMapped(cash(5), { l1: 'roth' });
-    d.edit(s => ({ ...s, plannedWithdrawal: 4 }));
+    d.edit(s => ({ ...s, tickerOverrides: { ZZZ: 'CASH' } }));
     await saving;
     await d.store.flushNow();
     await settle();
-    expect(server.stateOf(pid)).toMatchObject({ freeCash: 5, plannedWithdrawal: 4 });
-    expect(d.state()).toMatchObject({ freeCash: 5, plannedWithdrawal: 4 });
+    expect(server.stateOf(pid)).toMatchObject({ freeCash: 5, tickerOverrides: { ZZZ: 'CASH' } });
+    expect(d.state()).toMatchObject({ freeCash: 5, tickerOverrides: { ZZZ: 'CASH' } });
   });
 
   it('offline: nothing is shown or mapped, and it throws', async () => {
