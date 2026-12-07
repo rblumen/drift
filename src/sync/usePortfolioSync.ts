@@ -27,6 +27,20 @@ export async function needsSecondFactor(client: SupabaseClient): Promise<boolean
   return data.currentLevel === 'aal1' && data.nextLevel === 'aal2';
 }
 
+/** False when Auth refuses to refresh this session: it was signed out (on
+ *  another device, or everywhere) or revoked. supabase-js then removes the
+ *  stored session itself. Being offline doesn't count: that says nothing about
+ *  the session. */
+export async function sessionStillLive(client: SupabaseClient): Promise<boolean> {
+  try {
+    const { data, error } = await client.auth.refreshSession();
+    if (error) return error.name === 'AuthRetryableFetchError';
+    return data.session !== null;
+  } catch {
+    return true;
+  }
+}
+
 export interface PortfolioSync {
   /** Signed in and not in demo mode. */
   active: boolean;
@@ -60,6 +74,7 @@ export function usePortfolioSync({ isDemoMode, getState, applyState }: Options):
 
   const [store, setStore] = useState<RemoteStore | null>(null);
   const storeRef = useRef<RemoteStore | null>(null);
+  const clientRef = useRef<SupabaseClient | null>(null);
   const getRef = useRef(getState);
   const applyRef = useRef(applyState);
   getRef.current = getState;
@@ -80,6 +95,7 @@ export function usePortfolioSync({ isDemoMode, getState, applyState }: Options):
         return;
       }
       if (cancelled) return;
+      clientRef.current = client;
       created = new mod.RemoteStore({
         client,
         userId,
@@ -111,6 +127,7 @@ export function usePortfolioSync({ isDemoMode, getState, applyState }: Options):
       unregisterSave?.();
       created?.dispose();
       storeRef.current = null;
+      clientRef.current = null;
       setStore(null);
     };
   }, [active, userId]);
@@ -123,9 +140,21 @@ export function usePortfolioSync({ isDemoMode, getState, applyState }: Options):
 
   // A factor verified on another device makes this device's aal1 session lose
   // access mid-session: the next save fails with mfa_required.
+  // A session signed out on another device ("Sign out everywhere") or revoked
+  // fails with not_authenticated (20261207120000_require_live_session). That
+  // error is permanent, so nothing retries; ask Auth for a fresh token once. If
+  // the session is gone, the refresh fails, supabase-js drops the stored session
+  // (signed in → guest), and the user goes to sign in.
   const errorCode = snapshot?.errorCode ?? null;
   useEffect(() => {
-    if (active && errorCode === 'mfa_required') navigate('sign-in', { replace: true });
+    if (!active) return;
+    if (errorCode === 'mfa_required') { navigate('sign-in', { replace: true }); return; }
+    if (errorCode !== 'not_authenticated') return;
+    const client = clientRef.current;
+    if (!client) return;
+    void sessionStillLive(client).then(live => {
+      if (!live) navigate('sign-in', { replace: true });
+    });
   }, [active, errorCode]);
 
   const schedule = useCallback((s: AppState) => { storeRef.current?.schedule(s); }, []);

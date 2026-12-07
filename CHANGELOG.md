@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Signed-out sessions stop working right away** (signed-in alpha) — once a device signs out, its sign-in can no longer read or change your Drift account or your brokerage connections, instead of lasting until it would have expired on its own (up to an hour). A device whose session has ended this way is sent to sign in again rather than retrying. Guest mode is unchanged.
+
 ## [0.8.0] - 2026-12-06
 
 ### Added

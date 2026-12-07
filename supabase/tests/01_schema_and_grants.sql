@@ -57,7 +57,9 @@ select set_eq(
        ('sync_runs', 'SELECT'), ('portfolio_snapshots', 'SELECT'), ('alert_checks', 'SELECT'),
        ('alert_checks', 'INSERT'), ('alert_checks', 'UPDATE'), ('alert_checks', 'DELETE'),
        ('referral_codes', 'SELECT'),
-       -- Restrictive MFA policies (20261130120000_require_aal2.sql).
+       -- Restrictive MFA and live-session policies (20261130120000_require_aal2.sql,
+       -- 20261207120000_require_live_session.sql): two per table, one row here
+       -- (set_eq ignores duplicates; 04 and 06 check each one's body).
        ('households', 'ALL'), ('household_members', 'ALL'), ('profiles', 'ALL'),
        ('household_people', 'ALL'), ('household_events', 'ALL'), ('portfolios', 'ALL'),
        ('brokerage_logins', 'ALL'), ('linked_accounts', 'ALL'), ('account_assignments', 'ALL'),
@@ -186,7 +188,7 @@ select set_eq(
     'public.map_account', 'public.set_account_owners',
     'public.begin_sync', 'public.finish_sync', 'public.require_session',
     'private.household_role', 'private.visible_linked_account_ids', 'private.visible_login_ids',
-    'private.mfa_satisfied'
+    'private.mfa_satisfied', 'private.session_live'
   ],
   'authenticated can execute exactly the user RPCs and the policy helpers'
 );

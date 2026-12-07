@@ -42,6 +42,10 @@ export interface FakeClientHandle {
   /** Simulate a user with a verified authenticator app whose session is still
    *  at aal1 (the database returns nothing until the code is entered). */
   needsSecondFactor: boolean;
+  /** Simulate a session signed out elsewhere or revoked: reads return no rows,
+   *  RPCs fail with 42501 'not_authenticated', and a token refresh fails
+   *  (supabase/migrations/20261207120000_require_live_session.sql). */
+  sessionEnded: boolean;
 }
 
 export class FakeSupabase {
@@ -108,13 +112,14 @@ export class FakeSupabase {
 
   /** A client acting as `userId` (one per device). */
   connect(userId: string): FakeClientHandle {
-    const handle = { offline: false, needsSecondFactor: false, userId, calls: [] as string[] } as FakeClientHandle & { client: SupabaseClient };
+    const handle = { offline: false, needsSecondFactor: false, sessionEnded: false, userId, calls: [] as string[] } as FakeClientHandle & { client: SupabaseClient };
     const server = this;
 
     const rpc = async (fn: string, args: Record<string, unknown>): Promise<Result> => {
       handle.calls.push(fn);
       await Promise.resolve();
       if (handle.offline) return { data: null, error: NETWORK_ERROR };
+      if (handle.sessionEnded) return { data: null, error: pgError('42501', 'not_authenticated') };
       return server.rpc(userId, fn, clone(args));
     };
 
@@ -126,7 +131,7 @@ export class FakeSupabase {
       const exec = async (): Promise<Result> => {
         await Promise.resolve();
         if (handle.offline) return { data: null, error: NETWORK_ERROR };
-        let rows: Record<string, unknown>[] = server.table(userId, table);
+        let rows: Record<string, unknown>[] = handle.sessionEnded ? [] : server.table(userId, table);
         for (const [c, v] of filters) rows = rows.filter(r => r[c] === v);
         if (order) {
           const { col, asc } = order;
@@ -170,6 +175,10 @@ export class FakeSupabase {
     };
 
     const auth = {
+      // Auth refuses to refresh an ended session (supabase-js then drops it).
+      refreshSession: async () => (handle.sessionEnded
+        ? { data: { session: null, user: null }, error: { name: 'AuthApiError', status: 400, code: 'session_not_found' } }
+        : { data: { session: { user: { id: userId } }, user: { id: userId } }, error: null }),
       mfa: {
         getAuthenticatorAssuranceLevel: async () => ({
           data: handle.needsSecondFactor

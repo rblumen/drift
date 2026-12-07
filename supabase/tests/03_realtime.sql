@@ -40,8 +40,8 @@ select ok(
 );
 
 select policies_are(
-  'public', 'portfolios', array['portfolios_select_member', 'portfolios_require_mfa'],
-  'portfolios has only the member SELECT policy and the restrictive MFA policy'
+  'public', 'portfolios', array['portfolios_select_member', 'portfolios_require_mfa', 'portfolios_require_session'],
+  'portfolios has only the member SELECT policy and the restrictive MFA and live-session policies'
 );
 
 -- ---------------------------------------------------------------------------
@@ -56,7 +56,8 @@ insert into tests.actors (name, id) values
   ('nora', 'a0000000-0000-4000-8000-000000000013');
 
 -- Number of rows an actor sees, evaluated the way Realtime authorizes a
--- subscriber: role authenticated (or anon) with that user's JWT claims.
+-- subscriber: role authenticated (or anon) with that user's JWT claims
+-- (session_id included: Realtime keeps the token's claims).
 create function tests.rows_as(p_actor text, p_sql text) returns integer language plpgsql as $$
 declare
   v_id uuid;
@@ -68,7 +69,7 @@ begin
   else
     select a.id into strict v_id from tests.actors a where a.name = p_actor;
   end if;
-  perform set_config('request.jwt.claims', json_build_object('sub', v_id, 'role', v_role)::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_id, 'role', v_role, 'session_id', v_id)::text, true);
   perform set_config('request.jwt.claim.sub', coalesce(v_id::text, ''), true);
   execute format('set local role %I', v_role);
   execute 'select count(*) from (' || p_sql || ') q' into v;
@@ -86,7 +87,7 @@ declare
   v text;
 begin
   select a.id into strict v_id from tests.actors a where a.name = p_actor;
-  perform set_config('request.jwt.claims', json_build_object('sub', v_id, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_id, 'role', 'authenticated', 'session_id', v_id)::text, true);
   perform set_config('request.jwt.claim.sub', v_id::text, true);
   set local role authenticated;
   execute p_sql into v;
@@ -103,6 +104,9 @@ $$;
 -- ---------------------------------------------------------------------------
 insert into auth.users (id, email)
 select a.id, a.name || '@example.test' from tests.actors a;
+-- Each actor's session_id claim is their user ID; this is that session.
+insert into auth.sessions (id, user_id)
+select a.id, a.id from tests.actors a;
 
 insert into public.households (id, name, created_by) values
   ('b0000000-0000-4000-8000-000000000011', 'Alex & Sam', 'a0000000-0000-4000-8000-000000000011');

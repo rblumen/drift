@@ -135,6 +135,9 @@ const ERROR_TEXT: Record<string, string> = {
   forbidden: "You can't change this portfolio.",
   already_assigned: 'That account is already used in this household.',
   mfa_required: 'Sign in again with your authenticator code.',
+  // The session was signed out (on another device, or everywhere) or revoked.
+  session_ended: "You've been signed out. Sign in again.",
+  not_authenticated: "You've been signed out. Sign in again.",
 };
 
 export function errorText(code: string): string {
