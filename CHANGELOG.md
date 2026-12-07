@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Emailed sign-in, invitation, password-reset and email-change links now ask before signing you in** — opening a link shows a short confirmation screen, and nothing happens until you press the button. If this browser already has a saved portfolio or a signed-in session, the screen says so. Links that have expired or were already used still say so right away.
+
 ## [0.8.0] - 2026-12-06
 
 ### Added

@@ -408,7 +408,7 @@ What each key means for you:
 
 | Environment | Protection | Secret |
 |---|---|---|
-| `staging` | none | `SUPABASE_DB_URL` = staging session-pooler URI (§1.6) |
+| `staging` | **Deployment branches: `main` only** (the workflows also check this, but a branch can edit a workflow file; only this rule stops it) | `SUPABASE_DB_URL` = staging session-pooler URI (§1.6) |
 | `production` (Vercel may already have created it as `Production`; GitHub names are case-insensitive, so configure that one) | **Required reviewers: you**; **Deployment branches: `main` only**; **Prevent self-review** off (you're the only reviewer) | `SUPABASE_DB_URL` = prod session-pooler URI |
 
 - Put these as **environment secrets**, not repository secrets, so the
