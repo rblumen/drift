@@ -58,7 +58,7 @@ select set_eq(
        ('alert_checks', 'INSERT'), ('alert_checks', 'UPDATE'), ('alert_checks', 'DELETE'),
        ('referral_codes', 'SELECT'),
        -- Restrictive MFA and live-session policies (20261130120000_require_aal2.sql,
-       -- 20261207120000_require_live_session.sql): two per table, one row here
+       -- 20261207121000_require_live_session.sql): two per table, one row here
        -- (set_eq ignores duplicates; 04 and 06 check each one's body).
        ('households', 'ALL'), ('household_members', 'ALL'), ('profiles', 'ALL'),
        ('household_people', 'ALL'), ('household_events', 'ALL'), ('portfolios', 'ALL'),

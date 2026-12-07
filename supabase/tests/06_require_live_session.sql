@@ -1,5 +1,5 @@
 -- Signed-out and revoked sessions lose access at once (migration
--- 20261207120000_require_live_session.sql; security audit S5). A user JWT works
+-- 20261207121000_require_live_session.sql; security audit S5). A user JWT works
 -- only while its session_id claim names the caller's row in auth.sessions.
 --
 -- Actors (no MFA factor, so only the session check is in play):

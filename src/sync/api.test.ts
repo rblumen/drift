@@ -18,7 +18,7 @@ describe('toSyncError', () => {
 
   it('a signed-out or revoked session is permanent: sign in again, never a retry loop', async () => {
     // private.require_uid() raises this when the token's session no longer exists
-    // (20261207120000_require_live_session.sql).
+    // (20261207121000_require_live_session.sql).
     expect(toSyncError({ code: '42501', message: 'not_authenticated' })).toMatchObject({ code: 'not_authenticated', transient: false });
     expect(toSyncError({ code: '42501', message: 'mfa_required' })).toMatchObject({ code: 'mfa_required', transient: false });
     const client = rpcClient({ data: null, error: { code: '42501', message: 'not_authenticated' } });

@@ -141,7 +141,7 @@ export function usePortfolioSync({ isDemoMode, getState, applyState }: Options):
   // A factor verified on another device makes this device's aal1 session lose
   // access mid-session: the next save fails with mfa_required.
   // A session signed out on another device ("Sign out everywhere") or revoked
-  // fails with not_authenticated (20261207120000_require_live_session). That
+  // fails with not_authenticated (20261207121000_require_live_session). That
   // error is permanent, so nothing retries; ask Auth for a fresh token once. If
   // the session is gone, the refresh fails, supabase-js drops the stored session
   // (signed in → guest), and the user goes to sign in.

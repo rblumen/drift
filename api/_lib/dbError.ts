@@ -7,7 +7,7 @@ export function dbError(error: { code?: string; message?: string } | null): Http
     if (error.message === 'mfa_required') return new HttpError(403, 'mfa_required');
     // The token verified, but the database found no live session for it: signed
     // out (here or with "Sign out everywhere") or revoked
-    // (20261207120000_require_live_session.sql). Sign in again; retrying won't help.
+    // (20261207121000_require_live_session.sql). Sign in again; retrying won't help.
     if (error.message === 'not_authenticated') return new HttpError(401, 'session_ended');
     // Our own checks and RLS. Anything else is a missing grant: our fault, not theirs.
     const denied = error.message === 'forbidden' || error.message?.includes('row-level security');

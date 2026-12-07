@@ -44,7 +44,7 @@ export interface FakeClientHandle {
   needsSecondFactor: boolean;
   /** Simulate a session signed out elsewhere or revoked: reads return no rows,
    *  RPCs fail with 42501 'not_authenticated', and a token refresh fails
-   *  (supabase/migrations/20261207120000_require_live_session.sql). */
+   *  (supabase/migrations/20261207121000_require_live_session.sql). */
   sessionEnded: boolean;
 }
 

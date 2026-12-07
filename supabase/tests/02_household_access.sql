@@ -27,7 +27,7 @@ insert into tests.actors (name, id) values
 
 -- Switch to an actor's role and JWT claims for the rest of the (sub)transaction.
 -- A signed-in actor's session_id is their user ID, which names the auth.sessions
--- row the fixture adds (20261207120000_require_live_session.sql).
+-- row the fixture adds (20261207121000_require_live_session.sql).
 create function tests.act_as(p_actor text) returns void language plpgsql as $$
 declare
   v_id uuid;
