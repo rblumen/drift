@@ -135,6 +135,40 @@ select throws_ok(
 );
 
 -- ---------------------------------------------------------------------------
+-- The linker withdraws their account with any role (R4.3)
+-- ---------------------------------------------------------------------------
+select is(
+  tests.can('eddy', $$select public.unassign_account('acct-vera-1', 'b0000000-0000-4000-8000-000000000061')$$),
+  '42501',
+  'unassign_account: an editor who is not the linker is denied'
+);
+select is(
+  tests.can('vera', $$select public.assign_account('acct-vera-1', 'c0000000-0000-4000-8000-000000000061')$$),
+  '42501',
+  'assign_account: a viewer cannot add their account (adding still needs editor)'
+);
+select lives_ok(
+  $$ select tests.exec_as('vera', $q$select public.unassign_account('acct-vera-1', 'b0000000-0000-4000-8000-000000000061')$q$) $$,
+  'unassign_account: a viewer who linked the account withdraws it'
+);
+select is(
+  (select count(*)::integer from public.account_assignments where linked_account_id = 'acct-vera-1'),
+  0,
+  'the account is no longer in the household'
+);
+select is(
+  (select count(*)::integer from public.household_events
+   where household_id = 'b0000000-0000-4000-8000-000000000061' and kind = 'account_unassigned' and subject_id = 'acct-vera-1'),
+  1,
+  'the withdrawal is logged'
+);
+select throws_ok(
+  $$ select tests.exec_as('vera', $q$select public.unassign_account('acct-vera-1', 'b0000000-0000-4000-8000-000000000062')$q$) $$,
+  '42501', 'forbidden',
+  'unassign_account: the linker still needs a membership in the household'
+);
+
+-- ---------------------------------------------------------------------------
 -- Leaving drops the member's alerts for the household (R8.1, §5.13)
 -- Keep this section last: eddy leaves S here.
 -- ---------------------------------------------------------------------------
