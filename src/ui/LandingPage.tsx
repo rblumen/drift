@@ -125,7 +125,7 @@ export function LandingPage({ onEnter, onDemo, showSignIn = SHOW_SIGN_IN_DEFAULT
             </div>
             <div className="lp-micro">
               <span><span className="lp-dot"></span><GuestOnly signedIn="Free · signed in">Free · runs in your browser</GuestOnly></span>
-              <span><span className="lp-dot" style={{ background: '#082855' }}></span>No account · no cookies · no personal data</span>
+              <span><span className="lp-dot" style={{ background: '#082855' }}></span><GuestOnly signedIn="No cookies">No account · no cookies · no personal data</GuestOnly></span>
             </div>
           </div>
 
@@ -293,9 +293,9 @@ export function LandingPage({ onEnter, onDemo, showSignIn = SHOW_SIGN_IN_DEFAULT
           <div className="lp-trust-items">
             <span className="lp-trust-item"><GuestOnly signedIn="Saved to your Drift account">Runs entirely in your browser</GuestOnly></span>
             <span className="lp-trust-sep"></span>
-            <span className="lp-trust-item">No account required</span>
+            <span className="lp-trust-item"><GuestOnly signedIn="Free to use">No account required</GuestOnly></span>
             <span className="lp-trust-sep"></span>
-            <span className="lp-trust-item">No cookies · no personal data</span>
+            <span className="lp-trust-item"><GuestOnly signedIn="No cookies">No cookies · no personal data</GuestOnly></span>
           </div>
         </div>
       </div>
@@ -305,7 +305,7 @@ export function LandingPage({ onEnter, onDemo, showSignIn = SHOW_SIGN_IN_DEFAULT
         <div className="lp-wrap">
           <div className="lp-finale">
             <p className="lp-eyebrow" style={{ color: 'rgba(255,255,255,.5)' }}>
-              Free · no account · no cookies · no personal data
+              <GuestOnly signedIn="Free · no cookies">Free · no account · no cookies · no personal data</GuestOnly>
             </p>
             <h2 className="lp-h2" style={{ color: '#fff', marginTop: 14 }}>
               Stop eyeballing your allocation.

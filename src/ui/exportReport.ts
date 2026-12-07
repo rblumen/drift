@@ -14,12 +14,13 @@
  *    keeps its own progress even when multiple reports coexist.
  */
 
-import type { Account, AssetClass, RebalanceResult, ResolvedTrade } from '../engine/types';
+import type { Account, AssetClass, Flag, RebalanceResult, ResolvedTrade } from '../engine/types';
 import { ALL_ASSET_CLASSES } from '../engine/types';
 import { withdrawalPriorityOf, isWithdrawalEligible } from '../engine/rebalance';
 import { isTaxableSale } from '../engine/taxableSale';
 import { AC_COLOR, AC_LABEL, ACCT_TYPE_LABEL, fmtUsd, fmtPct, fmtDelta } from './fmt';
 import { spilloverReason } from './spilloverCopy';
+import { orderFlags } from './flagOrder';
 
 function esc(s: string): string {
   return s
@@ -266,18 +267,8 @@ export function buildHtml(result: RebalanceResult, accounts: Account[], resolved
   // ── Flags section (order matches Results tab) ─────────────────────────────
   const acctName = (id: string) => accounts.find(a => a.id === id)?.name ?? id;
 
-  const orderedFlags = [
-    ...flags.filter(f => f.kind === 'EXCESS_CASH'),
-    ...flags.filter(f => f.kind === 'WITHDRAWAL_SHORTFALL'),
-    ...flags.filter(f => f.kind === 'UNMAPPED_HOLDING'),
-    ...flags.filter(f => f.kind === 'FIVE_TWENTY_NINE_REBALANCE_LIMIT'),
-    ...flags.filter(f => f.kind === 'TAXABLE_SALE'),
-    ...flags.filter(f => f.kind === 'BLENDED_FUND_OVERSELL'),
-    ...flags.filter(f => f.kind === 'BLENDED_FUND_SOLD'),
-    ...flags.filter(f => f.kind === 'BLENDED_FUND_BOUGHT'),
-    ...flags.filter(f => f.kind === 'PLACEMENT_SPILLOVER'),
-    ...flags.filter(f => f.kind === 'NO_ELIGIBLE_ACCOUNT'),
-  ];
+  // One shared list with Results (flagOrder.ts, #306).
+  const orderedFlags = orderFlags(flags);
 
   const flagsHtml = orderedFlags.map(f => {
     if (f.kind === 'EXCESS_CASH')
@@ -306,6 +297,26 @@ export function buildHtml(result: RebalanceResult, accounts: Account[], resolved
     }
     if (f.kind === 'NO_ELIGIBLE_ACCOUNT')
       return `<div class="flag flag-red"><strong>No eligible account:</strong> ${fmtUsd(f.amountUsd)} of ${esc(AC_LABEL[f.assetClass])} could not be placed — no account has capacity for this asset class.</div>`;
+    if (f.kind === 'TAXABLE_REBALANCE_AVOIDABLE')
+      return `<div class="flag flag-warn"><strong>Avoidable taxable sale:</strong> About ${fmtUsd(f.amountUsd)} of the ${esc(AC_LABEL[f.assetClass])} sale in <em>${esc(acctName(f.accountId))}</em> could be avoided by rebalancing within your tax-advantaged accounts.</div>`;
+    if (f.kind === 'PROJECTED_OFF_TARGET') {
+      const gap = f.projectedWeight - f.targetWeight;
+      const why = gap > 0
+        ? 'A locked position likely exceeds the target.'
+        : 'No eligible account or a minimum-trade filter is preventing full rebalancing.';
+      return `<div class="flag flag-red"><strong>Target not reachable — ${esc(AC_LABEL[f.assetClass])}:</strong> projects to <strong>${fmtPct(f.projectedWeight)}</strong> after trades (target ${fmtPct(f.targetWeight)}, still <strong>${gap > 0 ? '+' : ''}${fmtPct(gap)}</strong> off). ${why}</div>`;
+    }
+    if (f.kind === 'MISSING_COST_BASIS')
+      return `<div class="flag flag-warn"><strong>Missing cost basis:</strong> <code>${esc(f.ticker)}</code> in <em>${esc(acctName(f.accountId))}</em> has no cost basis recorded. Add it in the Import tab.</div>`;
+    if (f.kind === 'WASH_SALE_RISK') {
+      // One block for all risks, mirroring the Results banner: emit on the first only.
+      if (f !== orderedFlags.find(x => x.kind === 'WASH_SALE_RISK')) return '';
+      const items = orderedFlags
+        .filter((x): x is Extract<Flag, { kind: 'WASH_SALE_RISK' }> => x.kind === 'WASH_SALE_RISK')
+        .map(x => `<li>${esc(AC_LABEL[x.assetClass])}: selling in <em>${esc(acctName(x.taxableAccountId))}</em>, buying in <em>${esc(acctName(x.buyAccountId))}</em></li>`)
+        .join('');
+      return `<div class="flag flag-red"><strong>Possible wash sale.</strong> Selling in a taxable account and buying the same asset class within 30 days may trigger the wash-sale rule. Consult your tax advisor.<ul style="margin:6px 0 0 18px">${items}</ul></div>`;
+    }
     return '';
   }).join('');
 

@@ -10,3 +10,11 @@ dist
 coverage/
 *.xlsx
 *.tsbuildinfo
+
+# Real exports must never enter the repo (CLAUDE.md guardrail): the app Save
+# file and brokerage CSV exports. Synthetic fixtures under src/**/fixtures/
+# are the only place these are allowed.
+portfolio-*.json
+*.csv
+!src/**/fixtures/
+!src/**/fixtures/**
