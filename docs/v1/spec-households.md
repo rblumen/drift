@@ -203,6 +203,19 @@ accounts for one real account.
 3. Deleting a Drift user profile (linking spec §5.8) removes its memberships and
    its brokerage logins. It also deletes households where it was the sole
    member, and notifies the remaining members of shared households.
+4. **Deleting the only owner of a shared household** *(decided 2026-12-07).*
+   The delete-profile flow warns, for each household the user alone owns that
+   has other members, "if this account is deleted, this household will be
+   deleted for all users", and offers a choice per household:
+   **(a)** make another member an owner, after which the household carries on
+   without the user; or **(b)** delete the account *and* the household. An
+   owner can always delete in the end. Nothing happens without that choice:
+   the database refuses to delete the profile (`last_owner`) while such a
+   household remains, and never transfers ownership or deletes a shared
+   household on its own. Database functions: `deletion_blockers()` (the
+   warning, with the other members as transfer targets), `set_member_role`
+   (a), `delete_household` (b); see
+   `supabase/migrations/20261207120400_account_deletion_paths.sql`.
 
 ### R9 — Guest mode
 - Unchanged: one portfolio, no household.

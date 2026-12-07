@@ -18,7 +18,12 @@ create table tests.actors (name text primary key, id uuid);
 insert into tests.actors (name, id) values
   ('olga', 'a0000000-0000-4000-8000-000000000061'),
   ('eddy', 'a0000000-0000-4000-8000-000000000062'),
-  ('vera', 'a0000000-0000-4000-8000-000000000063');
+  ('vera', 'a0000000-0000-4000-8000-000000000063'),
+  ('otto', 'a0000000-0000-4000-8000-000000000064'),
+  ('pia',  'a0000000-0000-4000-8000-000000000065'),
+  ('quin', 'a0000000-0000-4000-8000-000000000066'),
+  ('rae',  'a0000000-0000-4000-8000-000000000067'),
+  ('solo', 'a0000000-0000-4000-8000-000000000068');
 
 create function tests.act_as(p_actor text) returns void language plpgsql as $$
 declare
@@ -80,24 +85,48 @@ $$;
 -- Fixture (synthetic)
 --   S  "Shared":     olga owner, eddy editor, vera viewer
 --   E  "Eddy other": eddy owner
--- Every auth user also gets a personal household from the signup trigger.
+--   T1 "Otto & Pia": otto owner, pia editor  (ownership handed over, R8.4a)
+--   T2 "Quin & Rae": quin owner, rae editor  (household deleted, R8.4b)
+-- Every auth user also gets a personal household from the signup trigger
+-- (solo has nothing else).
 -- ---------------------------------------------------------------------------
 insert into auth.users (id, email, email_confirmed_at)
 select a.id, a.name || '@example.test', now() from tests.actors a;
 
 insert into public.households (id, name, created_by) values
   ('b0000000-0000-4000-8000-000000000061', 'Shared', 'a0000000-0000-4000-8000-000000000061'),
-  ('b0000000-0000-4000-8000-000000000062', 'Eddy other', 'a0000000-0000-4000-8000-000000000062');
+  ('b0000000-0000-4000-8000-000000000062', 'Eddy other', 'a0000000-0000-4000-8000-000000000062'),
+  ('b0000000-0000-4000-8000-000000000064', 'Otto & Pia', 'a0000000-0000-4000-8000-000000000064'),
+  ('b0000000-0000-4000-8000-000000000065', 'Quin & Rae', 'a0000000-0000-4000-8000-000000000066');
 
 insert into public.household_members (household_id, user_id, role, display_name) values
   ('b0000000-0000-4000-8000-000000000061', 'a0000000-0000-4000-8000-000000000061', 'owner', 'Olga'),
   ('b0000000-0000-4000-8000-000000000061', 'a0000000-0000-4000-8000-000000000062', 'editor', 'Eddy'),
   ('b0000000-0000-4000-8000-000000000061', 'a0000000-0000-4000-8000-000000000063', 'viewer', 'Vera'),
-  ('b0000000-0000-4000-8000-000000000062', 'a0000000-0000-4000-8000-000000000062', 'owner', 'Eddy');
+  ('b0000000-0000-4000-8000-000000000062', 'a0000000-0000-4000-8000-000000000062', 'owner', 'Eddy'),
+  ('b0000000-0000-4000-8000-000000000064', 'a0000000-0000-4000-8000-000000000064', 'owner', 'Otto'),
+  ('b0000000-0000-4000-8000-000000000064', 'a0000000-0000-4000-8000-000000000065', 'editor', 'Pia'),
+  ('b0000000-0000-4000-8000-000000000065', 'a0000000-0000-4000-8000-000000000066', 'owner', 'Quin'),
+  ('b0000000-0000-4000-8000-000000000065', 'a0000000-0000-4000-8000-000000000067', 'editor', 'Rae');
 
 insert into public.portfolios (id, household_id, name, state, schema_version) values
   ('c0000000-0000-4000-8000-000000000061', 'b0000000-0000-4000-8000-000000000061', 'Ours', '{"version": 1}', 1),
-  ('c0000000-0000-4000-8000-000000000062', 'b0000000-0000-4000-8000-000000000062', 'Eddy', '{"version": 1}', 1);
+  ('c0000000-0000-4000-8000-000000000062', 'b0000000-0000-4000-8000-000000000062', 'Eddy', '{"version": 1}', 1),
+  ('c0000000-0000-4000-8000-000000000064', 'b0000000-0000-4000-8000-000000000064', 'Ours', '{"version": 1}', 1),
+  ('c0000000-0000-4000-8000-000000000065', 'b0000000-0000-4000-8000-000000000065', 'Ours', '{"version": 1}', 1);
+
+insert into public.brokerage_logins (id, user_id, institution, status) values
+  ('login-pia-1', 'a0000000-0000-4000-8000-000000000065', 'Brokerage A', 'ok'),
+  ('login-rae-1', 'a0000000-0000-4000-8000-000000000067', 'Brokerage A', 'ok');
+insert into public.linked_accounts (id, login_id, user_id, institution, name, mask) values
+  ('acct-pia-1', 'login-pia-1', 'a0000000-0000-4000-8000-000000000065', 'Brokerage A', 'IRA', '6501'),
+  ('acct-rae-1', 'login-rae-1', 'a0000000-0000-4000-8000-000000000067', 'Brokerage A', 'IRA', '6701');
+insert into public.account_assignments (linked_account_id, household_id, portfolio_id) values
+  ('acct-pia-1', 'b0000000-0000-4000-8000-000000000064', 'c0000000-0000-4000-8000-000000000064'),
+  ('acct-rae-1', 'b0000000-0000-4000-8000-000000000065', 'c0000000-0000-4000-8000-000000000065');
+insert into public.alert_checks (user_id, portfolio_id, schedule) values
+  ('a0000000-0000-4000-8000-000000000065', 'c0000000-0000-4000-8000-000000000064', 'daily'),
+  ('a0000000-0000-4000-8000-000000000067', 'c0000000-0000-4000-8000-000000000065', 'daily');
 
 -- Vera linked an account and assigned it to S while she was an editor; she
 -- has since been made a viewer.
@@ -237,6 +266,134 @@ select lives_ok(
   $$ select tests.exec_as('olga', $q$update public.alert_checks set class_overrides = '{"us_equity": {"window_days": 10}}'
        where portfolio_id = 'c0000000-0000-4000-8000-000000000061'$q$) $$,
   'ordinary class_overrides save'
+);
+
+-- ---------------------------------------------------------------------------
+-- Deleting a Drift user who is a household's only owner (R1.3, R8.3, R8.4)
+-- ---------------------------------------------------------------------------
+select is(
+  tests.eval_as('olga', $$select coalesce(jsonb_agg(jsonb_build_object('id', household_id, 'name', name)), '[]') from public.deletion_blockers()$$)::jsonb,
+  '[{"id": "b0000000-0000-4000-8000-000000000061", "name": "Shared"}]'::jsonb,
+  'deletion_blockers lists the shared household the caller alone owns, not their sole-member personal household'
+);
+select is(
+  tests.eval_as('olga', $$select other_members from public.deletion_blockers()$$)::jsonb,
+  '[{"user_id": "a0000000-0000-4000-8000-000000000062", "role": "editor", "display_name": "Eddy"},
+    {"user_id": "a0000000-0000-4000-8000-000000000063", "role": "viewer", "display_name": "Vera"}]'::jsonb,
+  'deletion_blockers names the other members as transfer targets'
+);
+select is(
+  tests.eval_as('eddy', $$select count(*) from public.deletion_blockers()$$),
+  '0',
+  'deletion_blockers is empty for a member who owns no shared household alone'
+);
+
+-- No choice made: deleting the user fails and changes nothing.
+select throws_ok(
+  $$ delete from auth.users where id = 'a0000000-0000-4000-8000-000000000064' $$,
+  '23514', 'last_owner',
+  'deleting the only owner of a household with other members fails until they choose'
+);
+
+-- Role changes: owner only, and never the last owner away.
+select is(
+  tests.can('pia', $$select public.set_member_role('b0000000-0000-4000-8000-000000000064', 'a0000000-0000-4000-8000-000000000065', 'owner')$$),
+  '42501',
+  'set_member_role: an editor cannot change roles'
+);
+select throws_ok(
+  $$ select tests.exec_as('otto', $q$select public.set_member_role('b0000000-0000-4000-8000-000000000064', 'a0000000-0000-4000-8000-000000000064', 'editor')$q$) $$,
+  '23514', 'last_owner',
+  'set_member_role: the only owner cannot step down'
+);
+select throws_ok(
+  $$ select tests.exec_as('otto', $q$select public.set_member_role('b0000000-0000-4000-8000-000000000064', 'a0000000-0000-4000-8000-000000000061', 'owner')$q$) $$,
+  '22023', 'not_a_member',
+  'set_member_role: only a member can be given a role'
+);
+select throws_ok(
+  $$ select tests.exec_as('otto', $q$select public.set_member_role('b0000000-0000-4000-8000-000000000064', 'a0000000-0000-4000-8000-000000000065', 'admin')$q$) $$,
+  '22023', 'invalid_role',
+  'set_member_role: the role must be owner, editor or viewer'
+);
+
+-- Choice (a): hand over ownership, then delete.
+select lives_ok(
+  $$ select tests.exec_as('otto', $q$select public.set_member_role('b0000000-0000-4000-8000-000000000064', 'a0000000-0000-4000-8000-000000000065', 'owner')$q$) $$,
+  'R8.4a: the owner makes another member an owner'
+);
+select is(
+  tests.eval_as('otto', $$select count(*) from public.deletion_blockers()$$),
+  '0',
+  'the household no longer blocks deletion'
+);
+create temp table otto_personal as
+  select m.household_id from public.household_members m
+  where m.user_id = 'a0000000-0000-4000-8000-000000000064' and m.household_id <> 'b0000000-0000-4000-8000-000000000064';
+select lives_ok(
+  $$ delete from auth.users where id = 'a0000000-0000-4000-8000-000000000064' $$,
+  'R8.4a: the user can then be deleted'
+);
+select results_eq(
+  $$ select user_id, role from public.household_members where household_id = 'b0000000-0000-4000-8000-000000000064' $$,
+  $$ values ('a0000000-0000-4000-8000-000000000065'::uuid, 'owner'::text) $$,
+  'the household survives with the new owner'
+);
+select is(
+  (select count(*)::integer from public.account_assignments where linked_account_id = 'acct-pia-1')
+  + (select count(*)::integer from public.alert_checks where user_id = 'a0000000-0000-4000-8000-000000000065'),
+  2,
+  'the remaining member keeps their account in the household and their alert'
+);
+select is(
+  (select count(*)::integer from public.households where id in (select household_id from otto_personal)),
+  0,
+  'the deleted user''s sole-member personal household is deleted'
+);
+
+-- Choice (b): delete the household for everyone, then delete.
+select is(
+  tests.can('rae', $$select public.delete_household('b0000000-0000-4000-8000-000000000065')$$),
+  '42501',
+  'delete_household: an editor cannot delete the household'
+);
+select lives_ok(
+  $$ select tests.exec_as('quin', $q$select public.delete_household('b0000000-0000-4000-8000-000000000065')$q$) $$,
+  'R8.4b: the owner deletes a household that still has other members'
+);
+select is(
+  tests.eval_as('rae', $$select count(*) from public.households where id = 'b0000000-0000-4000-8000-000000000065'$$),
+  '0',
+  'the other member loses access'
+);
+select is(
+  (select count(*)::integer from public.account_assignments where linked_account_id = 'acct-rae-1')
+  + (select count(*)::integer from public.alert_checks where user_id = 'a0000000-0000-4000-8000-000000000067')
+  + (select count(*)::integer from public.portfolios where id = 'c0000000-0000-4000-8000-000000000065'),
+  0,
+  'its portfolio, the other member''s assignment and their alert are gone'
+);
+select is(
+  (select count(*)::integer from public.linked_accounts where id = 'acct-rae-1'),
+  1,
+  'the other member keeps their own linked account'
+);
+select lives_ok(
+  $$ delete from auth.users where id = 'a0000000-0000-4000-8000-000000000066' $$,
+  'R8.4b: the owner can then be deleted'
+);
+
+-- A sole member is deleted with their household, as before.
+create temp table solo_households as
+  select m.household_id from public.household_members m where m.user_id = 'a0000000-0000-4000-8000-000000000068';
+select lives_ok(
+  $$ delete from auth.users where id = 'a0000000-0000-4000-8000-000000000068' $$,
+  'a user who is the only member of their households is deleted'
+);
+select is(
+  (select count(*)::integer from public.households where id in (select household_id from solo_households)),
+  0,
+  'and their households are deleted with them'
 );
 
 -- ---------------------------------------------------------------------------

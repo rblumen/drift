@@ -291,7 +291,10 @@ from (values
   ('set_account_owners', $$public.set_account_owners('acct-tess-1', 'b0000000-0000-4000-8000-000000000041', '{}')$$),
   ('begin_sync',         $$public.begin_sync('manual')$$),
   ('finish_sync',        $$public.finish_sync(1, 'ok')$$),
-  ('require_session',    $$public.require_session()$$)
+  ('require_session',    $$public.require_session()$$),
+  ('deletion_blockers',  $$public.deletion_blockers()$$),
+  ('set_member_role',    $$public.set_member_role('b0000000-0000-4000-8000-000000000041', 'a0000000-0000-4000-8000-000000000041', 'owner')$$),
+  ('delete_household',   $$public.delete_household('b0000000-0000-4000-8000-000000000041')$$)
 ) as f(fn, sql)
 cross join (values ('aal1'), (null)) as s(aal)
 order by f.fn, s.aal nulls first;

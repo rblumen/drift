@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Groundwork for deleting a profile that owns a shared household** (signed-in alpha) — before a profile is deleted, Drift can now list the households it alone owns that have other members, so the delete flow can warn that those households would be deleted for everyone. For each, the owner can make another member an owner (the household carries on) or delete the household for all members; until one of those is chosen, the profile can't be deleted. Household owners can also change members' roles and delete a household. Nothing in the app uses this yet.
+
 ### Fixed
 
 - **Household membership changes happen one at a time** (signed-in alpha) — when two owners step down or leave a household at the same moment, or its last two members leave together, the database now handles the changes in turn, so a household always keeps an owner while it has members, and one whose members have all left is deleted with its portfolios.
