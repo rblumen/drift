@@ -37,6 +37,14 @@ export function FooterPrivacyNote() {
   return <>{useIsSignedInOrLoading() ? 'Saved to your Drift account' : 'All computation is local'}</>;
 }
 
+/** Text for the Share buttons. The guest wording is a true statement about guest
+ *  mode only; a signed-in user's portfolio is saved to their Drift account (#311). */
+export function shareText(signedIn: boolean): string {
+  return signedIn
+    ? 'Drift — free DIY portfolio rebalancer. Free to try as a guest.'
+    : 'Drift — free DIY portfolio rebalancer. Runs entirely in your browser, no account needed.';
+}
+
 /** Render `guest` only for visitors who are not signed in (landing page). */
 export function GuestOnly({ children, signedIn = null }: { children: ReactNode; signedIn?: ReactNode }) {
   return <>{useIsSignedInOrLoading() ? signedIn : children}</>;
