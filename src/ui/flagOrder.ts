@@ -17,6 +17,8 @@ export type FlagKind = Flag['kind'];
 /** Display order, most important first. WASH_SALE_RISK renders as one banner
  *  above the strips on Results and as one block at the top of the report. */
 export const FLAG_DISPLAY_ORDER = [
+  // #297: a failed engine self-check blocks the whole plan, so it leads.
+  'ENGINE_CHECK_FAILED',
   'WASH_SALE_RISK',
   'EXCESS_CASH',
   'WITHDRAWAL_SHORTFALL',

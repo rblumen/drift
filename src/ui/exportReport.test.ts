@@ -431,6 +431,7 @@ describe('exportReport buildHtml — flag coverage (issue #306)', () => {
   // One sample per listed kind. Typed as Record so a new Flag kind that is not
   // added here fails type-check; the tests below then fail if it is not rendered.
   const SAMPLES: Record<(typeof FLAG_DISPLAY_ORDER)[number], Flag> = {
+    ENGINE_CHECK_FAILED: { kind: 'ENGINE_CHECK_FAILED', check: 'DRIFT_WORSE', currentDrift: 0.1, projectedDrift: 0.2 },
     WASH_SALE_RISK: { kind: 'WASH_SALE_RISK', taxableAccountId: 'schwab', assetClass: 'US_LARGE_CAP', buyAccountId: 'ira' },
     EXCESS_CASH: { kind: 'EXCESS_CASH', amountUsd: 1000 },
     WITHDRAWAL_SHORTFALL: { kind: 'WITHDRAWAL_SHORTFALL', amountUsd: 1000 },

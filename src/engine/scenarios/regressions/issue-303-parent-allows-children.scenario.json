@@ -1,0 +1,35 @@
+{
+  "name": "issue-303-parent-allows-children",
+  "description": "Regression #303: a 401k restricted at the parent level (the UI default list allows FIXED_INCOME) may hold the bond sub-classes the targets use, so its bonds stay in the 401k instead of being sold and rebought in the taxable account",
+  "principle": [2, 6, 7],
+  "accounts": [
+    { "id": "brokerage", "name": "Brokerage", "institution": "Schwab", "type": "TAXABLE" },
+    { "id": "k401", "name": "401k", "institution": "Fidelity", "type": "FOUR_OH_ONE_K",
+      "allowedAssetClasses": ["US_LARGE_CAP", "US_MID_CAP", "US_SMALL_CAP", "DEVELOPED_INTL", "EMERGING_INTL", "FIXED_INCOME", "CASH"] }
+  ],
+  "holdings": [
+    { "accountId": "brokerage", "ticker": "VOO", "marketValue": 100000 },
+    { "accountId": "k401", "ticker": "BND", "marketValue": 60000 },
+    { "accountId": "k401", "ticker": "VOO", "marketValue": 40000 }
+  ],
+  "strategy": {
+    "targets": {
+      "US_TOTAL_MARKET": 0.0, "US_LARGE_CAP": 0.6, "DEVELOPED_INTL": 0.0, "EMERGING_INTL": 0.0,
+      "FIXED_INCOME": 0.0, "US_CORP_BOND": 0.2, "US_TREASURY": 0.2, "ALTERNATIVES": 0.0, "CASH": 0.0
+    },
+    "placement": {},
+    "toleranceAbs": 0.05,
+    "toleranceRel": 0.25,
+    "minTradeUsd": 250
+  },
+  "expected": {
+    "tradeCountByAccount": { "brokerage": 0 },
+    "forbiddenTrades": [
+      { "accountId": "brokerage", "assetClass": "US_CORP_BOND" },
+      { "accountId": "brokerage", "assetClass": "US_TREASURY" }
+    ],
+    "netByAccount": { "brokerage": 0, "k401": 0 },
+    "projectedWeights": { "US_LARGE_CAP": 0.6, "US_CORP_BOND": 0.2, "US_TREASURY": 0.2 },
+    "absentFlags": [{ "kind": "TAXABLE_SALE" }, { "kind": "WASH_SALE_RISK" }, { "kind": "ENGINE_CHECK_FAILED" }]
+  }
+}

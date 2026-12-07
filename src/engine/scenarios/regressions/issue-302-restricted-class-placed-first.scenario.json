@@ -1,0 +1,32 @@
+{
+  "name": "issue-302-restricted-class-placed-first",
+  "description": "Regression #302: a class only one account can hold is placed before a class with other homes, so placement doesn't hand that account to the flexible class and move the household away from target with a taxable sale",
+  "principle": [4, 7],
+  "accounts": [
+    { "id": "brokerage", "name": "Brokerage", "institution": "Schwab", "type": "TAXABLE" },
+    { "id": "ira", "name": "Traditional IRA", "institution": "Fidelity", "type": "TRADITIONAL_IRA", "allowedAssetClasses": ["FIXED_INCOME"] }
+  ],
+  "holdings": [
+    { "accountId": "brokerage", "ticker": "VOO", "marketValue": 50000 },
+    { "accountId": "ira", "ticker": "BND", "marketValue": 50000 }
+  ],
+  "strategy": {
+    "targets": {
+      "US_TOTAL_MARKET": 0.0, "US_LARGE_CAP": 0.7, "DEVELOPED_INTL": 0.0, "EMERGING_INTL": 0.0,
+      "FIXED_INCOME": 0.3, "ALTERNATIVES": 0.0, "CASH": 0.0
+    },
+    "placement": {},
+    "toleranceAbs": 0.05,
+    "toleranceRel": 0.25,
+    "minTradeUsd": 250
+  },
+  "expected": {
+    "trades": [],
+    "projectedWeights": { "US_LARGE_CAP": 0.5, "FIXED_INCOME": 0.5 },
+    "flags": [
+      { "kind": "NO_ELIGIBLE_ACCOUNT", "assetClass": "US_LARGE_CAP" },
+      { "kind": "PROJECTED_OFF_TARGET", "assetClass": "US_LARGE_CAP" }
+    ],
+    "absentFlags": [{ "kind": "TAXABLE_SALE" }, { "kind": "ENGINE_CHECK_FAILED" }]
+  }
+}
