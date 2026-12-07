@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+<<<<<<< HEAD
 ### Added
 
 - **Groundwork for deleting a profile that owns a shared household** (signed-in alpha) — before a profile is deleted, Drift can now list the households it alone owns that have other members, so the delete flow can warn that those households would be deleted for everyone. For each, the owner can make another member an owner (the household carries on) or delete the household for all members; until one of those is chosen, the profile can't be deleted. Household owners can also change members' roles and delete a household. Nothing in the app uses this yet.
@@ -21,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Size limits on saved portfolios** (signed-in alpha) — a portfolio can hold up to 1 MiB of settings and positions (far above any real portfolio), one account mapping up to 1 KiB, and an alert's per-class settings up to 64 KiB. A save over the limit is refused with an error rather than retried. Guest mode is unchanged.
+=======
+### Changed
+
+- **Emailed sign-in, invitation, password-reset and email-change links now ask before signing you in** — opening a link shows a short confirmation screen, and nothing happens until you press the button. If this browser already has a saved portfolio or a signed-in session, the screen says so. Links that have expired or were already used still say so right away.
+>>>>>>> origin/main
 
 ## [0.8.0] - 2026-12-06
 
