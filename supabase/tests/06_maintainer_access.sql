@@ -65,7 +65,7 @@ select ok(
 select results_eq(
   $$ select accessed_by, subject_user_id, subject_portfolio_id, report_id, scope
      from my_log where reason = 'pgtap 06: overview' $$,
-  $$ values (session_user::text, 'a0000000-0000-4000-8000-000000000061'::uuid, null::uuid, null::bigint,
+  $$ values (session_user::text collate "default", 'a0000000-0000-4000-8000-000000000061'::uuid, null::uuid, null::bigint,
              'user_overview') $$,
   'user_overview logs one row: who (session_user), whose, what'
 );
@@ -78,7 +78,7 @@ select is(
 select results_eq(
   $$ select accessed_by, subject_user_id, subject_portfolio_id, report_id, scope
      from my_log where reason = 'pgtap 06: portfolio' $$,
-  $$ values (session_user::text, null::uuid, 'c0000000-0000-4000-8000-000000000061'::uuid, null::bigint,
+  $$ values (session_user::text collate "default", null::uuid, 'c0000000-0000-4000-8000-000000000061'::uuid, null::bigint,
              'portfolio_state') $$,
   'portfolio_state logs one row with the subject portfolio'
 );
@@ -96,7 +96,7 @@ select is(
 );
 select results_eq(
   $$ select accessed_by, subject_user_id, scope from my_log where reason = 'pgtap 06: holdings' $$,
-  $$ values (session_user::text, 'a0000000-0000-4000-8000-000000000061'::uuid, 'linked_holdings') $$,
+  $$ values (session_user::text collate "default", 'a0000000-0000-4000-8000-000000000061'::uuid, 'linked_holdings') $$,
   'linked_holdings logs one row, scope linked_holdings'
 );
 select ok(
@@ -105,7 +105,7 @@ select ok(
 );
 select results_eq(
   $$ select accessed_by, subject_user_id, scope from my_log where reason = 'pgtap 06: tickers' $$,
-  $$ values (session_user::text, 'a0000000-0000-4000-8000-000000000061'::uuid, 'linked_holdings_with_securities') $$,
+  $$ values (session_user::text collate "default", 'a0000000-0000-4000-8000-000000000061'::uuid, 'linked_holdings_with_securities') $$,
   'reading securities is logged with its own scope'
 );
 
@@ -117,7 +117,7 @@ select is(
 );
 select results_eq(
   $$ select accessed_by, subject_user_id, scope from my_log where reason = 'pgtap 06: activity' $$,
-  $$ values (session_user::text, 'a0000000-0000-4000-8000-000000000061'::uuid, 'sync_activity') $$,
+  $$ values (session_user::text collate "default", 'a0000000-0000-4000-8000-000000000061'::uuid, 'sync_activity') $$,
   'sync_activity logs one row'
 );
 
@@ -130,7 +130,7 @@ select is(
 );
 select results_eq(
   $$ select accessed_by, subject_user_id, report_id, scope from my_log where reason = 'pgtap 06: report' $$,
-  $$ select session_user::text, r.user_id, r.id, 'problem_report'::text
+  $$ select session_user::text collate "default", r.user_id, r.id, 'problem_report'::text
      from public.support_reports r where r.user_id = 'a0000000-0000-4000-8000-000000000061' $$,
   'problem_report logs one row with the report and its user'
 );
