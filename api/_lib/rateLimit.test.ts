@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HttpError } from './errors.js';
 import {
-  checkRateLimit, clientIp, enforceRateLimit, enforceUserRateLimit, rateLimitKey, userRateLimitKey,
+  checkRateLimit, clientIp, enforceRateLimit, enforceUserRateLimit, ipBucket, rateLimitKey, userRateLimitKey,
 } from './rateLimit.js';
 
 // The admin client is replaced by a stub `rpc`; nothing talks to Supabase.
@@ -53,6 +53,47 @@ describe('rateLimit', () => {
   it('throws 429 when over the limit', async () => {
     await expect(enforceRateLimit(req({}), rule, stub({ data: false, error: null }) as never))
       .rejects.toMatchObject({ status: 429, code: 'rate_limited' });
+  });
+
+  describe('ipBucket', () => {
+    it.each([
+      ['203.0.113.7', '203.0.113.7'],
+      [' 203.0.113.7 ', '203.0.113.7'],
+      ['2001:db8:1:2:3:4:5:6', '2001:db8:1:2::/64'],
+      ['2001:0DB8:0001:0002:ffff:ffff:ffff:ffff', '2001:db8:1:2::/64'],
+      ['2001:db8:1:2::1', '2001:db8:1:2::/64'],
+      ['2001:db8::1', '2001:db8:0:0::/64'],
+      ['::1', '0:0:0:0::/64'],
+      ['::', '0:0:0:0::/64'],
+      ['fe80::1%eth0', 'fe80:0:0:0::/64'],
+      ['[2001:db8:1:2::9]', '2001:db8:1:2::/64'],
+      ['::ffff:203.0.113.7', '203.0.113.7'],
+      ['::FFFF:cb00:7107', '203.0.113.7'],
+      ['0:0:0:0:0:ffff:203.0.113.7', '203.0.113.7'],
+      ['64:ff9b::203.0.113.7', '64:ff9b:0:0::/64'],
+    ])('%s → %s', (ip, bucket) => expect(ipBucket(ip)).toBe(bucket));
+
+    it.each([
+      'unknown', '', '999.1.1.1', '01.2.3.4', '1.2.3', '2001:db8::1::2', '2001:db8:1:2:3:4:5:6:7',
+      '2001:db8:1:2:3:4:5', 'gggg::1', '12345::1', '1.2.3.4::1', ':::', 'not an ip',
+    ])('malformed %j is used as given', ip => expect(ipBucket(ip)).toBe(ip));
+
+    it('one /64 shares a key; another /64 and IPv4 do not', () => {
+      const a = rateLimitKey('waitlist', '2001:db8:1:2::a');
+      expect(rateLimitKey('waitlist', '2001:db8:1:2:ffff::b')).toBe(a);
+      expect(rateLimitKey('waitlist', '2001:db8:1:3::a')).not.toBe(a);
+      expect(rateLimitKey('waitlist', '::ffff:203.0.113.7')).toBe(rateLimitKey('waitlist', '203.0.113.7'));
+    });
+  });
+
+  it('refuses a key shorter than 32 characters (as tickerRef does)', async () => {
+    expect(() => rateLimitKey('waitlist', '203.0.113.7', 'x'.repeat(31))).toThrow('too short');
+    expect(() => userRateLimitKey('snaptrade.sync', 'u', 'x'.repeat(31))).toThrow('too short');
+    expect(rateLimitKey('waitlist', '203.0.113.7', 'x'.repeat(32))).toMatch(/^waitlist:[0-9a-f]{64}$/);
+    vi.stubEnv('TICKER_REF_KEY', 'short-key');
+    const client = stub({ data: true, error: null });
+    await expect(enforceRateLimit(req({}), rule, client as never)).rejects.toMatchObject({ status: 503, code: 'rate_limit_unavailable' });
+    expect(client.rpc).not.toHaveBeenCalled();
   });
 
   describe('per user', () => {

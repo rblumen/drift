@@ -6,14 +6,19 @@
 //   is non-empty the route answers 200 as if it stored the entry, and stores
 //   nothing (and spends no rate-limit budget).
 //
-// Responses: 200 { ok: true } | 400 invalid_request | 405 | 429 rate_limited |
+// Responses: 200 { ok: true } | 400 invalid_request (also: not JSON) | 405 | 429 rate_limited |
 //            503 rate_limit_unavailable / waitlist_unavailable.
 // A duplicate (email, interest) also answers 200 { ok: true }, so the response
 // never reveals whether an address is already on the list.
 //
-// Rate limit: 5 requests per hour per client IP. A real person submits once, with
-// room for a typo or two and for several people behind one shared address (an
-// office, a household); a spammer gets at most 120 rows per IP per day.
+// Content-Type must be application/json (400 invalid_request otherwise), so a
+// cross-site HTML form or no-cors fetch can't post here.
+//
+// Rate limit: 5 requests per hour per client IP (IPv6: per /64, rateLimit.ts). A
+// real person submits once, with room for a typo or two and for several people
+// behind one shared address (an office, a household); a spammer gets at most 120
+// rows per address per day. No mail is sent yet, so there is no double opt-in:
+// add one before the first email to this list.
 //
 // Logs carry route, status, timing and error code only, never the email or body
 // (the handler wrapper logs nothing else). Uses the secret-key client (D18).
@@ -117,8 +122,18 @@ async function readJson(request: Request): Promise<unknown> {
   }
 }
 
+/** `application/json`, with or without parameters (`; charset=utf-8`). */
+export function isJsonContentType(request: Request): boolean {
+  const type = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+  return type === 'application/json';
+}
+
 export function createWaitlistHandler(deps: WaitlistDeps) {
   return async (request: Request, _ctx: RequestContext): Promise<Response> => {
+    // A cross-site form or no-cors fetch can only send form or text types without
+    // a CORS preflight, which this route never grants; requiring JSON keeps those
+    // posts out. The page sends this header (src/ui/waitlist/WaitlistPage.tsx).
+    if (!isJsonContentType(request)) throw bad();
     const row = parseWaitlistBody(await readJson(request));
     if (row === null) return json({ ok: true }); // honeypot: look stored, store nothing
     await deps.limit(request);
