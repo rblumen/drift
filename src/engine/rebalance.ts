@@ -1186,9 +1186,21 @@ export function rebalance(
     }
   }
 
-  if (withinTolerance.size === ALL_ASSET_CLASSES.length) {
+  // Idle and deposited cash the run could invest (#299). It sits outside every
+  // class's currentValue, so the tolerance check above never sees it: a portfolio
+  // whose holdings are all in band can still carry cash that must land somewhere
+  // (Principle 5). Only unlocked accounts can deploy their cash.
+  const deployableCash = accounts
+    .filter(a => !a.locked)
+    .reduce((s, a) => s + Math.max(0, a.newCash ?? 0), 0);
+
+  if (
+    withinTolerance.size === ALL_ASSET_CLASSES.length &&
+    (deployableCash < strategy.minTradeUsd || deployableCash <= EPSILON)
+  ) {
     // No trades, but idle/free cash still belongs in the breakdowns (issue #83).
-    // With nothing to deploy, projected == before — the cash stays visible as CASH.
+    // With nothing to deploy (cash below the minimum trade), projected == before —
+    // the cash stays visible as CASH.
     const nativeValueByAccount = nativeAllocationByAccount(originalAccounts, originalPositions, classify, decompositions);
     const projectedNativeValueByAccount = projectedNativeAllocationByAccount(nativeValueByAccount, [], classify, decompositions);
     const adjustedWeights = surfaceIdleCash(
@@ -1353,10 +1365,13 @@ export function rebalance(
   //      shortfall (their frozen holdings are never sold) — `inBandBuys`;
   //   3. anything left over, scaled across all OOT classes as before.
   // Overweight OOT classes stop at their target whenever an earlier tier takes it.
+  // With no OOT target at all (every class in band, or only a 0%-target class out of
+  // band) the whole free capacity is idle/new cash, and it goes to the in-band
+  // top-ups (#299); tier 3 then has nothing to scale across.
   const classScale = Object.fromEntries(ALL_ASSET_CLASSES.map(ac => [ac, scale])) as Record<AssetClass, number>;
   const inBandBuys = zeroByClass();
   const surplus = totalFreeCapacity - totalOOTTarget;
-  if (surplus > EPSILON && totalOOTTarget > 0) {
+  if (surplus > EPSILON) {
     const oot = ALL_ASSET_CLASSES.filter(ac => !withinTolerance.has(ac));
     const underOOT = oot.filter(ac => currentValue[ac] < targetValue[ac]);
     const underOOTTotal = underOOT.reduce((s, ac) => s + desiredOOT(ac), 0);
@@ -1377,7 +1392,7 @@ export function rebalance(
         remaining -= fill;
       }
     }
-    if (remaining > EPSILON) {
+    if (remaining > EPSILON && totalOOTTarget > 0) {
       for (const ac of oot) classScale[ac] = 1 + remaining / totalOOTTarget;
     }
   }

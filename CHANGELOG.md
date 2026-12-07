@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **New cash is invested even when nothing has drifted** ([#299](https://github.com/rblumen/drift/issues/299)) — if every asset class was within its tolerance band, cash waiting in an account or household free cash was left uninvested with no trades and no warning. It is now spread as buys toward target, the same way cash is invested in any other run.
 - **Accounts stay balanced when a small trade is dropped** ([#300](https://github.com/rblumen/drift/issues/300)) — when trimming trades to balance an account dropped one below your minimum trade size, the plan could ask the account to buy more than it sold (for example $800 of buys with no cash to pay for them). The account's trades now always net to its cash flow.
 - **Household membership changes happen one at a time** (signed-in alpha) — when two owners step down or leave a household at the same moment, or its last two members leave together, the database now handles the changes in turn, so a household always keeps an owner while it has members, and one whose members have all left is deleted with its portfolios.
 - **Leaving a household removes your drift alerts for its portfolios** (signed-in alpha) — when you leave or are removed from a household, the alert settings you had on its portfolios are deleted too, so you get no further alert emails about portfolios you can no longer see. Your alerts in other households are unchanged.
