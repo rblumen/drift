@@ -294,6 +294,14 @@ describe('every linking route is gated', () => {
     expect(writer.deleteLogin).not.toHaveBeenCalled();
   });
 
+  it.each(cases)('%s: 401 session_ended, before any SnapTrade call, when the session was signed out or revoked', async (route, init) => {
+    const { call, api, writer } = setup({ db: { requireSession: vi.fn(async () => { throw dbError({ code: '42501', message: 'not_authenticated' }); }) } });
+    expect(await call(route, init)).toMatchObject({ status: 401, body: { error: 'session_ended' } });
+    expect(api.connectUrl).not.toHaveBeenCalled();
+    expect(api.deleteConnection).not.toHaveBeenCalled();
+    expect(writer.deleteLogin).not.toHaveBeenCalled();
+  });
+
   it.each(cases)('%s: 401 if the database sees a different user', async (route, init) => {
     const { call } = setup({ db: { requireSession: vi.fn(async () => OTHER) } });
     expect((await call(route, init)).status).toBe(401);
@@ -465,6 +473,12 @@ describe('supabaseLinkingDb', () => {
     expect(await httpCode(supabaseLinkingDb(client).requireSession())).toBe('403 mfa_required');
     expect(rpc).toHaveBeenCalledWith('require_session');
   });
+
+  it('requireSession maps a dead session to 401 session_ended', async () => {
+    const rpc = vi.fn(async (_fn: string) => ({ data: null, error: { code: '42501', message: 'not_authenticated' } }));
+    const client = { rpc } as unknown as Parameters<typeof supabaseLinkingDb>[0];
+    expect(await httpCode(supabaseLinkingDb(client).requireSession())).toBe('401 session_ended');
+  });
 });
 
 describe('brokerageWriter', () => {
@@ -488,7 +502,7 @@ describe('brokerageWriter', () => {
 
   it.each([
     ['42501', 'forbidden', '403 forbidden'],
-    ['42501', 'not_authenticated', '403 forbidden'],
+    ['42501', 'not_authenticated', '401 session_ended'],
     ['42501', 'new row violates row-level security policy for table "x"', '403 forbidden'],
     ['42501', 'permission denied for function replace_holdings', '503 db_unavailable'],
     ['42501', undefined, '503 db_unavailable'],

@@ -72,10 +72,19 @@ export function startSession(): Promise<void> {
   return started;
 }
 
-/** Sign out on this device. The library clears the stored session. */
-export async function signOut(): Promise<void> {
+/** 'local': this device only. 'global': every device and browser signed in to
+ *  the account. */
+export type SignOutScope = 'local' | 'global';
+
+/** Sign out. 'local' (the default) ends this device's session; 'global' asks
+ *  Auth to end every session of the account, which also cuts their access to
+ *  the database at once (20261207121000_require_live_session). The library
+ *  clears the stored session. Throws, keeping the session, if Auth can't be
+ *  reached: a 'global' sign-out that didn't happen must not look done. */
+export async function signOut(scope: SignOutScope = 'local'): Promise<void> {
   const client = await deps.getClient();
-  await client.auth.signOut({ scope: 'local' });
+  const { error } = await client.auth.signOut({ scope });
+  if (error) throw error;
   set({ status: 'guest' });
 }
 

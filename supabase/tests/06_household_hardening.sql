@@ -32,7 +32,7 @@ declare
   v_id uuid;
 begin
   select a.id into strict v_id from tests.actors a where a.name = p_actor;
-  perform set_config('request.jwt.claims', json_build_object('sub', v_id, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_id, 'role', 'authenticated', 'session_id', v_id)::text, true);
   perform set_config('request.jwt.claim.sub', v_id::text, true);
   set local role authenticated;
 end;
@@ -94,6 +94,9 @@ $$;
 -- ---------------------------------------------------------------------------
 insert into auth.users (id, email, email_confirmed_at)
 select a.id, a.name || '@example.test', now() from tests.actors a;
+-- Each actor's session_id is their user ID (20261207121000_require_live_session.sql).
+insert into auth.sessions (id, user_id)
+select a.id, a.id from tests.actors a;
 -- uma never confirmed her email.
 update auth.users set email_confirmed_at = null where id = 'a0000000-0000-4000-8000-00000000006a';
 

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Sign out everywhere** (signed-in alpha) — Profile & security now offers "Sign out everywhere" next to "Sign out". It signs out every device and browser signed in to your account, not just this one. Like a normal sign-out, it first saves any changes still on their way to your account and removes this browser's copy of your portfolio. Sign out in the account menu still signs out this device only.
 - **Groundwork for deleting a profile that owns a shared household** (signed-in alpha) — before a profile is deleted, Drift can now list the households it alone owns that have other members, so the delete flow can warn that those households would be deleted for everyone. For each, the owner can make another member an owner (the household carries on) or delete the household for all members; until one of those is chosen, the profile can't be deleted. Household owners can also change members' roles and delete a household. Nothing in the app uses this yet.
 - **Groundwork for accepting household invites** (signed-in alpha) — the database now checks an invite when it is accepted: it works once, only before it expires or is revoked, and only for a signed-in user whose confirmed email matches the invited address; the new member joins with the invited role. Any failure gives the same "invite not valid" answer. A household has at most one open invite per email address. Nothing in the app sends invites yet.
 
@@ -17,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Household membership changes happen one at a time** (signed-in alpha) — when two owners step down or leave a household at the same moment, or its last two members leave together, the database now handles the changes in turn, so a household always keeps an owner while it has members, and one whose members have all left is deleted with its portfolios.
 - **Leaving a household removes your drift alerts for its portfolios** (signed-in alpha) — when you leave or are removed from a household, the alert settings you had on its portfolios are deleted too, so you get no further alert emails about portfolios you can no longer see. Your alerts in other households are unchanged.
 - **You can always take your own linked account out of a household** (signed-in alpha) — the person who linked an account can remove it from a household whatever their role there, including after being made a viewer. Adding an account to a household still needs edit access.
+- **Signed-out sessions stop working right away** (signed-in alpha) — once a device signs out, its sign-in can no longer read or change your Drift account or your brokerage connections, instead of lasting until it would have expired on its own (up to an hour). A device whose session has ended this way is sent to sign in again rather than retrying. Guest mode is unchanged.
 
 ### Changed
 

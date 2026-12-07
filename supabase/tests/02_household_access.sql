@@ -26,6 +26,8 @@ insert into tests.actors (name, id) values
   ('service', null);
 
 -- Switch to an actor's role and JWT claims for the rest of the (sub)transaction.
+-- A signed-in actor's session_id is their user ID, which names the auth.sessions
+-- row the fixture adds (20261207121000_require_live_session.sql).
 create function tests.act_as(p_actor text) returns void language plpgsql as $$
 declare
   v_id uuid;
@@ -39,7 +41,7 @@ begin
     select a.id into strict v_id from tests.actors a where a.name = p_actor;
     v_role := 'authenticated';
   end if;
-  perform set_config('request.jwt.claims', json_build_object('sub', v_id, 'role', v_role)::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_id, 'role', v_role, 'session_id', v_id)::text, true);
   perform set_config('request.jwt.claim.sub', coalesce(v_id::text, ''), true);
   execute format('set local role %I', v_role);
 end;
@@ -106,6 +108,8 @@ $$;
 -- ---------------------------------------------------------------------------
 insert into auth.users (id, email)
 select a.id, a.name || '@example.test' from tests.actors a where a.id is not null;
+insert into auth.sessions (id, user_id)
+select a.id, a.id from tests.actors a where a.id is not null;
 
 insert into public.households (id, name, created_by) values
   ('b0000000-0000-4000-8000-000000000001', 'Alex & Sam', 'a0000000-0000-4000-8000-000000000001'),
