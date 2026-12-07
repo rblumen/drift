@@ -11,6 +11,12 @@ name: Push email templates
 # The Production environment requires the owner's approval and runs from main
 # only, so its token is released only after that approval.
 #
+# Both environments run from main only (checked in the first steps below),
+# so templates that haven't been reviewed and merged never reach either
+# project. That check lives in this file, which a branch can edit, so the
+# `staging` environment also needs a "main only" deployment-branch rule
+# (runbook §7).
+#
 # Run with dry_run first: it says which templates would change and writes
 # nothing.
 
@@ -47,6 +53,12 @@ jobs:
         if: inputs.environment == 'production' && github.ref != 'refs/heads/main'
         run: |
           echo "::error::Production template pushes run from main only (this run: $GITHUB_REF)."
+          exit 1
+
+      - name: Staging runs from main only
+        if: inputs.environment == 'staging' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Staging template pushes run from main only (this run: $GITHUB_REF); merge the change first."
           exit 1
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

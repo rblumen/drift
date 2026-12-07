@@ -364,7 +364,8 @@ from (values
 cross join (values ('nora', 0), ('fern', 0), ('vic', 1), ('sam', 2), ('alex', 3)) as a(name, rank)
 order by r.label, a.rank;
 
--- Linker-only RPCs: only the linker, and only as editor or above (R4.3).
+-- Linker-only RPCs (R4.3): assign needs the linker as editor or above; unassign
+-- needs the linker with any role (06_household_hardening.sql covers a viewer).
 select is(tests.can(x.actor, x.sql), x.expected, x.label)
 from (values
   ('alex', $$select public.assign_account('acct-alex-private', 'c0000000-0000-4000-8000-000000000001')$$, 'ok', 'assign_account: owner + linker allowed'),
@@ -377,7 +378,7 @@ from (values
   ('sam',  $$select public.unassign_account('acct-sam-joint', 'b0000000-0000-4000-8000-000000000001')$$, 'ok', 'unassign_account: editor + linker allowed'),
   ('sam',  $$select public.unassign_account('acct-alex-joint', 'b0000000-0000-4000-8000-000000000001')$$, '42501', 'unassign_account: editor who is not the linker denied'),
   ('alex', $$select public.unassign_account('acct-sam-joint', 'b0000000-0000-4000-8000-000000000001')$$, '42501', 'unassign_account: owner who is not the linker denied'),
-  ('vic',  $$select public.unassign_account('acct-alex-joint', 'b0000000-0000-4000-8000-000000000001')$$, '42501', 'unassign_account: viewer denied'),
+  ('vic',  $$select public.unassign_account('acct-alex-joint', 'b0000000-0000-4000-8000-000000000001')$$, '42501', 'unassign_account: viewer who is not the linker denied'),
   ('nora', $$select public.unassign_account('acct-alex-joint', 'b0000000-0000-4000-8000-000000000001')$$, '42501', 'unassign_account: non-member denied'),
   ('alex', $$select public.replace_holdings('a0000000-0000-4000-8000-000000000001', 'acct-alex-joint', '[]', now())$$, '42501', 'replace_holdings: alex cannot call it (server only, D7)'),
   ('sam', $$select public.replace_holdings('a0000000-0000-4000-8000-000000000001', 'acct-alex-joint', '[]', now())$$, '42501', 'replace_holdings: sam cannot call it (server only, D7)'),
