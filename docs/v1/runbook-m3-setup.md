@@ -460,7 +460,7 @@ environment) happen once those PRs land.
 
 The **only** sanctioned way to read a user's stored data is
 `npm run admin:read`, which calls the `support.*` database functions
-(migration `20261207120000_maintainer_access.sql`). Each function writes a
+(migration `20261207121200_maintainer_access.sql`). Each function writes a
 `support_access_log` row (who, whose data, what, why) in the same call that
 returns the data. Try logs, `sync_runs`, and the user's problem report first,
 and read only what the task needs.

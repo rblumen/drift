@@ -200,7 +200,7 @@ select set_eq(
 );
 
 -- ---------------------------------------------------------------------------
--- Maintainer access (D22, 20261207120000_maintainer_access.sql)
+-- Maintainer access (D22, 20261207121200_maintainer_access.sql)
 -- ---------------------------------------------------------------------------
 select tables_are('support', array['maintainers'], 'support has only the maintainers table');
 select is_empty(

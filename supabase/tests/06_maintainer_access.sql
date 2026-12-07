@@ -1,4 +1,4 @@
--- Logged maintainer access (migration 20261207120000_maintainer_access.sql;
+-- Logged maintainer access (migration 20261207121200_maintainer_access.sql;
 -- spec-account-linking D22). Exact privilege sets are asserted in 01.
 --
 -- The test session's own login (session_user) is registered as a maintainer
