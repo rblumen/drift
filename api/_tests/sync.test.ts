@@ -14,7 +14,7 @@ import { dbError } from '../_lib/dbError.js';
 import { HttpError } from '../_lib/errors.js';
 import { handler } from '../_lib/handler.js';
 import type { BrokerageWriter } from '../_lib/brokerageWriter.js';
-import type { LinkingDb } from '../_lib/linking.js';
+import { LINKING_RATE_RULES, type LinkingDb } from '../_lib/linking.js';
 import type { SnapTradeApi } from '../_lib/snaptrade.js';
 import {
   createSyncHandler,
@@ -126,6 +126,7 @@ function setup(opts: {
   api?: Partial<SnapTradeApi>;
   clock?: { now: number };
   db?: FakeDb;
+  limit?: SyncDeps['limit'];
 } = {}) {
   const clock = opts.clock ?? { now: T0 };
   const db = opts.db ?? new FakeDb(clock);
@@ -156,6 +157,7 @@ function setup(opts: {
     writer: () => db,
     syncDb: () => db,
     now: () => clock.now,
+    limit: vi.fn(opts.limit ?? (async () => {})),
   };
   const lines: string[] = [];
   const route = handler({ route: 'snaptrade.sync', methods: ['POST'], sink: l => lines.push(l) }, createSyncHandler(deps));
@@ -167,7 +169,7 @@ function setup(opts: {
     }));
     return { status: res.status, body: (await res.json()) as SyncBody, log: lines[lines.length - 1] };
   };
-  return { api, db, clock, sync, lines };
+  return { api, db, clock, sync, lines, deps };
 }
 
 // ─── Tests ───────────────────────────────────────────────────────────────────
@@ -544,6 +546,21 @@ describe('POST /api/v1/snaptrade/sync', () => {
     const finish = vi.spyOn(db, 'finishSync');
     await setup({ db, clock }).sync();
     expect(finish).toHaveBeenCalledWith(1, 'ok', 2, 6, null);
+  });
+
+  it('is rate limited per verified user, before the run starts or SnapTrade is called', async () => {
+    const ok = setup();
+    await ok.sync();
+    expect(ok.deps.limit).toHaveBeenCalledWith(OWNER, LINKING_RATE_RULES.sync);
+
+    const { sync, api, db } = setup({ limit: async () => { throw new HttpError(429, 'rate_limited'); } });
+    expect(await sync()).toMatchObject({ status: 429, body: { error: 'rate_limited' } });
+    expect(db.runs).toEqual([]);
+    expect(api.listConnections).not.toHaveBeenCalled();
+
+    const forged = setup();
+    expect((await forged.sync(undefined, 'forged')).status).toBe(401);
+    expect(forged.deps.limit).not.toHaveBeenCalled();
   });
 
   it('no accounts is a clean, empty sync', async () => {

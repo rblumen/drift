@@ -11,11 +11,12 @@
 //
 // Responses: 200 { url } | 400 invalid_request | 401 | 403 linking_unavailable / mfa_required |
 //            404 not_found (reconnect of a login that isn't the caller's) |
-//            502/503 snaptrade_* | 503 db_unavailable.
+//            429 rate_limited (10 per 10 minutes per user, reconnects included) |
+//            502/503 snaptrade_* | 503 db_unavailable / rate_limit_unavailable.
 
 import { HttpError } from '../../_lib/errors.js';
 import { handler, json, type RequestContext } from '../../_lib/handler.js';
-import { defaultLinkingDeps, linkingContext, type LinkingDeps } from '../../_lib/linking.js';
+import { defaultLinkingDeps, LINKING_RATE_RULES, linkingContext, type LinkingDeps } from '../../_lib/linking.js';
 import { CONNECTION_ID } from '../../_lib/snaptrade.js';
 
 /** Where the portal returns. The client's linking UI (M5 PR 4) picks this up. */
@@ -43,7 +44,7 @@ async function parseBody(request: Request): Promise<{ reconnect?: string }> {
 
 export function createConnectHandler(deps: LinkingDeps) {
   return async (request: Request, ctx: RequestContext): Promise<Response> => {
-    const link = await linkingContext(request, ctx, deps);
+    const link = await linkingContext(request, ctx, deps, LINKING_RATE_RULES.connect);
     const { reconnect } = await parseBody(request);
     if (reconnect !== undefined && !(await link.db.ownsLogin(link.userId, reconnect))) {
       throw new HttpError(404, 'not_found');

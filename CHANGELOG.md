@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Removing a brokerage connection** (signed-in alpha) only ever deletes a connection that is yours: one Drift has stored for you, or one SnapTrade lists for your own linking. Any other ID gets the same "nothing removed" answer.
 - **Brokerage syncs are spaced out** (signed-in alpha) — a new sync starts at least a minute after the previous one (15 minutes for the automatic sync on open). Syncing again too soon says "You synced a moment ago. Try again in a minute."; an automatic sync that is too soon is skipped quietly. Only the server can mark a sync as finished.
+- **Per-account limits on brokerage linking** (signed-in alpha) — connecting or reconnecting a brokerage is limited to 10 times per 10 minutes, removing connections to 20 per 10 minutes, and syncing to 30 per hour, per Drift account. Past a limit, Drift says to wait a few minutes.
 
 ## [0.8.0] - 2026-12-06
 

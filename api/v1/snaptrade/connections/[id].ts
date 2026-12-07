@@ -21,11 +21,12 @@
 // only ever matches the caller's own rows.
 //
 // Responses: 200 { ok: true, removed: boolean } | 400 invalid_request | 401 |
-//            403 linking_unavailable / mfa_required | 502/503 snaptrade_* | 503 db_unavailable.
+//            403 linking_unavailable / mfa_required | 429 rate_limited (20 per 10 minutes per user) |
+//            502/503 snaptrade_* | 503 db_unavailable / rate_limit_unavailable.
 
 import { HttpError } from '../../../_lib/errors.js';
 import { handler, json, type RequestContext } from '../../../_lib/handler.js';
-import { defaultLinkingDeps, linkingContext, type LinkingContext, type LinkingDeps } from '../../../_lib/linking.js';
+import { defaultLinkingDeps, LINKING_RATE_RULES, linkingContext, type LinkingContext, type LinkingDeps } from '../../../_lib/linking.js';
 import { CONNECTION_ID } from '../../../_lib/snaptrade.js';
 
 /** The `:id` segment of /api/v1/snaptrade/connections/:id. */
@@ -54,7 +55,7 @@ async function isCallersConnection(link: LinkingContext, id: string): Promise<bo
 
 export function createDeleteConnectionHandler(deps: LinkingDeps) {
   return async (request: Request, ctx: RequestContext): Promise<Response> => {
-    const link = await linkingContext(request, ctx, deps);
+    const link = await linkingContext(request, ctx, deps, LINKING_RATE_RULES.remove);
     const id = connectionIdFrom(request);
     if (!(await isCallersConnection(link, id))) return json({ ok: true, removed: false });
     const removedAtSnapTrade = await link.api.deleteConnection(id);

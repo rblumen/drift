@@ -1,7 +1,9 @@
 import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HttpError } from './errors.js';
-import { checkRateLimit, clientIp, enforceRateLimit, rateLimitKey } from './rateLimit.js';
+import {
+  checkRateLimit, clientIp, enforceRateLimit, enforceUserRateLimit, rateLimitKey, userRateLimitKey,
+} from './rateLimit.js';
 
 // The admin client is replaced by a stub `rpc`; nothing talks to Supabase.
 const rule = { route: 'waitlist', windowSeconds: 3600, max: 5 };
@@ -51,6 +53,37 @@ describe('rateLimit', () => {
   it('throws 429 when over the limit', async () => {
     await expect(enforceRateLimit(req({}), rule, stub({ data: false, error: null }) as never))
       .rejects.toMatchObject({ status: 429, code: 'rate_limited' });
+  });
+
+  describe('per user', () => {
+    const USER = '11111111-1111-4111-8111-111111111111';
+    const userRule = { route: 'snaptrade.sync', windowSeconds: 3600, max: 30 };
+
+    it('keys by route + HMAC of `user:<id>`, separate from any IP key', () => {
+      const key = userRateLimitKey('snaptrade.sync', USER);
+      expect(key).toBe(`snaptrade.sync:${createHmac('sha256', KEY).update(`user:${USER}`).digest('hex')}`);
+      expect(key).not.toContain(USER);
+      expect(key).not.toBe(rateLimitKey('snaptrade.sync', USER));
+    });
+
+    it('calls check_rate_limit with the user key and the rule', async () => {
+      const client = stub({ data: true, error: null });
+      await enforceUserRateLimit(USER, userRule, client as never);
+      expect(client.rpc).toHaveBeenCalledWith('check_rate_limit', {
+        p_key: userRateLimitKey('snaptrade.sync', USER), p_window_seconds: 3600, p_max: 30,
+      });
+    });
+
+    it('429 over the limit; 503 when the check fails or the key is missing', async () => {
+      await expect(enforceUserRateLimit(USER, userRule, stub({ data: false, error: null }) as never))
+        .rejects.toMatchObject({ status: 429, code: 'rate_limited' });
+      await expect(enforceUserRateLimit(USER, userRule, stub({ data: null, error: { message: 'down' } }) as never))
+        .rejects.toMatchObject({ status: 503, code: 'rate_limit_unavailable' });
+      vi.stubEnv('TICKER_REF_KEY', '');
+      const client = stub({ data: true, error: null });
+      await expect(enforceUserRateLimit(USER, userRule, client as never)).rejects.toMatchObject({ status: 503 });
+      expect(client.rpc).not.toHaveBeenCalled();
+    });
   });
 
   it('fails closed (503) when the check errors or returns nonsense', async () => {

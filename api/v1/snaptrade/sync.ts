@@ -38,8 +38,8 @@
 //
 // Responses: 200 { run, accounts, holdings } | 400 invalid_request | 401 |
 //            403 linking_unavailable / mfa_required / forbidden | 409 sync_in_progress |
-//            429 sync_cooldown |
-//            502/503 snaptrade_* | 503 db_unavailable.
+//            429 sync_cooldown / rate_limited (30 per hour per user) |
+//            502/503 snaptrade_* | 503 db_unavailable / rate_limit_unavailable.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
@@ -54,7 +54,7 @@ import {
 import { HttpError } from '../../_lib/errors.js';
 import { handler, json, type RequestContext } from '../../_lib/handler.js';
 import { dbError } from '../../_lib/dbError.js';
-import { defaultLinkingDeps, linkingContext, type LinkingDeps } from '../../_lib/linking.js';
+import { defaultLinkingDeps, LINKING_RATE_RULES, linkingContext, type LinkingDeps } from '../../_lib/linking.js';
 import { userClient } from '../../_lib/supabase.js';
 
 /** §6.2: checked between accounts, well inside the function's 300 s limit and the 2-minute lease. */
@@ -159,7 +159,7 @@ export interface SyncOutcome {
 
 export function createSyncHandler(deps: SyncDeps) {
   return async (request: Request, ctx: RequestContext): Promise<Response> => {
-    const link = await linkingContext(request, ctx, deps);
+    const link = await linkingContext(request, ctx, deps, LINKING_RATE_RULES.sync);
     const { trigger, portfolioId } = await parseSyncBody(request);
     const db = deps.syncDb(link.accessToken);
 
