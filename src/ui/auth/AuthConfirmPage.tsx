@@ -136,7 +136,7 @@ export default function AuthConfirmPage() {
       <AuthShell title={ask.title}>
         <p>{ask.lead}</p>
         <p className="mt-3">Continue only if you requested this email yourself.</p>
-        {session.status !== 'guest' && (
+        {session.status === 'signedIn' && (
           <p className="mt-3">You're already signed in on this browser. Continuing replaces that session.</p>
         )}
         {guestPortfolio && (
