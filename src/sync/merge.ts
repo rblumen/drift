@@ -35,7 +35,7 @@ export type MergeSide = 'local' | 'remote';
 
 const SECTION_NAMES = Object.keys(MERGE_SECTIONS) as MergeSection[];
 
-export interface MergeResult {
+interface MergeResult {
   /**
    * The merged state. Sections only one side changed take that side; unchanged
    * sections and identical changes are kept. Conflicting sections hold the

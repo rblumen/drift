@@ -24,7 +24,7 @@ export function writeLinkedIds(ids: string[]): void {
   }
 }
 
-export const AUTO_SYNC_KEY = 'drift-last-autosync-v1';
+const AUTO_SYNC_KEY = 'drift-last-autosync-v1';
 
 export function readLastAutoSync(): number | null {
   try {

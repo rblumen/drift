@@ -7,14 +7,14 @@ import { linkedOverrideKey, moveLocks } from '../ingest/compose';
 import type { AssignedAccount, LinkedData, SyncRunResult } from './linkedApi';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-export const AUTO_SYNC_AFTER_MS = 12 * 60 * 60 * 1000;
+const AUTO_SYNC_AFTER_MS = 12 * 60 * 60 * 1000;
 /** At most one automatic sync an hour on this device: SnapTrade's own data is often
  *  more than 12 hours old, so reopening the app would otherwise sync every time. */
-export const AUTO_SYNC_GAP_MS = 60 * 60 * 1000;
-export const STALE_DAYS = 4;
-export const STALE_WARN_DAYS = 7;
+const AUTO_SYNC_GAP_MS = 60 * 60 * 1000;
+const STALE_DAYS = 4;
+const STALE_WARN_DAYS = 7;
 
-export interface AccountLabel { institution: string; name: string | null; mask: string | null }
+interface AccountLabel { institution: string; name: string | null; mask: string | null }
 
 export function accountLabel(a: AccountLabel): string {
   return [a.institution, a.name, a.mask ? `••${a.mask}` : null].filter(Boolean).join(' ');

@@ -23,7 +23,6 @@ import { AllocationViews, ChartToggle } from './AllocationViews';
 import type { ChartView } from './AllocationViews';
 import type { RadarDatum } from './RadarChart';
 import type { BulletDatum } from './BulletBars';
-import { AllocationPlot } from './AllocationPlot';
 import { downloadReport } from './exportReport';
 import { spilloverReason } from './spilloverCopy';
 import { HelpBox, HelpDef, HelpSection, HelpTip } from './HelpBox';
@@ -47,12 +46,6 @@ function loadChartView(): ChartView {
   } catch { /* localStorage unavailable — fall through to default */ }
   return 'radar';
 }
-
-// #194 stage 4 — AllocationPlot (the aggressiveness × diversification scatter)
-// deactivated by owner decision (vertical space vs value); the component
-// (src/ui/AllocationPlot.tsx) and its tests are retained intact for possible
-// revival. Flip to true to restore the render site below.
-const SHOW_ALLOCATION_PLOT = false as boolean;
 
 const BRAND      = 'var(--brand, #0d3e7a)';
 const BRAND_2    = 'var(--brand-2, #1a5fa0)';
@@ -923,7 +916,6 @@ export function ResultsPanel({
   // Allocation-view data (issue #98). Same weight sources the old concentric
   // donut used: tax-adjusted current when present, plain target.
   const vizCurrentWeights  = result.taxAdjusted?.currentWeights  ?? currentWeights;
-  const vizProjectedWeights = result.taxAdjusted?.projectedWeights ?? projectedWeights;
   const vizTotal = result.taxAdjusted?.householdValue ?? householdValue;
 
   // Family rollup (US → Intl → EM → Bonds → Alts, + Cash when material) for the
@@ -948,17 +940,6 @@ export function ResultsPanel({
     }));
 
   const hasAllocation = familyRows.some(r => r.a > 0 || r.b > 0);
-
-  // Also keep the pie slices for the AllocationPlot (needs hasBoth)
-  const currentByClass = Object.fromEntries(
-    ALL_ASSET_CLASSES.map(ac => [ac, (vizCurrentWeights[ac] ?? 0) * vizTotal])
-  ) as Record<AssetClass, number>;
-  const projectedByClass = Object.fromEntries(
-    ALL_ASSET_CLASSES.map(ac => [ac, (vizProjectedWeights[ac] ?? 0) * vizTotal])
-  ) as Record<AssetClass, number>;
-  const beforeSlices = buildPieSlices(currentByClass);
-  const afterSlices  = buildPieSlices(projectedByClass);
-  const hasBoth = beforeSlices.length > 0 && afterSlices.length > 0;
 
   return (
     <div className="flex flex-col gap-4">
@@ -1205,8 +1186,7 @@ export function ResultsPanel({
           {!allocCollapsed && (
             <>
           {/* Visualization: radar/bar/donut chart + companion drift table (#98);
-              the view toggle is up in the card header. AllocationPlot's render
-              site is retained behind SHOW_ALLOCATION_PLOT (deactivated). */}
+              the view toggle is up in the card header. */}
           <div className="p-4 border-b border-line-2 space-y-4">
             {hasAllocation && (
               <AllocationViews
@@ -1218,15 +1198,6 @@ export function ResultsPanel({
                 total={vizTotal}
                 showHeader={false}
               />
-            )}
-            {SHOW_ALLOCATION_PLOT && hasBoth && (
-              <div className="min-w-[220px]">
-                <AllocationPlot
-                  currentWeights={currentWeights}
-                  targetWeights={targetWeights}
-                  projectedWeights={projectedWeights}
-                />
-              </div>
             )}
           </div>
 

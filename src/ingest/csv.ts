@@ -2,7 +2,7 @@ import Papa from 'papaparse';
 import { positionSchema } from './schema';
 import type { Position } from '../engine/types';
 
-export interface ColumnMap {
+interface ColumnMap {
   ticker:       string;   // CSV column name for the ticker/symbol
   marketValue:  string;   // CSV column name for the current market value
   description?: string;   // optional column for the holding description
@@ -181,7 +181,7 @@ export function parseCsv(
 // app account ID. (Schwab's all-accounts export uses repeating section blocks
 // instead, so it has its own adapter logic.)
 
-export interface MultiColumnMap extends ColumnMap {
+interface MultiColumnMap extends ColumnMap {
   accountNumber: string;   // CSV column identifying the account on every row
   accountName?:  string;   // optional CSV column with a human-readable name
 }

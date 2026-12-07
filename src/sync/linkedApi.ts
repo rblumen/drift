@@ -163,9 +163,9 @@ export interface SyncRunResult {
 }
 
 /** A sync's account, as stored, assigned or not. */
-export interface SyncedAccount extends RawAccount { login_id: string }
+interface SyncedAccount extends RawAccount { login_id: string }
 
-export interface SyncResult {
+interface SyncResult {
   run: SyncRunResult;
   /** Null when the holdings were saved but couldn't be read back. */
   accounts: SyncedAccount[] | null;
@@ -173,7 +173,7 @@ export interface SyncResult {
 
 const CODE = /^[a-z][a-z_]{0,63}$/;
 /** The server stops writing at 80 s; leave room for the reply. */
-export const API_TIMEOUT_MS = 120_000;
+const API_TIMEOUT_MS = 120_000;
 
 async function call(client: SupabaseClient, method: string, path: string, body?: unknown): Promise<Record<string, unknown>> {
   let token: string | undefined;

@@ -1,6 +1,6 @@
 import { fmtUsd } from './fmt';
 
-export interface StackedSegment {
+interface StackedSegment {
   /** Legend / tooltip label for this segment. */
   label: string;
   value: number;

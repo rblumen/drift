@@ -34,9 +34,9 @@ import { readSyncMeta, writeSyncMeta, type SyncMeta } from './syncMeta';
 import { appStateSchema, type AppState } from '../ingest/schema';
 import { DEFAULT_APP_STATE, saveBackup } from '../store';
 
-export const SAVE_DEBOUNCE_MS = 1500;
-export const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000, 60_000];
-export const DEFAULT_PORTFOLIO_NAME = 'My portfolio';
+const SAVE_DEBOUNCE_MS = 1500;
+const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000, 60_000];
+const DEFAULT_PORTFOLIO_NAME = 'My portfolio';
 
 export type SyncStatus =
   | 'starting'   // finding the portfolio
@@ -80,7 +80,7 @@ export interface SyncSnapshot {
   errorCode: string | null;
 }
 
-export interface MetaStore {
+interface MetaStore {
   read(): SyncMeta | null;
   write(meta: SyncMeta): void;
 }

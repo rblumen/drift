@@ -30,7 +30,7 @@ import { setFlash } from './flash';
 import { pendingTotpFactor } from './mfa';
 import { Loading, RouteLink, primaryButtonClass } from './controls';
 
-export type ConfirmOutcome =
+type ConfirmOutcome =
   | { kind: 'go'; route: Route; flash?: string }
   | { kind: 'emailChangeHalf' }
   | { kind: 'bad'; type: ConfirmType | null; message: string };
@@ -67,7 +67,7 @@ async function verify(params: AuthParams, type: ConfirmType, tokenHash: string):
 }
 
 /** Decide where a confirm link leads, verifying its token at most once. */
-export function confirmLink(params: AuthParams): Promise<ConfirmOutcome> {
+function confirmLink(params: AuthParams): Promise<ConfirmOutcome> {
   const type = parseConfirmType(params.type);
   const tokenHash = params.token_hash;
   if (params.error || params.error_code || !type || !tokenHash) {

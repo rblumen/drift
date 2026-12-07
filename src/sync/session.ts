@@ -17,7 +17,7 @@ export type SessionState =
 
 type Listener = () => void;
 
-export interface SessionDeps {
+interface SessionDeps {
   getClient: () => Promise<SupabaseClient>;
   hasStored: () => boolean;
 }
@@ -74,7 +74,7 @@ export function startSession(): Promise<void> {
 
 /** 'local': this device only. 'global': every device and browser signed in to
  *  the account. */
-export type SignOutScope = 'local' | 'global';
+type SignOutScope = 'local' | 'global';
 
 /** Sign out. 'local' (the default) ends this device's session; 'global' asks
  *  Auth to end every session of the account, which also cuts their access to

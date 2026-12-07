@@ -40,21 +40,3 @@ export function AuthShell({ title, children }: { title: string; children: ReactN
     </div>
   );
 }
-
-/** Placeholder body until the page's PR lands (M4, #272). */
-export function ComingSoon() {
-  return (
-    <>
-      <p>This page isn't ready yet.</p>
-      <p className="mt-4">
-        <a
-          href="/"
-          className="font-medium text-brand underline"
-          onClick={e => { e.preventDefault(); navigate('home'); }}
-        >
-          Back to Drift
-        </a>
-      </p>
-    </>
-  );
-}

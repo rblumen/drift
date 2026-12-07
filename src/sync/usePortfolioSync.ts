@@ -31,7 +31,7 @@ export async function needsSecondFactor(client: SupabaseClient): Promise<boolean
  *  another device, or everywhere) or revoked. supabase-js then removes the
  *  stored session itself. Being offline doesn't count: that says nothing about
  *  the session. */
-export async function sessionStillLive(client: SupabaseClient): Promise<boolean> {
+async function sessionStillLive(client: SupabaseClient): Promise<boolean> {
   try {
     const { data, error } = await client.auth.refreshSession();
     if (error) return error.name === 'AuthRetryableFetchError';

@@ -21,7 +21,7 @@ import { OverviewPrivacyNote } from './privacyCopy';
 type AppTab = 'overview' | 'accounts' | 'positions' | 'classify' | 'strategy' | 'results';
 
 /** One family row of the allocation-vs-target table (weights in 0..1). */
-export interface FamilyRow {
+interface FamilyRow {
   family: AllocationFamily;
   current: number;
   target: number;

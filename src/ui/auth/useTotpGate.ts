@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react';
 import { getSupabase } from '../../sync/supabaseClient';
 import { pendingTotpFactor } from './mfa';
 
-export type TotpGate =
+type TotpGate =
   | { status: 'checking' }
   | { status: 'clear' }
   | { status: 'needsCode'; factorId: string }

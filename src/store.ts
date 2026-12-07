@@ -86,7 +86,7 @@ export function saveBackup(state: AppState): void {
 
 // ─── Load with automatic fallback ────────────────────────────────────────────
 
-export interface LoadResult {
+interface LoadResult {
   state: AppState;
   /** 'primary' = loaded from the main slot. 'backup' = primary was missing or
    *  invalid; restored from a timestamped backup. */

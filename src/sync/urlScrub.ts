@@ -6,7 +6,7 @@
 // `?demo` is left alone: App.tsx reads and removes it itself.
 
 /** Query and hash keys that carry auth or referral data. */
-export const SCRUBBED_KEYS = [
+const SCRUBBED_KEYS = [
   'code',
   'token_hash',
   'type',
@@ -23,7 +23,7 @@ export const SCRUBBED_KEYS = [
   'provider_token',
 ] as const;
 
-export type ScrubbedKey = (typeof SCRUBBED_KEYS)[number];
+type ScrubbedKey = (typeof SCRUBBED_KEYS)[number];
 export type AuthParams = Partial<Record<ScrubbedKey, string>>;
 
 interface LocationLike { pathname: string; search: string; hash: string }

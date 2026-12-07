@@ -52,7 +52,7 @@ function AllocDonut() {
 }
 
 // ── Props ─────────────────────────────────────────────────────────────────────
-export interface LandingPageProps {
+interface LandingPageProps {
   onEnter: () => void;
   onDemo?: () => void;
   /** Show the "Continue as guest" wording and a Sign in link. Defaults to the

@@ -102,7 +102,7 @@ export function parseEmpowerCsv(csvText: string, accountId: string): CsvParseRes
 // derives its input list from SUPPORTED_EMPOWER_CLASSES so it can never offer
 // a class the adapter can't emit. Completing coverage for the remaining 13
 // hierarchy sub-classes is a data decision tracked in #118.
-export type SupportedEmpowerClass =
+type SupportedEmpowerClass =
   | 'US_TOTAL_MARKET'
   | 'DEVELOPED_INTL'
   | 'EMERGING_INTL'

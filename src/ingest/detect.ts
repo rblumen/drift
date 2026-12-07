@@ -14,7 +14,7 @@
 //   "Account Number" + "Current Value" → fidelity
 //   first cell "Holding"           → empower  (transposed layout)
 
-export type DetectedFormat =
+type DetectedFormat =
   | 'schwab' | 'fidelity' | 'vanguard' | 'etrade' | 'merrill' | 'empower';
 
 export function detectFormat(csvText: string): DetectedFormat | null {

@@ -12,7 +12,7 @@ import { useSession } from '../sync/session';
 /** True once a session is confirmed. While it is still loading we show the
  *  guest wording only if the visitor is a guest, so a returning signed-in user
  *  never sees a promise that is false for them: 'loading' counts as signed in. */
-export function useIsSignedInOrLoading(): boolean {
+function useIsSignedInOrLoading(): boolean {
   return useSession().status !== 'guest';
 }
 

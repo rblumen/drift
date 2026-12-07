@@ -265,7 +265,7 @@ export const AC_SHORT_LABEL: Record<string, string> = {
   CASH:             'Cash',
 };
 
-export type FamilyWeights = Record<AllocationFamily, number>;
+type FamilyWeights = Record<AllocationFamily, number>;
 
 // Cash appears as a sixth spoke/bar only when its weight in either series is
 // material; below this it is folded away (design: > 0.5%).

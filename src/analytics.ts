@@ -6,7 +6,7 @@
 // the second layer, and it also keeps the sign-in pages' existence and any
 // future query parameters out of analytics.
 
-export interface AnalyticsEventLike {
+interface AnalyticsEventLike {
   url: string;
 }
 

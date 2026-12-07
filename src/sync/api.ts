@@ -98,7 +98,7 @@ interface RawPortfolio {
 
 const PORTFOLIO_COLUMNS = 'id, household_id, name, state, revision, updated_by, updated_at';
 
-export function toPortfolioRow(raw: RawPortfolio): PortfolioRow {
+function toPortfolioRow(raw: RawPortfolio): PortfolioRow {
   return {
     id: raw.id,
     householdId: raw.household_id,
@@ -206,14 +206,6 @@ export async function savePortfolio(
   if (raw?.status === 'ok' && raw.revision != null) return { status: 'ok', revision: Number(raw.revision) };
   if (raw?.status === 'conflict' && raw.portfolio) return { status: 'conflict', portfolio: toPortfolioRow(raw.portfolio) };
   throw new SyncApiError('unexpected_response', false);
-}
-
-export async function renamePortfolio(client: SupabaseClient, portfolioId: string, name: string): Promise<void> {
-  await run(() => client.rpc('rename_portfolio', { p_portfolio_id: portfolioId, p_name: name }));
-}
-
-export async function deletePortfolio(client: SupabaseClient, portfolioId: string): Promise<void> {
-  await run(() => client.rpc('delete_portfolio', { p_portfolio_id: portfolioId }));
 }
 
 /** Follow one portfolio's row (Realtime postgres_changes; RLS decides who

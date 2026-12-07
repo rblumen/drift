@@ -17,7 +17,7 @@ import { RailPrivacyNote } from './privacyCopy';
 import { IconDownload, IconUpload, IconX, IconCheck, IconInfo } from './icons';
 import { AccountMenu } from './account/AccountMenu';
 
-export type RailTab = 'overview' | 'accounts' | 'positions' | 'classify' | 'strategy' | 'results';
+type RailTab = 'overview' | 'accounts' | 'positions' | 'classify' | 'strategy' | 'results';
 
 /** Per-tab derived status the rail renders in the right slot. */
 export interface RailStep {
