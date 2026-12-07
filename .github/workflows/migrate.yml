@@ -8,6 +8,11 @@ name: Migrate database
 # Production environment requires the owner's approval and runs from main
 # only, so its secret is released only after that approval.
 #
+# Both environments run from main only (checked in the first steps below),
+# so SQL that hasn't been reviewed and merged never reaches either database.
+# That check lives in this file, which a branch can edit, so the `staging`
+# environment also needs a "main only" deployment-branch rule (runbook §7).
+#
 # Run with dry_run first: it lists the migrations that would be applied and
 # changes nothing.
 
@@ -47,6 +52,12 @@ jobs:
         if: inputs.environment == 'production' && github.ref != 'refs/heads/main'
         run: |
           echo "::error::Production migrations run from main only (this run: $GITHUB_REF)."
+          exit 1
+
+      - name: Staging runs from main only
+        if: inputs.environment == 'staging' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Staging migrations run from main only (this run: $GITHUB_REF); merge the change first."
           exit 1
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
