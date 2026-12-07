@@ -124,6 +124,18 @@ describe('useLinking', () => {
     expect(latest.message).toEqual({ text: 'You synced a moment ago. Try again in a minute.', tone: 'warn' });
   });
 
+  it('a sync that worked is good news; a partial or failed one warns (#315)', async () => {
+    await render();
+    await act(async () => { await latest.sync(); });
+    expect(latest.message).toEqual({ text: 'Synced 1 of 1 account.', tone: 'ok' });
+    api.syncNow.mockResolvedValue({ ...OK_RUN, run: { ...OK_RUN.run, status: 'partial', error_code: 'time_budget', accounts_total: 3 } });
+    await act(async () => { await latest.sync(); });
+    expect(latest.message).toEqual({ text: 'Synced 1 of 3 accounts. Some accounts will sync next time.', tone: 'warn' });
+    api.syncNow.mockResolvedValue({ ...OK_RUN, run: { ...OK_RUN.run, status: 'error', error_code: 'needs_reauth', accounts_synced: 0 } });
+    await act(async () => { await latest.sync(); });
+    expect(latest.message).toEqual({ text: 'Synced 0 of 1 account. A connection needs to be reconnected.', tone: 'warn' });
+  });
+
   it('on demand only: never automatic, but back from the portal it syncs once', async () => {
     api.fetchOwnAccounts.mockResolvedValue([own({ lastSyncedAt: null })]);
     await render({ autoSync: false });

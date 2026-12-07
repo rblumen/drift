@@ -19,13 +19,15 @@ import {
 import { getSupabase } from './supabaseClient';
 import type { LinkedState } from './useLinkedData';
 
+export type LinkingMessage = { text: string; tone: 'ok' | 'warn' };
+
 export interface Linking {
   available: boolean;
   connections: Connection[];
   accounts: OwnAccount[];
   /** The action running, if any. */
   busy: string | null;
-  message: { text: string; tone: 'ok' | 'warn' } | null;
+  message: LinkingMessage | null;
   connect: (reconnect?: string) => Promise<void>;
   sync: () => Promise<void>;
   /** Use a linked account in this portfolio, feeding `target`. */
@@ -96,16 +98,19 @@ export function useLinking(o: Options): Linking {
     await Promise.allSettled([load(client), latest.current.linked.refresh()]);
   }, [load]);
 
-  /** One action at a time. True when it finished. */
-  const act = useCallback(async (what: string, fn: (client: SupabaseClient) => Promise<string | null>): Promise<boolean> => {
+  /** One action at a time. True when it finished. Text alone is good news; a
+   *  message carries its own tone. */
+  const act = useCallback(async (
+    what: string, fn: (client: SupabaseClient) => Promise<string | LinkingMessage | null>,
+  ): Promise<boolean> => {
     if (busyRef.current) return false;
     busyRef.current = true;
     const at = scopeRef.current;
     setBusy(what);
     setMessage(null);
     try {
-      const text = await fn(await getSupabase());
-      if (text !== null && at === scopeRef.current) setMessage({ text, tone: 'ok' });
+      const said = await fn(await getSupabase());
+      if (said !== null && at === scopeRef.current) setMessage(typeof said === 'string' ? { text: said, tone: 'ok' } : said);
       return true;
     } catch (err) {
       const text = err instanceof PartlyDone ? err.text : errorText(toSyncError(err).code);
@@ -128,7 +133,8 @@ export function useLinking(o: Options): Linking {
       throw err;
     }
     await done(client);
-    return runText(run);
+    // A partial or failed run is not a success (#315).
+    return { text: runText(run), tone: run.status === 'ok' ? 'ok' : 'warn' } satisfies LinkingMessage;
   }), [act, done]);
 
   // First load, then one sync if it is due (or the portal just sent us back).
