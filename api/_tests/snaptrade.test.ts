@@ -227,6 +227,7 @@ function setup(opts: { user?: string; mode?: 'personal' | null; db?: Partial<Lin
     upsert: vi.fn(async () => ({ loginIds: [], accountIds: [], missing: 0, removing: [], overdue: [] })),
     replaceHoldings: vi.fn(async () => true),
     deleteLogin: vi.fn(async () => true),
+    finishSync: vi.fn(async () => {}),
     ...opts.writer,
   };
   const writerFor = vi.fn((_userId: string) => writer);
@@ -527,9 +528,13 @@ describe('brokerageWriter', () => {
     expect(calls[0][1].p_listed_at).toBe('t');
     expect(await w.replaceHoldings('a1', [], '2026-12-01T00:00:00Z', false)).toBe(true);
     expect(await w.deleteLogin(LOGIN)).toBe(true);
+    await w.finishSync(7, 'partial', 1, 6, 'time_budget');
     expect(calls.map(([fn, a]) => [fn, a.p_user_id])).toEqual([
-      ['upsert_brokerage_data', OWNER], ['replace_holdings', OWNER], ['delete_brokerage_login', OWNER],
+      ['upsert_brokerage_data', OWNER], ['replace_holdings', OWNER], ['delete_brokerage_login', OWNER], ['finish_sync', OWNER],
     ]);
+    expect(calls[3][1]).toEqual({
+      p_user_id: OWNER, p_run_id: 7, p_status: 'partial', p_accounts_synced: 1, p_snaptrade_calls: 6, p_error_code: 'time_budget',
+    });
     expect(calls[1][1].p_complete).toBe(false);
     expect(calls[0][1].p_accounts).toEqual([{ id: 'a1', login_id: LOGIN, institution: 'A', name: null, account_type: null, mask: null }]);
   });
@@ -541,6 +546,7 @@ describe('brokerageWriter', () => {
     ['42501', 'permission denied for function replace_holdings', '503 db_unavailable'],
     ['42501', undefined, '503 db_unavailable'],
     ['22023', 'x', '400 invalid_request'], ['22007', 'x', '400 invalid_request'], ['08006', 'x', '503 db_unavailable'],
+    ['P0001', 'sync_cooldown', '429 sync_cooldown'], ['P0001', 'something else', '503 db_unavailable'],
   ])('maps database error %s %s to %s', async (code, message, expected) => {
     const w = brokerageWriter(OWNER, async () => ({ data: null, error: { code, message } }));
     expect(await httpCode(w.deleteLogin(LOGIN))).toBe(expected);

@@ -168,8 +168,9 @@ insert into public.holdings (linked_account_id, security_id, ticker, kind, units
   ('acct-tess-1', 'SEC-1', 'TEST1', 'etf', 10, 1000, now()),
   ('acct-tess-2', 'SEC-1', 'TEST1', 'etf', 10, 1000, now());
 
-insert into public.sync_runs (user_id, trigger, lease_expires_at, status) values
-  ('a0000000-0000-4000-8000-000000000041', 'manual', now() + interval '2 minutes', 'ok');
+-- Started an hour ago, so begin_sync's cooldown (20261207120000) doesn't apply.
+insert into public.sync_runs (user_id, trigger, started_at, lease_expires_at, status) values
+  ('a0000000-0000-4000-8000-000000000041', 'manual', now() - interval '1 hour', now() - interval '58 minutes', 'ok');
 
 insert into public.portfolio_snapshots (portfolio_id, snapshot_date, taken_at, source, classes, in_band, engine_sha) values
   ('c0000000-0000-4000-8000-000000000041', '2026-11-27', now(), 'cron', '{}', true, 'test-sha');
@@ -290,7 +291,7 @@ from (values
   ('map_account',        $$public.map_account('acct-tess-1', 'c0000000-0000-4000-8000-000000000041', 'acct-a')$$),
   ('set_account_owners', $$public.set_account_owners('acct-tess-1', 'b0000000-0000-4000-8000-000000000041', '{}')$$),
   ('begin_sync',         $$public.begin_sync('manual')$$),
-  ('finish_sync',        $$public.finish_sync(1, 'ok')$$),
+  -- finish_sync is server-only since 20261207120000 (no longer a user RPC).
   ('require_session',    $$public.require_session()$$)
 ) as f(fn, sql)
 cross join (values ('aal1'), (null)) as s(aal)

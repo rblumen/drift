@@ -525,6 +525,27 @@ describe('POST /api/v1/snaptrade/sync', () => {
     expect(await setup({ db: blind, clock }).sync()).toMatchObject({ status: 200, body: { run: { status: 'ok' }, accounts: null, holdings: null } });
   });
 
+  it('429 sync_cooldown when the previous run started too recently, before any SnapTrade call', async () => {
+    const clock = { now: T0 };
+    const db = new FakeDb(clock);
+    db.beginSync = async () => { throw dbError({ code: 'P0001', message: 'sync_cooldown' }); };
+    const { sync, api } = setup({ db, clock });
+    const res = await sync({ trigger: 'auto_on_open' });
+    expect(res).toMatchObject({ status: 429, body: { error: 'sync_cooldown' } });
+    expect(res.log).toContain('sync_cooldown');
+    expect(api.listConnections).not.toHaveBeenCalled();
+    expect(api.listAccounts).not.toHaveBeenCalled();
+    expect(db.runs).toEqual([]);
+  });
+
+  it('finishes the run through the server writer, for the verified caller', async () => {
+    const clock = { now: T0 };
+    const db = new FakeDb(clock);
+    const finish = vi.spyOn(db, 'finishSync');
+    await setup({ db, clock }).sync();
+    expect(finish).toHaveBeenCalledWith(1, 'ok', 2, 6, null);
+  });
+
   it('no accounts is a clean, empty sync', async () => {
     const { sync } = setup({ accounts: [], connections: [] });
     const res = await sync();
@@ -557,6 +578,20 @@ describe('supabaseSyncDb.stored', () => {
     } as unknown as Parameters<typeof supabaseSyncDb>[0];
     const out = await supabaseSyncDb(client).stored(OWNER);
     expect(new Set(out.holdings.map(h => h.security_id)).size).toBe(total);
+  });
+});
+
+describe('supabaseSyncDb.beginSync', () => {
+  it('maps the cooldown to 429 sync_cooldown, with no database text', async () => {
+    const rpc = vi.fn(async () => ({ data: null, error: { code: 'P0001', message: 'sync_cooldown' } }));
+    const client = { rpc } as unknown as Parameters<typeof supabaseSyncDb>[0];
+    await expect(supabaseSyncDb(client).beginSync('manual', null)).rejects.toMatchObject({ status: 429, code: 'sync_cooldown' });
+    expect(rpc).toHaveBeenCalledWith('begin_sync', { p_trigger: 'manual', p_portfolio_id: null });
+  });
+
+  it('no longer offers finish_sync as the caller', () => {
+    const db = supabaseSyncDb({} as Parameters<typeof supabaseSyncDb>[0]);
+    expect('finishSync' in db).toBe(false);
   });
 });
 

@@ -18,7 +18,7 @@ const THIS_FILE = 'api/_tests/guards.test.ts';
 const ADMIN_IMPORT_ALLOWLIST = new Set<string>([
   'api/_lib/rateLimit.ts',
   'api/v1/waitlist.ts',
-  // Synced brokerage rows are server-written (D7); three narrow functions only.
+  // Synced brokerage rows and sync runs are server-written (D7); four narrow functions only.
   'api/_lib/brokerageWriter.ts',
 ]);
 
@@ -109,10 +109,10 @@ describe('API guardrails', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('brokerageWriter uses the secret key only for its three functions', () => {
+  it('brokerageWriter uses the secret key only for its four functions', () => {
     const src = read(join(ROOT, 'api/_lib/brokerageWriter.ts'));
     expect([...src.matchAll(/\bcall\(\s*['"`](\w+)['"`]/g)].map(m => m[1]).sort())
-      .toEqual(['delete_brokerage_login', 'replace_holdings', 'upsert_brokerage_data']);
+      .toEqual(['delete_brokerage_login', 'finish_sync', 'replace_holdings', 'upsert_brokerage_data']);
     expect([...src.matchAll(/supabaseAdmin\(\)\.(\w+)/g)].map(m => m[1])).toEqual(['rpc']);
     expect(src.match(/\brpc\(/g)).toHaveLength(2); // the default, and the one call inside call()
   });
@@ -127,6 +127,13 @@ describe('API guardrails', () => {
     expect(del).toBeGreaterThan(check);
     expect(src).toMatch(/ownsLogin\(link\.userId, id\)/);
     expect(src).toMatch(/listConnections\(\)/);
+  });
+
+  it('the sync route finishes runs only through the server writer', () => {
+    const src = read(join(ROOT, 'api/v1/snaptrade/sync.ts'));
+    expect(src).not.toMatch(/rpc\(\s*['"`]finish_sync/);
+    expect(src.match(/\.finishSync\(/g)?.length).toBeGreaterThan(0);
+    expect(src.match(/\b(\w+(?:\.\w+)?)\.finishSync\(/g)?.every(m => m.startsWith('link.writer.'))).toBe(true);
   });
 
   it('the health route does not touch the secret key', () => {

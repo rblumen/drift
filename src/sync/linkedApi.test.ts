@@ -152,6 +152,7 @@ describe('snaptrade routes', () => {
 
   it.each([
     [409, { error: 'sync_in_progress' }, 'sync_in_progress', true],
+    [429, { error: 'sync_cooldown' }, 'sync_cooldown', true],
     [403, { error: 'linking_unavailable' }, 'linking_unavailable', false],
     [503, { error: 'snaptrade_rate_limited' }, 'snaptrade_rate_limited', true],
     [504, '<html>', 'http_504', true],

@@ -3,8 +3,10 @@
 // Signed-in users can read these rows but not write them, so the server writes
 // them. The key can do far more than that, so its use here is kept narrow:
 //   * this file is the only linking code that may import supabaseAdmin
-//     (api/_tests/guards.test.ts), and it calls exactly three functions, each of
-//     which checks ownership in the database;
+//     (api/_tests/guards.test.ts), and it calls exactly four functions, each of
+//     which checks ownership in the database: the three brokerage writes, and
+//     finish_sync, which ends the user's sync run (so a user can't end their own
+//     lease through the Data API and start again at once);
 //   * `userId` must come from the caller's verified token (linkingContext),
 //     never from a request body.
 // Reads, and everything else, act as the caller under RLS.
@@ -34,6 +36,8 @@ export interface BrokerageWriter {
   replaceHoldings(accountId: string, rows: HoldingRow[], asOf: string, complete: boolean): Promise<boolean>;
   /** Removes a login; true when a row was deleted. */
   deleteLogin(loginId: string): Promise<boolean>;
+  /** Ends one of the user's running sync runs. Counts and a fixed code only. */
+  finishSync(runId: number, status: 'ok' | 'partial' | 'error', accountsSynced: number, snaptradeCalls: number, errorCode: string | null): Promise<void>;
 }
 
 type Rpc = (fn: string, args: Record<string, unknown>) =>
@@ -83,6 +87,12 @@ export function brokerageWriter(
     },
     async deleteLogin(loginId) {
       return (await call('delete_brokerage_login', { p_login_id: loginId })) === true;
+    },
+    async finishSync(runId, status, accountsSynced, snaptradeCalls, errorCode) {
+      await call('finish_sync', {
+        p_run_id: runId, p_status: status, p_accounts_synced: accountsSynced,
+        p_snaptrade_calls: snaptradeCalls, p_error_code: errorCode,
+      });
     },
   };
 }
