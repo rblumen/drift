@@ -1453,20 +1453,44 @@ export function rebalance(
   // Step 6 — Derive per-account effective allowed classes.
   //           Priority: allowedAssetClasses (explicit) > availableTickers (derived) > unrestricted.
   //           Only for non-locked accounts (locked accounts don't participate).
+  //
+  //           Restrictions are matched through the class hierarchy (#303): a list
+  //           written at the parent level (the UI's default 401k list allows
+  //           FIXED_INCOME, DEVELOPED_INTL) also allows that parent's children, so
+  //           child-level targets can still land there, and an allowed child also
+  //           allows its parent. Only one hop each way — allowing a child does not
+  //           allow its siblings. A ticker on the fund menu contributes its class
+  //           and, for a blended fund, every class in its decomposition.
   const nonLockedAccounts = accounts.filter(a => !a.locked);
+  const withHierarchy = (classes: Iterable<AssetClass>): Set<AssetClass> => {
+    const listed = [...classes];
+    const out = new Set(listed);
+    for (const ac of listed) {
+      for (const child of childrenOf(ac)) out.add(child);
+      const parent = PARENT_CLASS[ac];
+      if (parent) out.add(parent);
+    }
+    return out;
+  };
   const effectiveAllowed: Record<string, Set<AssetClass>> = {};
   for (const acct of nonLockedAccounts) {
     if (acct.allowedAssetClasses !== undefined) {
-      effectiveAllowed[acct.id] = new Set(acct.allowedAssetClasses);
+      effectiveAllowed[acct.id] = withHierarchy(acct.allowedAssetClasses);
     } else if (acct.availableTickers === undefined) {
       effectiveAllowed[acct.id] = new Set(ALL_ASSET_CLASSES);
     } else {
-      const allowed = new Set<AssetClass>();
+      const listed = new Set<AssetClass>();
       for (const ticker of acct.availableTickers) {
         const ac = classify(ticker);
-        if (ac !== null) allowed.add(ac);
+        if (ac !== null) listed.add(ac);
+        const decomp = decompositions[ticker.toUpperCase()];
+        if (decomp) {
+          for (const [dac, w] of Object.entries(decomp) as [AssetClass, number][]) {
+            if (w > 0) listed.add(dac);
+          }
+        }
       }
-      effectiveAllowed[acct.id] = allowed;
+      effectiveAllowed[acct.id] = withHierarchy(listed);
     }
   }
 

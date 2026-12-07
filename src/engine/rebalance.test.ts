@@ -2114,6 +2114,22 @@ describe('Goal 4: blended-fund sells â€” issue #40', () => {
       const r = rebalance(accts, positions, AGGRESSIVE, {}, TDF, 0, 0);
       expect(near(accountSum(r.trades, 'k401'), 0, 5)).toBe(true);
     });
+
+    // Moved here from 'drawdown over-sell with in-place compensation' (#303): that
+    // fixture only over-sold because the fund's own bond slice was wrongly treated
+    // as unholdable. Here the over-sell is real: halving the fund to trim
+    // developed intl and bonds also sells large cap the household wants more of.
+    it('pairs every FDKLX-forced over-sell with a compensating buy', () => {
+      const r = rebalance(accts, positions, AGGRESSIVE, {}, TDF, 0, 0);
+      const sellFromFund = r.trades
+        .filter(t => t.assetClass === 'US_LARGE_CAP' && t.forceTicker === 'FDKLX')
+        .reduce((s, t) => s + -t.deltaUsd, 0);
+      const compensatingBuy = r.trades
+        .filter(t => t.assetClass === 'US_LARGE_CAP' && (t.excludeTickers ?? []).includes('FDKLX'))
+        .reduce((s, t) => s + t.deltaUsd, 0);
+      expect(sellFromFund).toBeGreaterThan(0);
+      expect(near(compensatingBuy, sellFromFund, 5)).toBe(true);
+    });
   });
 
   describe('drawdown over-sell with in-place compensation', () => {
@@ -2136,20 +2152,23 @@ describe('Goal 4: blended-fund sells â€” issue #40', () => {
       expect(near(accountSum(r.trades, 'k401'), -2_000, 5)).toBe(true);
     });
 
-    it('pairs every FDKLX-forced over-sell with a compensating buy', () => {
+    // #303: FDKLX is on the fund menu, so the 401k can hold every class in it,
+    // bonds included. This test used to assert over-sell/buy-back pairing: with
+    // the bond slice wrongly treated as unholdable, the RMD sold 90% of the fund
+    // (large cap -54,120 / developed -27,060 / bonds -9,020) and bought most of it
+    // back, landing at 66/33/1. The RMD is now a proportional 2% sale that keeps
+    // the account on target. Pairing coverage moved to the drift-triggered
+    // describe above.
+    it('raises the RMD with a proportional fund sale, with no over-sell or buy-back (#303)', () => {
       const r = rebalance(accts, positions, SIMPLE_STRAT, {}, TDF, 0, 0);
-      for (const ac of ['US_LARGE_CAP', 'DEVELOPED_INTL'] as const) {
-        const sellFromFund = r.trades
-          .filter(t => t.accountId === 'k401' && t.assetClass === ac && t.forceTicker === 'FDKLX')
-          .reduce((s, t) => s + -t.deltaUsd, 0);
-        const compensatingBuy = r.trades
-          .filter(t => t.accountId === 'k401' && t.assetClass === ac && (t.excludeTickers ?? []).includes('FDKLX'))
-          .reduce((s, t) => s + t.deltaUsd, 0);
-        // The forced sell on a non-binding sub-class always exceeds the engine's
-        // residual demand (which is 0 here â€” engine wasn't trying to sell US_LC).
-        // The full forced amount should be compensated by a matching buy.
-        expect(near(compensatingBuy, sellFromFund, 5)).toBe(true);
-      }
+      const fundSell = (ac: AssetClass) => r.trades
+        .filter(t => t.assetClass === ac && t.forceTicker === 'FDKLX')
+        .reduce((s, t) => s + t.deltaUsd, 0);
+      expect(near(fundSell('US_LARGE_CAP'), -1_200, 5)).toBe(true);
+      expect(near(fundSell('DEVELOPED_INTL'), -600, 5)).toBe(true);
+      expect(near(fundSell('FIXED_INCOME'), -200, 5)).toBe(true);
+      expect(r.trades.some(t => t.deltaUsd > 0.01)).toBe(false);
+      expect(r.projectedWeights.FIXED_INCOME).toBeCloseTo(0.10, 4);
     });
 
     it('does not emit BLENDED_FUND_OVERSELL when compensation succeeds', () => {
