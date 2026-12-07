@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Sign out everywhere** (signed-in alpha) — Profile & security now offers "Sign out everywhere" next to "Sign out". It signs out every device and browser signed in to your account, not just this one. Like a normal sign-out, it first saves any changes still on their way to your account and removes this browser's copy of your portfolio. Sign out in the account menu still signs out this device only.
+
 ### Fixed
 
 - **Signed-out sessions stop working right away** (signed-in alpha) — once a device signs out, its sign-in can no longer read or change your Drift account or your brokerage connections, instead of lasting until it would have expired on its own (up to an hour). A device whose session has ended this way is sent to sign in again rather than retrying. Guest mode is unchanged.

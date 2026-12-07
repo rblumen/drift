@@ -376,6 +376,18 @@ describe('profile page', () => {
     go.mockRestore();
   });
 
+  it('signs out everywhere: every session of the account ends', async () => {
+    await signedIn();
+    await render(<ProfilePage />);
+    expect(container.textContent).toMatch(/also signs out your other devices and browsers/);
+    const go = vi.spyOn(afterSignOut, 'go').mockImplementation(() => {});
+    await click('Sign out everywhere');
+    expect(client.auth.signOut).toHaveBeenCalledWith({ scope: 'global' });
+    expect(client.auth.signOut).not.toHaveBeenCalledWith({ scope: 'local' });
+    expect(go).toHaveBeenCalled();
+    go.mockRestore();
+  });
+
   it('has a visible way back to the app', async () => {
     await signedIn();
     await render(<ProfilePage />);
