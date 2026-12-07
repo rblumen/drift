@@ -8,6 +8,7 @@ import {
   yahooCalendarUrl,
 } from './ics';
 import { IconClock, IconCalendar, IconChevronDown } from './icons';
+import { GuestOnly } from './privacyCopy';
 
 interface Props {
   reminder: Reminder;
@@ -177,7 +178,8 @@ export function ReminderPanel({ reminder, setReminder }: Props) {
 
       {!status && (
         <p className="text-xs text-gray-500 mb-3">
-          Set a date to remind yourself when to check drift again. Stored locally — no account required.
+          Set a date to remind yourself when to check drift again.{' '}
+          <GuestOnly signedIn="Saved with your portfolio to your Drift account.">Stored locally — no account required.</GuestOnly>
         </p>
       )}
 
