@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-06
+
 ### Added
 
 - **Server groundwork for brokerage linking** ([#286](https://github.com/rblumen/drift/issues/286), signed-in alpha) — new endpoints open SnapTrade's connection page for a read-only link (or to reconnect a lapsed one), list your brokerage connections with their status, and remove a connection along with its accounts and holdings: a sync does not bring it back while SnapTrade finishes deleting it. If you use an authenticator app, these endpoints need its code too. Only the server can write synced accounts and holdings. Linking is limited to the developer's own account during the alpha and is switched off on preview builds, so no real brokerage data reaches the test database. Nothing in the app uses these endpoints yet, and guest mode is unchanged.
@@ -262,7 +264,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - All computation is client-side — no backend, no network calls, no telemetry.
 - Synthetic fixtures only; real financial data is git-ignored.
 
-[Unreleased]: https://github.com/rblumen/drift/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/rblumen/drift/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/rblumen/drift/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/rblumen/drift/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/rblumen/drift/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/rblumen/drift/compare/v0.4.0...v0.5.0
