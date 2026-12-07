@@ -6,15 +6,19 @@ on:
   pull_request:
     branches: [main]
 
+# Read-only token for every job; nothing here writes to the repo, PRs or packages.
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Build & test
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           # Vite 8 requires Node ^20.19.0 || >=22.12.0. Pin to 22 for a clear
           # margin above the minimum (also satisfies Vitest 4's Node range).
@@ -65,7 +69,7 @@ jobs:
     timeout-minutes: 20
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # The Supabase CLI is installed only in this job, not as an npm
       # dependency, so other builds don't download it.
