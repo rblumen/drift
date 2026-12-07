@@ -11,7 +11,7 @@
 -->
 <script type="application/json" id="roadmap-data">
 {
-  "updated": "2026-12-03",
+  "updated": "2026-12-06",
   "repo": "https://github.com/rblumen/drift",
   "goal": "Drift v1.0: sign-in, cross-device sync, brokerage linking and shared households, while guest mode keeps working with no signup.",
   "phases": [
@@ -72,7 +72,7 @@
         { "text": "Server foundation: server-only writes, SnapTrade client, connect and connections", "done": true, "ref": "PR 287" },
         { "text": "Sync: leases, time budget, partial runs, needs re-authentication", "done": true, "ref": "PR 288" },
         { "text": "Client data: engine runs on composed positions", "done": true, "ref": "PR 291" },
-        { "text": "Linked accounts UI in the Positions tab", "done": false, "ref": "PR 293" }
+        { "text": "Linked accounts UI in the Positions tab", "done": true, "ref": "PR 293" }
       ],
       "landmark": {
         "label": "Personal linking",
@@ -81,7 +81,7 @@
         "needs": [
           { "text": "M4 released to production; you sign in there", "owner": "you", "done": true },
           { "text": "SnapTrade Personal key in Vercel env vars (Production only)", "owner": "you", "done": true },
-          { "text": "Linking built: connect, assign, sync, map, reconnect", "owner": "agent" },
+          { "text": "Linking built: connect, assign, sync, map, reconnect", "owner": "agent", "done": true },
           { "text": "Link → assign → sync → map → rebalance works with your real brokerages", "owner": "you" }
         ]
       } },
