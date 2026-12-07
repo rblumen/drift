@@ -85,6 +85,7 @@ insert into tests.actors (name, id) values
   ('pending', 'a0000000-0000-4000-8000-000000000043');
 
 -- Switch to an actor's role and JWT claims (aal null = no aal claim at all).
+-- session_id is the actor's user ID, a live session the fixture adds.
 create function tests.act_as(p_actor text, p_aal text) returns void language plpgsql as $$
 declare
   v_id uuid;
@@ -92,7 +93,7 @@ begin
   select a.id into strict v_id from tests.actors a where a.name = p_actor;
   perform set_config(
     'request.jwt.claims',
-    json_strip_nulls(json_build_object('sub', v_id, 'role', 'authenticated', 'aal', p_aal))::text,
+    json_strip_nulls(json_build_object('sub', v_id, 'role', 'authenticated', 'aal', p_aal, 'session_id', v_id))::text,
     true
   );
   perform set_config('request.jwt.claim.sub', v_id::text, true);
@@ -127,6 +128,8 @@ $$;
 -- ---------------------------------------------------------------------------
 insert into auth.users (id, email)
 select a.id, a.name || '@example.test' from tests.actors a;
+insert into auth.sessions (id, user_id)
+select a.id, a.id from tests.actors a;
 
 insert into public.households (id, name, created_by) values
   ('b0000000-0000-4000-8000-000000000041', 'Tess', 'a0000000-0000-4000-8000-000000000041'),
@@ -292,7 +295,11 @@ from (values
   ('set_account_owners', $$public.set_account_owners('acct-tess-1', 'b0000000-0000-4000-8000-000000000041', '{}')$$),
   ('begin_sync',         $$public.begin_sync('manual')$$),
   -- finish_sync is server-only since 20261207121100 (no longer a user RPC).
-  ('require_session',    $$public.require_session()$$)
+  ('require_session',    $$public.require_session()$$),
+  ('deletion_blockers',  $$public.deletion_blockers()$$),
+  ('set_member_role',    $$public.set_member_role('b0000000-0000-4000-8000-000000000041', 'a0000000-0000-4000-8000-000000000041', 'owner')$$),
+  ('delete_household',   $$public.delete_household('b0000000-0000-4000-8000-000000000041')$$),
+  ('accept_invite',      $$public.accept_invite(repeat('a', 64))$$)
 ) as f(fn, sql)
 cross join (values ('aal1'), (null)) as s(aal)
 order by f.fn, s.aal nulls first;

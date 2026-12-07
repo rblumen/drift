@@ -68,4 +68,22 @@ describe('session store', () => {
     expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
     expect(getSessionState()).toEqual({ status: 'guest' });
   });
+
+  it("signOut('global') asks Auth to end every session", async () => {
+    const { client, auth } = fakeClient(SESSION);
+    resetSessionForTests({ getClient: async () => client, hasStored: () => true });
+    await startSession();
+    await signOut('global');
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: 'global' });
+    expect(getSessionState()).toEqual({ status: 'guest' });
+  });
+
+  it('a sign-out Auth refuses (say, offline) throws and keeps the session', async () => {
+    const { client, auth } = fakeClient(SESSION);
+    auth.signOut.mockResolvedValueOnce({ error: new Error('offline') } as never);
+    resetSessionForTests({ getClient: async () => client, hasStored: () => true });
+    await startSession();
+    await expect(signOut('global')).rejects.toThrow('offline');
+    expect(getSessionState()).toMatchObject({ status: 'signedIn' });
+  });
 });

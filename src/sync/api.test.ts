@@ -16,6 +16,20 @@ describe('toSyncError', () => {
     expect(toSyncError({ code: '22023', message: 'invalid_state' })).toMatchObject({ code: 'invalid_state', transient: false });
   });
 
+  it('a signed-out or revoked session is permanent: sign in again, never a retry loop', async () => {
+    // private.require_uid() raises this when the token's session no longer exists
+    // (20261207121000_require_live_session.sql).
+    expect(toSyncError({ code: '42501', message: 'not_authenticated' })).toMatchObject({ code: 'not_authenticated', transient: false });
+    expect(toSyncError({ code: '42501', message: 'mfa_required' })).toMatchObject({ code: 'mfa_required', transient: false });
+    const client = rpcClient({ data: null, error: { code: '42501', message: 'not_authenticated' } });
+    await expect(savePortfolio(client, 'p1', 0, {}))
+      .rejects.toMatchObject({ code: 'not_authenticated', transient: false });
+  });
+
+  it('does not retry a save the database rejects as too large', () => {
+    expect(toSyncError({ code: '22023', message: 'payload_too_large' })).toMatchObject({ code: 'payload_too_large', transient: false });
+  });
+
   it('retries server-side and token problems', () => {
     expect(toSyncError({ code: '57014', message: 'canceling statement due to statement timeout' })).toMatchObject({ code: '57014', transient: true });
     expect(toSyncError({ code: 'PGRST301', message: 'JWT expired' })).toMatchObject({ transient: true });

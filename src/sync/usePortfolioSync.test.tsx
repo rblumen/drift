@@ -10,7 +10,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { DEFAULT_APP_STATE } from '../store';
 import type { AppState } from '../ingest/schema';
-import { FakeSupabase, settle } from './testkit/fakeSupabase';
+import { FakeSupabase, settle, type FakeClientHandle } from './testkit/fakeSupabase';
 import { resetSessionForTests, startSession } from './session';
 
 const ALEX = 'a0000000-0000-4000-8000-000000000001';
@@ -138,6 +138,38 @@ describe('usePortfolioSync', () => {
     expect(latest!.snapshot).toBeNull();
     // No upload offer, no portfolio created: the empty-looking account is never acted on.
     expect(server.current!.portfolios.size).toBe(0);
+  });
+
+  it('a session signed out elsewhere: the save fails once, nothing retries, and it goes to sign in', async () => {
+    const handles: FakeClientHandle[] = [];
+    getSupabase.mockImplementation(async () => {
+      const handle = server.current!.connect(ALEX);
+      handles.push(handle);
+      return handle.client;
+    });
+    try {
+      await signIn();
+      await render(false);
+      await until(() => latest!.snapshot?.status === 'synced');
+      for (const h of handles) h.sessionEnded = true;
+      state = { ...DEFAULT_APP_STATE, freeCash: 42 };
+      latest!.schedule(state);
+      await act(async () => { await latest!.retry(); });
+      await until(() => navigate.mock.calls.length > 0);
+      expect(latest!.snapshot).toMatchObject({ status: 'error', errorCode: 'not_authenticated' });
+      expect(navigate).toHaveBeenCalledWith('sign-in', { replace: true });
+      const saves = () => handles.flatMap(h => h.calls).filter(c => c === 'save_portfolio').length;
+      const before = saves();
+      await act(async () => { await new Promise(r => setTimeout(r, 200)); });
+      expect(saves()).toBe(before);
+      expect([...server.current!.portfolios.values()][0].revision).toBe(0);
+    } finally {
+      getSupabase.mockImplementation(async () => {
+        const handle = server.current!.connect(ALEX);
+        handle.needsSecondFactor = secondFactor.pending;
+        return handle.client;
+      });
+    }
   });
 
   it('sign-out saves an edit still waiting for the debounce', async () => {

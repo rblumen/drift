@@ -26,6 +26,8 @@ insert into tests.actors (name, id) values
   ('service', null);
 
 -- Switch to an actor's role and JWT claims for the rest of the (sub)transaction.
+-- A signed-in actor's session_id is their user ID, which names the auth.sessions
+-- row the fixture adds (20261207121000_require_live_session.sql).
 create function tests.act_as(p_actor text) returns void language plpgsql as $$
 declare
   v_id uuid;
@@ -39,7 +41,7 @@ begin
     select a.id into strict v_id from tests.actors a where a.name = p_actor;
     v_role := 'authenticated';
   end if;
-  perform set_config('request.jwt.claims', json_build_object('sub', v_id, 'role', v_role)::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_id, 'role', v_role, 'session_id', v_id)::text, true);
   perform set_config('request.jwt.claim.sub', coalesce(v_id::text, ''), true);
   execute format('set local role %I', v_role);
 end;
@@ -106,6 +108,8 @@ $$;
 -- ---------------------------------------------------------------------------
 insert into auth.users (id, email)
 select a.id, a.name || '@example.test' from tests.actors a where a.id is not null;
+insert into auth.sessions (id, user_id)
+select a.id, a.id from tests.actors a where a.id is not null;
 
 insert into public.households (id, name, created_by) values
   ('b0000000-0000-4000-8000-000000000001', 'Alex & Sam', 'a0000000-0000-4000-8000-000000000001'),
@@ -361,7 +365,8 @@ from (values
 cross join (values ('nora', 0), ('fern', 0), ('vic', 1), ('sam', 2), ('alex', 3)) as a(name, rank)
 order by r.label, a.rank;
 
--- Linker-only RPCs: only the linker, and only as editor or above (R4.3).
+-- Linker-only RPCs (R4.3): assign needs the linker as editor or above; unassign
+-- needs the linker with any role (06_household_hardening.sql covers a viewer).
 select is(tests.can(x.actor, x.sql), x.expected, x.label)
 from (values
   ('alex', $$select public.assign_account('acct-alex-private', 'c0000000-0000-4000-8000-000000000001')$$, 'ok', 'assign_account: owner + linker allowed'),
@@ -374,7 +379,7 @@ from (values
   ('sam',  $$select public.unassign_account('acct-sam-joint', 'b0000000-0000-4000-8000-000000000001')$$, 'ok', 'unassign_account: editor + linker allowed'),
   ('sam',  $$select public.unassign_account('acct-alex-joint', 'b0000000-0000-4000-8000-000000000001')$$, '42501', 'unassign_account: editor who is not the linker denied'),
   ('alex', $$select public.unassign_account('acct-sam-joint', 'b0000000-0000-4000-8000-000000000001')$$, '42501', 'unassign_account: owner who is not the linker denied'),
-  ('vic',  $$select public.unassign_account('acct-alex-joint', 'b0000000-0000-4000-8000-000000000001')$$, '42501', 'unassign_account: viewer denied'),
+  ('vic',  $$select public.unassign_account('acct-alex-joint', 'b0000000-0000-4000-8000-000000000001')$$, '42501', 'unassign_account: viewer who is not the linker denied'),
   ('nora', $$select public.unassign_account('acct-alex-joint', 'b0000000-0000-4000-8000-000000000001')$$, '42501', 'unassign_account: non-member denied'),
   ('alex', $$select public.replace_holdings('a0000000-0000-4000-8000-000000000001', 'acct-alex-joint', '[]', now())$$, '42501', 'replace_holdings: alex cannot call it (server only, D7)'),
   ('sam', $$select public.replace_holdings('a0000000-0000-4000-8000-000000000001', 'acct-alex-joint', '[]', now())$$, '42501', 'replace_holdings: sam cannot call it (server only, D7)'),

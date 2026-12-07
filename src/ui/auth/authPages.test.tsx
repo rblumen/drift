@@ -12,6 +12,7 @@ vi.mock('../../sync/supabaseClient', async importOriginal => ({
 }));
 
 import { getSupabase } from '../../sync/supabaseClient';
+import { DEFAULT_APP_STATE } from '../../store';
 import { resetSessionForTests, startSession } from '../../sync/session';
 import { resetCapturedAuthParamsForTests } from '../../sync/urlScrub';
 import SignInPage from './SignInPage';
@@ -223,42 +224,113 @@ describe('sign-in page', () => {
 });
 
 describe('/auth/confirm', () => {
-  async function confirm(query: string) {
+  /** Open the link, then press the button as a person would. */
+  async function confirm(query: string, buttonText = 'Continue') {
+    setPath(`/auth/confirm?${query}`);
+    await render(<AuthConfirmPage />);
+    await click(buttonText);
+  }
+
+  /** Open the link and stop at the confirmation screen. */
+  async function open(query: string) {
     setPath(`/auth/confirm?${query}`);
     await render(<AuthConfirmPage />);
   }
+
+  const BUTTON: Record<string, string> = {
+    email: 'Sign in',
+    invite: 'Accept invitation',
+    recovery: 'Continue',
+    email_change: 'Confirm email change',
+  };
+  const go = (query: string) => {
+    const type = new URLSearchParams(query).get('type') ?? '';
+    return confirm(query, BUTTON[type]);
+  };
 
   it.each([
     ['invite', '/set-password'],
     ['recovery', '/set-password'],
     ['email', '/'],
     ['email_change', '/profile'],
-  ])('type=%s goes to %s', async (type, path) => {
-    await confirm(`token_hash=pkce_abc&type=${type}`);
+  ])('type=%s goes to %s after the button is pressed', async (type, path) => {
+    await go(`token_hash=pkce_abc&type=${type}`);
+    expect(client.auth.verifyOtp).toHaveBeenCalledTimes(1);
     expect(client.auth.verifyOtp).toHaveBeenCalledWith({ token_hash: 'pkce_abc', type });
     expect(window.location.pathname).toBe(path);
   });
 
+  it.each([
+    ['email', 'Finish signing in to Drift', 'Sign in'],
+    ['invite', 'Accept your invitation', 'Accept invitation'],
+    ['recovery', 'Set a new password', 'Continue'],
+    ['email_change', 'Confirm your new email address', 'Confirm email change'],
+  ])('type=%s asks first and does not verify on load', async (type, title, buttonText) => {
+    await open(`token_hash=pkce_${type}&type=${type}`);
+    expect(client.auth.verifyOtp).not.toHaveBeenCalled();
+    expect(container.querySelector('h1')?.textContent).toBe(title);
+    expect(container.textContent).toMatch(/only if you requested this email yourself/);
+    expect(button(buttonText)).toBeTruthy();
+    expect(window.location.pathname).toBe('/auth/confirm');
+    expect(window.location.search).toBe('');
+  });
+
+  it('verifies only after the click, and a double click verifies once', async () => {
+    await open('token_hash=dbl&type=recovery');
+    expect(client.auth.verifyOtp).not.toHaveBeenCalled();
+    await act(async () => {
+      const b = button('Continue');
+      b.click();
+      b.click();
+    });
+    await flush();
+    expect(client.auth.verifyOtp).toHaveBeenCalledTimes(1);
+    expect(window.location.pathname).toBe('/set-password');
+  });
+
+  it('says so when this browser has a saved portfolio or a signed-in session', async () => {
+    await open('token_hash=plain&type=email');
+    expect(container.textContent).not.toMatch(/saved portfolio/);
+    expect(container.textContent).not.toMatch(/already signed in/);
+    act(() => root?.unmount());
+    container.remove();
+
+    localStorage.setItem('rebalancer-v1', JSON.stringify({ ...DEFAULT_APP_STATE, freeCash: 1234 }));
+    try {
+      await open('token_hash=guest&type=email');
+      expect(container.textContent).toMatch(/This browser has a saved portfolio\. Signing in will offer to upload it to your account or replace it\./);
+      expect(client.auth.verifyOtp).not.toHaveBeenCalled();
+    } finally {
+      localStorage.removeItem('rebalancer-v1');
+    }
+    act(() => root?.unmount());
+    container.remove();
+
+    await signedIn();
+    await open('token_hash=again&type=email');
+    expect(container.textContent).toMatch(/already signed in on this browser/);
+  });
+
   it('honors a safe next for sign-in links only', async () => {
-    await confirm('token_hash=t1&type=email&next=%2Fprofile');
+    await go('token_hash=t1&type=email&next=%2Fprofile');
     expect(window.location.pathname).toBe('/profile');
-    await confirm('token_hash=t2&type=email&next=%2F%2Fevil.com');
+    await go('token_hash=t2&type=email&next=%2F%2Fevil.com');
     expect(window.location.pathname).toBe('/');
-    await confirm('token_hash=t3&type=email&next=https%3A%2F%2Fevil.com%2Fprofile');
+    await go('token_hash=t3&type=email&next=https%3A%2F%2Fevil.com%2Fprofile');
     expect(window.location.pathname).toBe('/');
-    await confirm('token_hash=t4&type=recovery&next=%2Fprofile');
+    await go('token_hash=t4&type=recovery&next=%2Fprofile');
     expect(window.location.pathname).toBe('/set-password');
   });
 
   it('a sign-in link for a TOTP user goes to the code prompt', async () => {
     withTotp(client);
-    await confirm('token_hash=t1&type=email');
+    await go('token_hash=t1&type=email');
     expect(window.location.pathname).toBe('/sign-in');
   });
 
   it('an expired or used token says so and offers a new link', async () => {
     client.auth.verifyOtp.mockResolvedValue(fail('otp_expired') as never);
-    await confirm('token_hash=old&type=recovery');
+    await go('token_hash=old&type=recovery');
     expect(window.location.pathname).toBe('/auth/confirm');
     expect(container.textContent).toMatch(/expired or was already used/);
     const link = [...container.querySelectorAll('a')].find(a => a.textContent === 'Request a new link');
@@ -271,7 +343,7 @@ describe('/auth/confirm', () => {
     ['unknown type', 'token_hash=abc&type=sms'],
     ['error from Supabase', 'error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid'],
   ])('%s: no verify call, a clear message', async (_name, query) => {
-    await confirm(query);
+    await open(query);
     expect(client.auth.verifyOtp).not.toHaveBeenCalled();
     expect(container.textContent).toMatch(/expired or was already used/);
   });
@@ -279,12 +351,14 @@ describe('/auth/confirm', () => {
   it('verifies a token once even when React mounts twice', async () => {
     setPath('/auth/confirm?token_hash=once&type=email');
     await render(<StrictMode><AuthConfirmPage /></StrictMode>);
+    expect(client.auth.verifyOtp).not.toHaveBeenCalled();
+    await click('Sign in');
     expect(client.auth.verifyOtp).toHaveBeenCalledTimes(1);
     expect(window.location.pathname).toBe('/');
   });
 
   it('the address bar no longer shows the token', async () => {
-    await confirm('token_hash=secret-ish&type=invite');
+    await open('token_hash=secret-ish&type=invite');
     expect(window.location.search).toBe('');
   });
 });
@@ -372,6 +446,18 @@ describe('profile page', () => {
     const go = vi.spyOn(afterSignOut, 'go').mockImplementation(() => {});
     await click('Sign out');
     expect(client.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+    expect(go).toHaveBeenCalled();
+    go.mockRestore();
+  });
+
+  it('signs out everywhere: every session of the account ends', async () => {
+    await signedIn();
+    await render(<ProfilePage />);
+    expect(container.textContent).toMatch(/also signs out your other devices and browsers/);
+    const go = vi.spyOn(afterSignOut, 'go').mockImplementation(() => {});
+    await click('Sign out everywhere');
+    expect(client.auth.signOut).toHaveBeenCalledWith({ scope: 'global' });
+    expect(client.auth.signOut).not.toHaveBeenCalledWith({ scope: 'local' });
     expect(go).toHaveBeenCalled();
     go.mockRestore();
   });

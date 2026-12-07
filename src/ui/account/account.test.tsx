@@ -8,13 +8,13 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { SessionState } from '../../sync/session';
 
 let session: SessionState = { status: 'guest' };
-const signOut = vi.fn(async () => {});
-vi.mock('../../sync/session', () => ({ useSession: () => session, signOut: () => signOut() }));
+const signOut = vi.fn(async (_scope?: 'local' | 'global') => {});
+vi.mock('../../sync/session', () => ({ useSession: () => session, signOut: (scope?: 'local' | 'global') => signOut(scope) }));
 const navigate = vi.fn();
 vi.mock('../../routes', () => ({ navigate: (...a: unknown[]) => navigate(...a) }));
 
 import { AccountMenu } from './AccountMenu';
-import { afterSignOut } from './SignOutDialog';
+import { afterSignOut, SignOutDialog } from './SignOutDialog';
 import { clearLocalPortfolio, hasUnsyncedLocalEdits, registerSaveBeforeSignOut, saveBeforeSignOut } from '../../sync/localData';
 import { saveState, saveBackup, DEFAULT_APP_STATE } from '../../store';
 import { writeSyncMeta, SYNC_META_KEY } from '../../sync/syncMeta';
@@ -127,6 +127,8 @@ describe('sign out', () => {
     await clickSignOut();
     expect(dialog()).toBeNull();
     expect(signOut).toHaveBeenCalledTimes(1);
+    // The account menu signs out this device only.
+    expect(signOut).toHaveBeenCalledWith('local');
     expect(localStorage.getItem('rebalancer-v1')).toBeNull();
     expect(localStorage.getItem('rebalancer-v1-backups')).toBeNull();
     expect(localStorage.getItem(SYNC_META_KEY)).toBeNull();
@@ -191,6 +193,58 @@ describe('sign out', () => {
     expect(dialog()).toBeNull();
     expect(signOut).not.toHaveBeenCalled();
     expect(localStorage.getItem('rebalancer-v1')).not.toBeNull();
+  });
+});
+
+describe('sign out everywhere', () => {
+  const onClose = vi.fn();
+  async function openEverywhere() {
+    await act(async () => { root.render(<SignOutDialog open everywhere onClose={onClose} />); });
+    await flush();
+  }
+  const dialog = () => document.querySelector('[role="alertdialog"]');
+
+  it('saves first, ends every session, and clears this browser', async () => {
+    saveState({ ...DEFAULT_APP_STATE, freeCash: 5 });
+    writeSyncMeta({ userId: 'u1', portfolioId: 'p1', revision: 1, base: DEFAULT_APP_STATE });
+    const save = vi.fn(async () => true);
+    const unregister = registerSaveBeforeSignOut(save);
+    try {
+      await openEverywhere();
+    } finally { unregister(); }
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(signOut).toHaveBeenCalledTimes(1);
+    expect(signOut).toHaveBeenCalledWith('global');
+    expect(localStorage.getItem('rebalancer-v1')).toBeNull();
+    expect(localStorage.getItem(SYNC_META_KEY)).toBeNull();
+    expect(go).toHaveBeenCalled();
+  });
+
+  it('asks first when the save fails, then signs out everywhere', async () => {
+    const unregister = registerSaveBeforeSignOut(async () => false);
+    try {
+      await openEverywhere();
+    } finally { unregister(); }
+    expect(signOut).not.toHaveBeenCalled();
+    expect(dialog()!.textContent).toMatch(/couldn't save your latest changes/);
+    await act(async () => { buttonNamed('Sign out everywhere anyway')!.click(); });
+    await flush();
+    expect(signOut).toHaveBeenCalledWith('global');
+    expect(go).toHaveBeenCalled();
+  });
+
+  it('a failed sign-out everywhere keeps everything, says so, and tries everywhere again', async () => {
+    saveState({ ...DEFAULT_APP_STATE, freeCash: 5 });
+    signOut.mockRejectedValueOnce(new Error('offline'));
+    await openEverywhere();
+    expect(localStorage.getItem('rebalancer-v1')).not.toBeNull();
+    expect(go).not.toHaveBeenCalled();
+    expect(dialog()!.textContent).toMatch(/Couldn't sign out/);
+    await act(async () => { buttonNamed('Try again')!.click(); });
+    await flush();
+    expect(signOut).toHaveBeenLastCalledWith('global');
+    expect(localStorage.getItem('rebalancer-v1')).toBeNull();
+    expect(go).toHaveBeenCalled();
   });
 });
 

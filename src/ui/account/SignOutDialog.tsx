@@ -11,6 +11,11 @@
 // account, then signs out. Only if that save fails (offline, a conflict to
 // resolve, or too slow) does it ask, since signing out would lose them. If
 // signing out itself fails, it says so and offers to try again.
+//
+// `everywhere` (from Profile's "Sign out everywhere") also ends every other
+// session of the account: other devices and browsers, and any copy of this
+// session's tokens, are signed out and lose access at once. Saving first and
+// clearing this browser work the same either way.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { btnDanger, btnGhost } from '../buttons';
@@ -24,23 +29,25 @@ export const afterSignOut = { go: () => { window.location.assign('/'); } };
 interface Props {
   open: boolean;
   onClose: () => void;
+  /** Sign out on every device, not just this one. */
+  everywhere?: boolean;
 }
 
 type Phase = 'signing-out' | 'confirm-unsynced' | 'failed';
 
-export function SignOutDialog({ open, onClose }: Props) {
+export function SignOutDialog({ open, onClose, everywhere = false }: Props) {
   const cancelRef = useRef<HTMLButtonElement>(null);
   const [phase, setPhase] = useState<Phase>('signing-out');
 
   const finish = useCallback(() => {
     setPhase('signing-out');
-    signOut()
+    signOut(everywhere ? 'global' : 'local')
       .then(() => {
         clearLocalPortfolio();
         afterSignOut.go();
       })
       .catch(() => { setPhase('failed'); });
-  }, []);
+  }, [everywhere]);
 
   // Once per opening, even when StrictMode runs effects twice.
   const started = useRef(false);
@@ -73,7 +80,7 @@ export function SignOutDialog({ open, onClose }: Props) {
         role="status"
         className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-full bg-brand-ink px-4 py-2 text-[13px] text-white shadow-lg"
       >
-        Signing out…
+        {everywhere ? 'Signing out everywhere…' : 'Signing out…'}
       </p>
     );
   }
@@ -111,7 +118,7 @@ export function SignOutDialog({ open, onClose }: Props) {
           <div className="flex flex-wrap justify-end gap-2 px-5 pb-4 pt-3.5">
             <button ref={cancelRef} className={btnGhost} onClick={onClose}>Cancel</button>
             <button className={unsynced ? btnDanger : btnGhost} onClick={finish}>
-              {unsynced ? 'Sign out anyway' : 'Try again'}
+              {unsynced ? (everywhere ? 'Sign out everywhere anyway' : 'Sign out anyway') : 'Try again'}
             </button>
           </div>
         </div>
