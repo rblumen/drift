@@ -2158,7 +2158,7 @@ describe('Goal 4: blended-fund sells â€” issue #40', () => {
     });
   });
 
-  describe('drawdown over-sell without compensation path â€” flag emitted', () => {
+  describe('drawdown over-sell without compensation path â€” netted, not stranded (#301)', () => {
     // 401k holds FDKLX (60/30/10) plus a standalone FXAIX (US_LARGE_CAP) lot.
     // The mixed-position composition skews the engine's per-class sell demand
     // away from the fund's composition: most of the US_LC over-target sits in
@@ -2176,10 +2176,26 @@ describe('Goal 4: blended-fund sells â€” issue #40', () => {
       { accountId: 'k401', ticker: 'FXAIX', marketValue:  20_000 },
     ];
 
-    it('emits BLENDED_FUND_OVERSELL when an over-sold class has no buy-back path', () => {
+    // #301: this test used to expect BLENDED_FUND_OVERSELL, with the 401k's
+    // trades netting to -$3,000 against a -$2,000 RMD: the uncompensated
+    // large-cap over-sell was left as phantom cash. The fund's large-cap slice now
+    // replaces part of the account's own planned FXAIX sale instead of adding to
+    // it, so nothing is over-sold and the account raises exactly the RMD.
+    it('nets a non-rebuyable over-sell against the planned sell, no BLENDED_FUND_OVERSELL (#301)', () => {
       const r = rebalance(accts, positions, SIMPLE_STRAT, {}, TDF, 0, 0);
-      const oversells = r.flags.filter(f => f.kind === 'BLENDED_FUND_OVERSELL');
-      expect(oversells.length).toBeGreaterThan(0);
+      expect(r.flags.some(f => f.kind === 'BLENDED_FUND_OVERSELL')).toBe(false);
+      expect(near(accountSum(r.trades, 'k401'), -2_000, 5)).toBe(true);
+      const fundLcSell = r.trades
+        .filter(t => t.assetClass === 'US_LARGE_CAP' && t.forceTicker === 'FDKLX')
+        .reduce((s, t) => s + t.deltaUsd, 0);
+      const plainLcSell = r.trades
+        .filter(t => t.assetClass === 'US_LARGE_CAP' && !t.forceTicker)
+        .reduce((s, t) => s + t.deltaUsd, 0);
+      expect(fundLcSell).toBeLessThan(0);
+      // Together they equal the engine's planned large-cap sale; no buy-back exists.
+      expect(r.trades.some(t => t.deltaUsd > 0)).toBe(false);
+      expect(near(fundLcSell + plainLcSell, -1_333.33, 5)).toBe(true);
+      expect(r.flags.some(f => f.kind === 'ENGINE_CHECK_FAILED')).toBe(false);
     });
   });
 

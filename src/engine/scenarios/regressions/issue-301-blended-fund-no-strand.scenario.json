@@ -1,0 +1,33 @@
+{
+  "name": "issue-301-blended-fund-no-strand",
+  "description": "Regression #301: a blended fund is never sold past the point where it would liquidate a sub-class the account cannot buy back; the account stays balanced, the in-band class stays intact, and the classes left short are flagged",
+  "principle": [3, 4, 5],
+  "accounts": [
+    { "id": "k401", "name": "401k", "institution": "Fidelity", "type": "FOUR_OH_ONE_K", "allowedAssetClasses": ["US_LARGE_CAP", "DEVELOPED_INTL"] },
+    { "id": "roth", "name": "Roth IRA", "institution": "Schwab", "type": "ROTH_IRA" }
+  ],
+  "holdings": [
+    { "accountId": "k401", "ticker": "BLND", "marketValue": 100000 },
+    { "accountId": "roth", "ticker": "VOO", "marketValue": 100000 }
+  ],
+  "decompositions": {
+    "BLND": { "US_LARGE_CAP": 0.5, "FIXED_INCOME": 0.5 }
+  },
+  "strategy": {
+    "targets": {
+      "US_TOTAL_MARKET": 0.0, "US_LARGE_CAP": 0.5, "DEVELOPED_INTL": 0.3, "EMERGING_INTL": 0.0,
+      "FIXED_INCOME": 0.2, "ALTERNATIVES": 0.0, "CASH": 0.0
+    },
+    "placement": {},
+    "toleranceAbs": 0.05,
+    "toleranceRel": 0.25,
+    "minTradeUsd": 250
+  },
+  "expected": {
+    "netByAccount": { "k401": 0, "roth": 0 },
+    "forbiddenTrades": [{ "accountId": "k401", "assetClass": "FIXED_INCOME" }],
+    "projectedWeights": { "FIXED_INCOME": 0.25 },
+    "flags": [{ "kind": "PROJECTED_OFF_TARGET", "assetClass": "DEVELOPED_INTL" }],
+    "absentFlags": [{ "kind": "BLENDED_FUND_OVERSELL" }, { "kind": "ENGINE_CHECK_FAILED" }]
+  }
+}

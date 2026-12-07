@@ -152,13 +152,17 @@ function convertTradeToNominal(trade: Trade, ctx: TaxAdjustContext): Trade {
  * whichever side is now imbalanced, until it balances. Every pass either
  * balances the account or removes a trade, so the loop terminates.
  *
- * Mutates `trades` in place (both call sites splice/replace this array directly).
+ * `canAdjust` (optional) limits which trades may be shrunk or dropped — Step 8.7
+ * uses it to leave its own blended-fund legs and buy-backs intact (#301).
+ *
+ * Mutates `trades` in place (every call site splices/replaces this array directly).
  */
 function correctAccountNets(
   trades: Trade[],
   accounts: Account[],
   expectedNetOf: (acct: Account) => number,
   minTradeUsd: number,
+  canAdjust: (t: Trade) => boolean = () => true,
 ): void {
   for (const acct of accounts) {
     const expectedNet = expectedNetOf(acct);
@@ -172,7 +176,7 @@ function correctAccountNets(
       // residual < 0: it sells more than the cash flow needs → shrink the largest sell.
       const targetSign = residual > 0 ? 1 : -1;
       const cand = acctTrades
-        .filter(t => Math.sign(t.deltaUsd) === targetSign)
+        .filter(t => Math.sign(t.deltaUsd) === targetSign && canAdjust(t))
         .sort((a, b) => Math.abs(b.deltaUsd) - Math.abs(a.deltaUsd))[0];
       if (!cand) break; // nothing left on that side to shrink
 
@@ -393,6 +397,14 @@ function redirectTaxableSells(
  *  • Each over-sell gets a compensating buy in the same slot, tagged so the
  *    resolver routes it to a non-blended ticker. Net per-account delta is
  *    preserved, satisfying Principle #3.
+ *  • A sub-class the account can't buy back (not in effectiveAllowed) is never
+ *    over-sold (#301). Its fund slice is first netted against the account's own
+ *    planned sell of that class (selling it through the fund instead of a
+ *    non-blended holding), and `r` is capped so the slice never exceeds that
+ *    planned sell. When the cap binds, the binding class's sell demand the fund
+ *    can no longer cover is unexecutable: it is trimmed to what non-blended
+ *    holdings can deliver, and the account's plain buys shrink to keep its net
+ *    at newCash. The classes left short surface through Step 11.
  *  • Multiple blended funds in one account are processed largest-first; each
  *    one's contribution decrements the remaining sell demand seen by later funds.
  */
@@ -438,6 +450,8 @@ function synthesizeBlendedFundSells(
     if (blendedFunds.length === 0) continue;
 
     const inTaxable = accountBucket(A.type) === 'TAXABLE';
+    const canRebuy = (ac: AssetClass) => effectiveAllowed[A.id]?.has(ac) ?? false;
+    let capped = false; // #301: some fund's sale rate was capped in this account
 
     // Total non-locked blended-fund contribution per sub-class in A (effective).
     const blendedContrib = zeroByClass();
@@ -482,6 +496,19 @@ function synthesizeBlendedFundSells(
         if (ratio > r) r = ratio;
       }
       r = Math.min(1, r);
+
+      // #301: never over-sell a sub-class A can't buy back. Its slice may at most
+      // replace A's own planned sell of that class.
+      let rCap = 1;
+      for (const ac of subClasses) {
+        const w = decomp[ac] ?? 0;
+        if (w <= 0 || canRebuy(ac)) continue;
+        rCap = Math.min(rCap, sellDemand[ac] / (w * B.marketValue));
+      }
+      if (rCap < r - EPSILON / B.marketValue) {
+        r = Math.max(0, rCap);
+        capped = true;
+      }
       if (r * B.marketValue < strategy.minTradeUsd) continue;
 
       // Fund-level sale total — surfaced as an informational flag so the user
@@ -499,8 +526,13 @@ function synthesizeBlendedFundSells(
         const w = decomp[ac] ?? 0;
         if (w <= 0) continue;
         const forcedAmt = r * w * B.marketValue;
-        const blendedPart = Math.min(residual[ac], forcedAmt);
-        const overAmt = Math.max(0, forcedAmt - residual[ac]);
+        // A class A can re-buy keeps the non-blended-first attribution: the fund
+        // covers only the residual and any extra is bought back in place. A class
+        // A can't re-buy is netted against A's whole planned sell of it (#301), so
+        // the fund's slice replaces part of a non-blended sale instead of adding to it.
+        const coverable = canRebuy(ac) ? residual[ac] : sellDemand[ac];
+        const blendedPart = Math.min(coverable, forcedAmt);
+        const overAmt = Math.max(0, forcedAmt - coverable);
 
         // Re-route the residual portion of the engine's existing sell trade to B
         // (so the resolver pins it to B's ticker rather than guessing). If the
@@ -556,6 +588,25 @@ function synthesizeBlendedFundSells(
         const forcedAmt = r * w * B.marketValue;
         sellDemand[ac] = Math.max(0, sellDemand[ac] - Math.min(forcedAmt, sellDemand[ac]));
       }
+    }
+
+    // #301: a capped fund leaves part of a binding class's sell demand with no
+    // holding to execute it. Trim each plain sell to what non-blended holdings can
+    // deliver, then shrink A's plain buys so it still nets to newCash. Step 8.7's
+    // own fund legs and buy-backs are left alone.
+    if (capped) {
+      for (let i = trades.length - 1; i >= 0; i--) {
+        const t = trades[i];
+        if (t.accountId !== A.id || t.deltaUsd >= 0 || t.forceTicker) continue;
+        const executable = nonBlendedSellable[t.assetClass];
+        if (-t.deltaUsd <= executable + EPSILON) continue;
+        if (executable > EPSILON) trades[i] = { ...t, deltaUsd: -executable };
+        else trades.splice(i, 1);
+      }
+      correctAccountNets(
+        trades, [A], acct => acct.newCash ?? 0, strategy.minTradeUsd,
+        t => !t.forceTicker && !t.excludeTickers,
+      );
     }
   }
 
@@ -1792,6 +1843,23 @@ export function rebalance(
   // that left a class outside the band the user cares about acting on. The target
   // band is an internal "aim closer" goal, not a banner-worthy failure threshold.
   const checkProjected = (taEnabled && taProjectedWeights) ? taProjectedWeights : nominalProjectedWeights;
+  // #301: an in-band class is normally untouched, so it can't have moved — unless
+  // Step 8.7 over-sold it through a blended fund with no buy-back. Check those
+  // against their nominal target too.
+  const overSoldInBand = new Set(
+    flags.filter(f => f.kind === 'BLENDED_FUND_OVERSELL')
+      .map(f => (f as Extract<Flag, { kind: 'BLENDED_FUND_OVERSELL' }>).assetClass)
+      .filter(ac => withinTolerance.has(ac)),
+  );
+  for (const ac of overSoldInBand) {
+    const deviation = Math.abs(checkProjected[ac] - strategy.targets[ac]);
+    if (deviation > effectiveTolerance(ac, strategy) && deviation * householdValue >= strategy.minTradeUsd) {
+      flags.push({
+        kind: 'PROJECTED_OFF_TARGET', assetClass: ac,
+        projectedWeight: checkProjected[ac], targetWeight: strategy.targets[ac],
+      });
+    }
+  }
   for (const ac of ALL_ASSET_CLASSES) {
     if (withinTolerance.has(ac)) continue;
     // #117: reachable dollar resting point. Two regimes, split on whether the
