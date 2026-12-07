@@ -636,7 +636,9 @@ A new "Linked accounts" source in `src/ui/PositionsPanel.tsx`:
 9. **Incomplete syncs:** before removing manual rows the sync may have left out,
    ask.
 10. **Unlinking** asks for intent: "Unlink, keep last snapshot" (the last synced
-    set becomes manual rows) or "Unlink and remove account".
+    set becomes manual rows) or "Unlink and remove account". Unlinking a Drift
+    account unlinks every linked account feeding it, and the prompt names each one
+    when there is more than one (#317).
 11. **Sync setting:** scheduled, or on demand only. On demand turns off auto-sync on
     open (6) and the daily job (§5.13).
 12. **Results pauses** while linked accounts are loading, or failed to load before

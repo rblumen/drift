@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Unlinking an account fed by several linked accounts names them all** ([#317](https://github.com/rblumen/drift/issues/317), signed-in alpha) — when two or more linked accounts feed one Drift account, the Unlink prompt now lists every one of them, since unlinking stops all of them syncing into it, not just the one you clicked.
 - **A brokerage position whose currency Drift can't read is no longer counted in dollars** ([#316](https://github.com/rblumen/drift/issues/316), signed-in alpha) — a currency sent as an object is read by its code, so a non-dollar position is left out and the account marked incomplete, and a currency present in a form Drift can't read keeps the account's last synced holdings instead of guessing. A position with no currency at all still counts as dollars.
 - **A partial or failed brokerage sync is shown as a warning** ([#315](https://github.com/rblumen/drift/issues/315), signed-in alpha) — "Synced 1 of 3 accounts…" or a sync that needs a reconnect now shows in the warning color on the Linked accounts card, not the success color.
 - **Removing a connection that fails says what was done** ([#314](https://github.com/rblumen/drift/issues/314), signed-in alpha) — if SnapTrade can't remove a brokerage connection after Drift has already unlinked its accounts, the message now says the accounts were unlinked and the connection is still active, and to press Remove again to finish, instead of only that SnapTrade isn't responding.
