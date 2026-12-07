@@ -39,6 +39,8 @@ export function LinkedAccountsCard({
   const mappedTo = new Map((linked.data?.accounts ?? []).map(a => [a.id, a.accountId]));
   const accountOf = (id: string) => accounts.find(a => a.id === mappedTo.get(id)) ?? null;
   const sources = (accountId: string) => [...mappedTo].filter(([, to]) => to === accountId).map(([id]) => id);
+  const labels = new Map((linked.data?.accounts ?? []).map(a => [a.id, accountLabel(a)]));
+  const labelOf = (linkedId: string) => labels.get(linkedId) ?? 'a linked account';
 
   return (
     <Card
@@ -82,6 +84,7 @@ export function LinkedAccountsCard({
             now={now}
             accountOf={accountOf}
             sources={sources}
+            labelOf={labelOf}
             removeOldRows={removeOldRows}
           />
         ))}
@@ -109,6 +112,8 @@ interface BlockProps {
   accountOf: (linkedId: string) => Account | null;
   /** Linked accounts feeding a Drift account. */
   sources: (accountId: string) => string[];
+  /** A linked account's label, whoever linked it. */
+  labelOf: (linkedId: string) => string;
   removeOldRows: (accountId: string) => void;
 }
 
@@ -161,6 +166,12 @@ function AccountRow(p: BlockProps & { account: OwnAccount }) {
   const read = a.lastSyncedAt !== null;
   const elsewhere = a.portfolioId !== null && a.portfolioId !== p.portfolioId;
   const oldRows = target && p.synced.has(target.id) ? p.positions.filter(x => x.accountId === target.id).length : 0;
+  // Unlinking a Drift account unlinks every linked account feeding it: name them all (#317).
+  const feeders = target ? p.sources(target.id) : [];
+  const unlinkText = !target ? ''
+    : feeders.length > 1
+      ? `Unlink ${target.name}? All ${feeders.length} linked accounts feeding it stop syncing into it: ${feeders.map(p.labelOf).join(', ')}. Their connections stay.`
+      : `Unlink ${target.name}? It stops syncing. The connection to ${p.connection.institution} stays.`;
   return (
     <div className="px-3 py-2 border-b border-line-3 last:border-b-0 flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -191,7 +202,7 @@ function AccountRow(p: BlockProps & { account: OwnAccount }) {
       {!target && !elsewhere && <MapForm {...p} />}
       {unlinking && target && (
         <UnlinkChoice
-          text={`Unlink ${target.name}? It stops syncing. The connection to ${p.connection.institution} stays.`}
+          text={unlinkText}
           hasAccounts
           disabled={!ready}
           onChoose={mode => { void linking.unlink([target.id], mode).then(ok => { if (ok) setUnlinking(false); }); }}

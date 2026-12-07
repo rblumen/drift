@@ -150,6 +150,7 @@ export default function WaitlistPage() {
         </button>
         <p className="text-[12.5px] text-muted-2">
           Your email is used only to tell you about the beta (and Drift news, if you check the box).
+          Pressing the button sends what you typed here to Drift's server. Nothing from your portfolio is sent.
         </p>
       </form>
       <p className="mt-4"><BackLink /></p>

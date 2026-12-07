@@ -29,7 +29,7 @@ import { WorkflowRail, type RailStep } from './ui/WorkflowRail';
 import { IconX, IconInfo, IconDownload, IconUpload } from './ui/icons';
 import {
   buildState, clearState, DEFAULT_APP_STATE, saveJson, loadJson,
-  loadState, saveState, saveBackup, type AppState,
+  loadState, saveState, saveIntervalBackup, savePinnedBackup, type AppState,
 } from './store';
 import { appStateSchema, type LinkedPositionOverride, type Person, type Reminder } from './ingest/schema';
 import SAMPLE_PORTFOLIO from './data/sample-portfolio.json';
@@ -180,7 +180,8 @@ export default function App() {
     if (!settled || linked.status !== 'ready') return;
     const gone = replacedRows({ accounts, positions, linkedPositionOverrides }, linked.times, linked.completeIds);
     if (gone.length === 0) return;
-    saveBackup(buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking));
+    // Pinned: the 5-minute ring would rotate the pre-removal copy out (#313).
+    savePinnedBackup(buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking));
     // Updaters: another device's version may have arrived since this render.
     // If one has, neither changes; this runs again for the new one.
     setPositions(cur => (cur === positions ? cur.filter(p => !gone.includes(p)) : cur));
@@ -265,7 +266,7 @@ export default function App() {
   const notices = linked.data ? resultNotices(linked.data, new Set(accounts.map(a => a.id)), syncedIds, Date.now()) : [];
   /** The user agreed to drop manual rows an incomplete sync replaced. */
   function removeOldRows(id: string) {
-    saveBackup(buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking));
+    savePinnedBackup(buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking));
     const gone = replacedRows({ accounts, positions, linkedPositionOverrides }, linked.times, new Set([id]));
     setPositions(positions.filter(p => !gone.includes(p)));
     setLinkedPositionOverrides(moveLocks(linkedPositionOverrides, gone));
@@ -290,9 +291,10 @@ export default function App() {
     const id = setInterval(() => {
       const s = stateRef.current;
       // Same guard as the primary autosave: demo state must not rotate the
-      // real portfolio out of the 3-slot backup ring (#112).
+      // real portfolio out of the 3-slot backup ring (#112). Unchanged or default
+      // state is skipped too, so idle time can't fill the ring with copies (#313).
       if (s.isDemoMode) return;
-      saveBackup(buildState(s.accounts, s.positions, s.strategy, s.tickerOverrides, s.decompositions, s.freeCash, s.plannedWithdrawal, s.reminder, s.people, s.linkedPositionOverrides, s.linking));
+      saveIntervalBackup(buildState(s.accounts, s.positions, s.strategy, s.tickerOverrides, s.decompositions, s.freeCash, s.plannedWithdrawal, s.reminder, s.people, s.linkedPositionOverrides, s.linking));
     }, 5 * 60 * 1000);
     return () => clearInterval(id);
   }, []);
