@@ -1360,11 +1360,13 @@ export function rebalance(
   // OOT class pushes an overweight class further above target — with idle cash
   // (CASH, 0% target) as the only other OOT class, the overweight class absorbs all
   // of it. So a surplus is routed, in order, to:
-  //   1. underweight OOT classes, scaled up in proportion to their desired value;
-  //   2. else underweight in-band classes, as buy-only top-ups capped at each one's
+  //   1. every OOT class at exactly its desired value (classScale 1) — an underweight
+  //      OOT class absorbs the surplus only up to its target, never past it (#298);
+  //   2. then underweight in-band classes, as buy-only top-ups capped at each one's
   //      shortfall (their frozen holdings are never sold) — `inBandBuys`;
   //   3. anything left over, scaled across all OOT classes as before.
-  // Overweight OOT classes stop at their target whenever an earlier tier takes it.
+  // Because Σ targets = 1, the surplus after tier 1 equals the in-band classes' net
+  // shortfall, so tier 3 only sees rounding or a target set that misses 100%.
   // With no OOT target at all (every class in band, or only a 0%-target class out of
   // band) the whole free capacity is idle/new cash, and it goes to the in-band
   // top-ups (#299); tier 3 then has nothing to scale across.
@@ -1373,24 +1375,17 @@ export function rebalance(
   const surplus = totalFreeCapacity - totalOOTTarget;
   if (surplus > EPSILON) {
     const oot = ALL_ASSET_CLASSES.filter(ac => !withinTolerance.has(ac));
-    const underOOT = oot.filter(ac => currentValue[ac] < targetValue[ac]);
-    const underOOTTotal = underOOT.reduce((s, ac) => s + desiredOOT(ac), 0);
     let remaining = surplus;
     for (const ac of oot) classScale[ac] = 1;
-    if (underOOTTotal > EPSILON) {
-      for (const ac of underOOT) classScale[ac] = 1 + remaining / underOOTTotal;
-      remaining = 0;
-    } else {
-      const shortfall = Object.fromEntries(ALL_ASSET_CLASSES.map(ac => [
-        ac,
-        withinTolerance.has(ac) ? Math.max(0, targetValue[ac] - currentValue[ac]) : 0,
-      ])) as Record<AssetClass, number>;
-      const shortfallTotal = Object.values(shortfall).reduce((a, b) => a + b, 0);
-      if (shortfallTotal > EPSILON) {
-        const fill = Math.min(remaining, shortfallTotal);
-        for (const ac of ALL_ASSET_CLASSES) inBandBuys[ac] = fill * (shortfall[ac] / shortfallTotal);
-        remaining -= fill;
-      }
+    const shortfall = Object.fromEntries(ALL_ASSET_CLASSES.map(ac => [
+      ac,
+      withinTolerance.has(ac) ? Math.max(0, targetValue[ac] - currentValue[ac]) : 0,
+    ])) as Record<AssetClass, number>;
+    const shortfallTotal = Object.values(shortfall).reduce((a, b) => a + b, 0);
+    if (shortfallTotal > EPSILON) {
+      const fill = Math.min(remaining, shortfallTotal);
+      for (const ac of ALL_ASSET_CLASSES) inBandBuys[ac] = fill * (shortfall[ac] / shortfallTotal);
+      remaining -= fill;
     }
     if (remaining > EPSILON && totalOOTTarget > 0) {
       for (const ac of oot) classScale[ac] = 1 + remaining / totalOOTTarget;

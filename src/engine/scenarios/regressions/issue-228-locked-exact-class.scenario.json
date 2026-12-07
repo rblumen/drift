@@ -58,19 +58,19 @@
       {
         "accountId": "k401",
         "ticker": "SCHB",
-        "deltaUsd": 3757
+        "deltaUsd": 3400
       },
       {
         "accountId": "k401",
         "ticker": "VOO",
         "assetClass": "US_LARGE_CAP",
-        "deltaUsd": -23400
+        "deltaUsd": -21400
       },
       {
         "accountId": "k401",
         "ticker": null,
         "assetClass": "US_MID_CAP",
-        "deltaUsd": 19643
+        "deltaUsd": 18000
       }
     ],
     "netByAccount": {

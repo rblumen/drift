@@ -23,10 +23,10 @@
   },
   "expected": {
     "resolvedTrades": [
-      { "accountId": "k401", "ticker": "SCHB", "assetClass": "US_TOTAL_MARKET", "deltaUsd": -26000 },
+      { "accountId": "k401", "ticker": "SCHB", "assetClass": "US_TOTAL_MARKET", "deltaUsd": -25650 },
       { "accountId": "k401", "ticker": "VO",   "assetClass": "US_MID_CAP",      "deltaUsd": -6000 },
-      { "accountId": "k401", "ticker": "VOO",  "assetClass": "US_LARGE_CAP",    "deltaUsd": 29920 },
-      { "accountId": "k401", "ticker": null,   "assetClass": "US_SMALL_CAP",    "deltaUsd": 2080 }
+      { "accountId": "k401", "ticker": "VOO",  "assetClass": "US_LARGE_CAP",    "deltaUsd": 29589 },
+      { "accountId": "k401", "ticker": null,   "assetClass": "US_SMALL_CAP",    "deltaUsd": 2061 }
     ],
     "netByAccount": { "k401": 0 }
   }
