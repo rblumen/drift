@@ -1,0 +1,35 @@
+{
+  "name": "issue-302-placement-order-independent",
+  "description": "Regression #302: with the 401k listed before a Roth restricted to bonds, the 401k is still kept for large cap (the only account that can hold it) rather than filled with bonds, so the result no longer depends on account order",
+  "principle": [4, 8],
+  "accounts": [
+    { "id": "k401", "name": "401k", "institution": "Fidelity", "type": "FOUR_OH_ONE_K", "allowedAssetClasses": ["FIXED_INCOME", "US_LARGE_CAP"] },
+    { "id": "roth", "name": "Roth IRA", "institution": "Schwab", "type": "ROTH_IRA", "allowedAssetClasses": ["FIXED_INCOME"] }
+  ],
+  "holdings": [
+    { "accountId": "k401", "ticker": "FXAIX", "marketValue": 20000 },
+    { "accountId": "k401", "ticker": "BND", "marketValue": 30000 },
+    { "accountId": "roth", "ticker": "BND", "marketValue": 50000 }
+  ],
+  "strategy": {
+    "targets": {
+      "US_TOTAL_MARKET": 0.0, "US_LARGE_CAP": 0.5, "DEVELOPED_INTL": 0.0, "EMERGING_INTL": 0.0,
+      "FIXED_INCOME": 0.5, "ALTERNATIVES": 0.0, "CASH": 0.0
+    },
+    "placement": {
+      "US_LARGE_CAP": ["TAX_ADVANTAGED"],
+      "FIXED_INCOME": ["TAX_ADVANTAGED"]
+    },
+    "toleranceAbs": 0.05,
+    "toleranceRel": 0.25,
+    "minTradeUsd": 250
+  },
+  "expected": {
+    "trades": [
+      { "accountId": "k401", "assetClass": "US_LARGE_CAP", "deltaUsd": 30000 },
+      { "accountId": "k401", "assetClass": "FIXED_INCOME", "deltaUsd": -30000 }
+    ],
+    "projectedWeights": { "US_LARGE_CAP": 0.5, "FIXED_INCOME": 0.5 },
+    "absentFlags": [{ "kind": "NO_ELIGIBLE_ACCOUNT" }, { "kind": "PROJECTED_OFF_TARGET" }, { "kind": "ENGINE_CHECK_FAILED" }]
+  }
+}
