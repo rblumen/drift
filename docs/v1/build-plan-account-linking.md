@@ -117,7 +117,8 @@ wants it, and pay for account linking only once they've shown they do
 - Your household uses a shared household day to day.
 - Beta terms and the privacy notice are live. They say plainly that personal
   financial data is stored on Drift's servers and that maintainers may access
-  it, with every access logged (spec D22). The lawyer-review decision is
+  it through logged admin access, without claiming more than D22 delivers
+  (spec D22: direct database administration is not logged). The lawyer-review decision is
   made.
 - The beta budget is confirmed (D15).
 - **Gate 3 criteria are written down before any data arrives:** the minimum

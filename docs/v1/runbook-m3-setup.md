@@ -2,7 +2,7 @@
 
 **For:** you (👤), the setup tasks in
 [build plan](build-plan-account-linking.md) §3, rows 5–10 and 16a–16b ·
-**Implements:** spec D11–D13, D17–D19, D21, §7, §8 · **Cost:** $0 (every vendor
+**Implements:** spec D11–D13, D17–D19, D21, D22 (§9), §7, §8 · **Cost:** $0 (every vendor
 here is on a free tier)
 
 Work top to bottom: later steps need values from earlier ones. Each step ends
@@ -453,3 +453,96 @@ Then tell the agent "M3 setup done". The M3 PRs (migrations, `api/v1/`
 scaffolding, templates, CI) take it from there. The remaining 👤 exit checks
 (a test auth email with SPF/DKIM/DMARC passing, and `/health` naming the right
 environment) happen once those PRs land.
+
+---
+
+## 9. Maintainer access (D22)
+
+The **only** sanctioned way to read a user's stored data is
+`npm run admin:read`, which calls the `support.*` database functions
+(migration `20261207120000_maintainer_access.sql`). Each function writes a
+`support_access_log` row (who, whose data, what, why) in the same call that
+returns the data. Try logs, `sync_runs`, and the user's problem report first,
+and read only what the task needs.
+
+**Not logged, so never used to read user data:** the dashboard's SQL editor and
+Table Editor, any connection with the shared `postgres` login (including
+`SUPABASE_DB_URL`), and the secret key. They can still select from every table
+and nothing records it. Use them for schema and admin work (migrations, roles,
+reviewing the log), not for looking at users' rows.
+
+### 9.1 Set up a maintainer login (once per maintainer, per project)
+Generate a password (letters and digits only, so the pooler URI doesn't
+break) and save it in Bitwarden first:
+
+```powershell
+node -e "process.stdout.write(require('crypto').randomBytes(24).toString('hex'))" | Set-Clipboard
+```
+
+Then, in the dashboard SQL editor, as the owner:
+
+```sql
+create role maint_<name> login password '<paste>' in role drift_support;
+insert into support.maintainers (login) values ('maint_<name>');
+```
+
+The role gets nothing except `drift_support` (execute on the five read
+functions). The database records `session_user`, the login you connected as,
+so log rows name you without you typing it; `SET ROLE` can't change it. Calls
+from a login not in `support.maintainers`, `postgres` included, are refused.
+Your URI is the session-pooler URI from §1.6 with the user
+`maint_<name>.<project-ref>` and your password; keep it in Bitwarden.
+
+**Check once on staging** with a synthetic user: run `overview`, then confirm
+the newest log row's `accessed_by` is `maint_<name>` (this confirms the pooler
+passes your login through).
+
+To remove a maintainer: `delete from support.maintainers where login = 'maint_<name>';`
+then `drop role maint_<name>;`.
+
+### 9.2 Run it
+Needs `psql` (PostgreSQL client tools, 15 or later) on PATH, or its path in
+`DRIFT_SUPPORT_PSQL`. In PowerShell, with your URI copied from Bitwarden:
+
+```powershell
+$env:DRIFT_SUPPORT_DB_URL = Get-Clipboard
+```
+
+```powershell
+npm run admin:read -- overview <user-id> --reason "Sync error report 12: check logins"
+```
+
+```powershell
+Remove-Item Env:DRIFT_SUPPORT_DB_URL
+```
+
+Commands: `overview <user-id>` (profile, households, counts; no holdings),
+`portfolio <portfolio-id>` (stored state), `holdings <user-id>` (accounts and
+holdings without security identifiers; add `--tickers` only if the task needs
+them, which is logged as its own scope), `activity <user-id>` (sync runs,
+events, alert status; `--limit N`), `report <report-id>` (one problem report,
+not its encrypted snapshot).
+
+- `--reason` is required (10 to 500 characters) and stored in the log and
+  possibly in Postgres statement logs: describe the task, never amounts,
+  tickers, or names.
+- Output goes to the terminal only. Don't redirect it to a file, and never
+  paste it into an issue, PR, chat, or AI tool; reproduce bugs with synthetic
+  fixtures.
+- Run the functions only through the script. Each call commits its log row
+  with the read; calling them by hand inside `BEGIN … ROLLBACK` would read
+  without leaving a row.
+
+### 9.3 Review the log
+Reading the log in the SQL editor is fine; it holds no financial data.
+
+```sql
+select accessed_at, accessed_by, scope, subject_user_id, subject_portfolio_id, report_id, reason
+from public.support_access_log
+order by accessed_at desc
+limit 50;
+```
+
+A trigger rejects `UPDATE`, `DELETE`, and `TRUNCATE` on the log for every role,
+the owner included. The owner can still drop or disable that trigger: doing so
+is a security event, so don't, and note it if it ever happens.
