@@ -26,6 +26,7 @@ import type { BulletDatum } from './BulletBars';
 import { AllocationPlot } from './AllocationPlot';
 import { downloadReport } from './exportReport';
 import { spilloverReason } from './spilloverCopy';
+import { orderFlags } from './flagOrder';
 import { HelpBox, HelpDef, HelpSection, HelpTip } from './HelpBox';
 import { Card, Stat } from './card';
 import type { Reminder } from '../ingest/schema';
@@ -838,21 +839,8 @@ export function ResultsPanel({
     });
   }
 
-  const importantFlags = [
-    ...flags.filter(f => f.kind === 'EXCESS_CASH'),
-    ...flags.filter(f => f.kind === 'WITHDRAWAL_SHORTFALL'),
-    ...flags.filter(f => f.kind === 'NO_ELIGIBLE_ACCOUNT'),
-    ...flags.filter(f => f.kind === 'PROJECTED_OFF_TARGET'),
-    ...flags.filter(f => f.kind === 'FIVE_TWENTY_NINE_REBALANCE_LIMIT'),
-    ...flags.filter(f => f.kind === 'UNMAPPED_HOLDING'),
-    ...flags.filter(f => f.kind === 'TAXABLE_REBALANCE_AVOIDABLE'),
-    ...flags.filter(f => f.kind === 'TAXABLE_SALE'),
-    ...flags.filter(f => f.kind === 'BLENDED_FUND_OVERSELL'),
-    ...flags.filter(f => f.kind === 'BLENDED_FUND_SOLD'),
-    ...flags.filter(f => f.kind === 'BLENDED_FUND_BOUGHT'),
-    ...flags.filter(f => f.kind === 'PLACEMENT_SPILLOVER'),
-    ...flags.filter(f => f.kind === 'MISSING_COST_BASIS'),
-  ];
+  // Wash-sale risks render in their own banner above the strips.
+  const importantFlags = orderFlags(flags).filter(f => f.kind !== 'WASH_SALE_RISK');
 
   const totalRmd        = accounts.reduce((s, a) => s + (a.rmdDueUsd ?? 0), 0);
   const totalWithdrawal = totalRmd + plannedWithdrawal;

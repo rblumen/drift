@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The trade report lists every warning the Results tab shows** — the downloaded report now also includes possible wash sales, targets that cannot be reached, avoidable taxable sales and missing cost basis, in the same order as Results ([#306](https://github.com/rblumen/drift/issues/306)).
 - **Household membership changes happen one at a time** (signed-in alpha) — when two owners step down or leave a household at the same moment, or its last two members leave together, the database now handles the changes in turn, so a household always keeps an owner while it has members, and one whose members have all left is deleted with its portfolios.
 - **Leaving a household removes your drift alerts for its portfolios** (signed-in alpha) — when you leave or are removed from a household, the alert settings you had on its portfolios are deleted too, so you get no further alert emails about portfolios you can no longer see. Your alerts in other households are unchanged.
 - **You can always take your own linked account out of a household** (signed-in alpha) — the person who linked an account can remove it from a household whatever their role there, including after being made a viewer. Adding an account to a household still needs edit access.
