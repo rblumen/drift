@@ -26,6 +26,8 @@ import type { BulletDatum } from './BulletBars';
 import { AllocationPlot } from './AllocationPlot';
 import { downloadReport } from './exportReport';
 import { spilloverReason } from './spilloverCopy';
+import { shareText, useIsSignedInOrLoading } from './privacyCopy';
+import { orderFlags } from './flagOrder';
 import { HelpBox, HelpDef, HelpSection, HelpTip } from './HelpBox';
 import { Card, Stat } from './card';
 import type { Reminder } from '../ingest/schema';
@@ -522,7 +524,6 @@ function ContributionSummary({ summary }: { summary: RebalanceResult['contributi
 
 // SHARE_URL is the canonical deployment URL, imported above from ./site so
 // share links and the calendar reminder can never diverge (issue #116).
-const SHARE_TEXT = 'Drift — free DIY portfolio rebalancer. Runs entirely in your browser, no account needed.';
 
 const IcoX = () => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -551,18 +552,19 @@ const IcoSMS = () => (
   </svg>
 );
 
-type ShareChannel = { label: string; icon: () => JSX.Element; color: string; href: () => string };
+type ShareChannel = { label: string; icon: () => JSX.Element; color: string; href: (text: string) => string };
 const SHARE_CHANNELS: ShareChannel[] = [
-  { label: 'X / Twitter',    icon: IcoX,        color: '#000',    href: () => `https://twitter.com/intent/tweet?url=${encodeURIComponent(SHARE_URL)}&text=${encodeURIComponent(SHARE_TEXT)}` },
+  { label: 'X / Twitter',    icon: IcoX,        color: '#000',    href: text => `https://twitter.com/intent/tweet?url=${encodeURIComponent(SHARE_URL)}&text=${encodeURIComponent(text)}` },
   { label: 'Reddit',         icon: IcoReddit,   color: '#FF4500', href: () => `https://reddit.com/submit?url=${encodeURIComponent(SHARE_URL)}&title=${encodeURIComponent('Drift — free DIY portfolio rebalancer')}` },
   { label: 'Facebook',       icon: IcoFacebook, color: '#1877F2', href: () => `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(SHARE_URL)}` },
-  { label: 'Email',          icon: IcoEmail,    color: BRAND,     href: () => `mailto:?subject=${encodeURIComponent('Check out Drift')}&body=${encodeURIComponent(SHARE_TEXT + '\n\n' + SHARE_URL)}` },
-  { label: 'SMS / iMessage', icon: IcoSMS,      color: '#1a7a4a', href: () => `sms:?body=${encodeURIComponent(SHARE_TEXT + ' ' + SHARE_URL)}` },
+  { label: 'Email',          icon: IcoEmail,    color: BRAND,     href: text => `mailto:?subject=${encodeURIComponent('Check out Drift')}&body=${encodeURIComponent(text + '\n\n' + SHARE_URL)}` },
+  { label: 'SMS / iMessage', icon: IcoSMS,      color: '#1a7a4a', href: text => `sms:?body=${encodeURIComponent(text + ' ' + SHARE_URL)}` },
 ];
 
 type ShareAnchor = { top: number; left: number; bottom: number };
 
 function SharePopover({ anchor, onClose }: { anchor: ShareAnchor; onClose: () => void }) {
+  const text = shareText(useIsSignedInOrLoading());
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -610,7 +612,7 @@ function SharePopover({ anchor, onClose }: { anchor: ShareAnchor; onClose: () =>
           </button>
         </div>
         {SHARE_CHANNELS.map(({ label, href, icon: Icon, color }, i) => (
-          <a key={label} href={href()} target="_blank" rel="noopener noreferrer"
+          <a key={label} href={href(text)} target="_blank" rel="noopener noreferrer"
             className="flex items-center gap-2.5 px-3 py-2.5 text-[13px] font-medium no-underline transition-colors"
             style={{
               color: 'var(--ink-2, #4a5769)',
@@ -644,13 +646,14 @@ function formUrl(sentiment: Exclude<FeedbackState, 'none'>) {
 }
 
 function FeedbackSection() {
+  const signedIn = useIsSignedInOrLoading();
   const [fbState,     setFbState]     = useState<FeedbackState>('none');
   const [shareAnchor, setShareAnchor] = useState<ShareAnchor | null>(null);
   const shareRef = useRef<HTMLButtonElement>(null);
 
   function handleShare() {
     if (navigator.share) {
-      navigator.share({ title: 'Drift', text: SHARE_TEXT, url: SHARE_URL }).catch(() => {});
+      navigator.share({ title: 'Drift', text: shareText(signedIn), url: SHARE_URL }).catch(() => {});
       return;
     }
     const r = shareRef.current?.getBoundingClientRect();
@@ -853,23 +856,8 @@ export function ResultsPanel({
     });
   }
 
-  const importantFlags = [
-    // #297: a failed self-check blocks the whole plan, so it leads.
-    ...flags.filter(f => f.kind === 'ENGINE_CHECK_FAILED'),
-    ...flags.filter(f => f.kind === 'EXCESS_CASH'),
-    ...flags.filter(f => f.kind === 'WITHDRAWAL_SHORTFALL'),
-    ...flags.filter(f => f.kind === 'NO_ELIGIBLE_ACCOUNT'),
-    ...flags.filter(f => f.kind === 'PROJECTED_OFF_TARGET'),
-    ...flags.filter(f => f.kind === 'FIVE_TWENTY_NINE_REBALANCE_LIMIT'),
-    ...flags.filter(f => f.kind === 'UNMAPPED_HOLDING'),
-    ...flags.filter(f => f.kind === 'TAXABLE_REBALANCE_AVOIDABLE'),
-    ...flags.filter(f => f.kind === 'TAXABLE_SALE'),
-    ...flags.filter(f => f.kind === 'BLENDED_FUND_OVERSELL'),
-    ...flags.filter(f => f.kind === 'BLENDED_FUND_SOLD'),
-    ...flags.filter(f => f.kind === 'BLENDED_FUND_BOUGHT'),
-    ...flags.filter(f => f.kind === 'PLACEMENT_SPILLOVER'),
-    ...flags.filter(f => f.kind === 'MISSING_COST_BASIS'),
-  ];
+  // Wash-sale risks render in their own banner above the strips.
+  const importantFlags = orderFlags(flags).filter(f => f.kind !== 'WASH_SALE_RISK');
 
   const totalRmd        = accounts.reduce((s, a) => s + (a.rmdDueUsd ?? 0), 0);
   const totalWithdrawal = totalRmd + plannedWithdrawal;

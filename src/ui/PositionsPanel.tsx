@@ -6,13 +6,14 @@ import { parseVanguardMultiCsv } from '../ingest/adapters/vanguard';
 import { parseMerrillMultiCsv } from '../ingest/adapters/merrill';
 import { parseEtradeCsv } from '../ingest/adapters/etrade';
 import { detectFormat } from '../ingest/detect';
-import type { CsvParseResult, MultiAccountResult } from '../ingest/csv';
+import type { CsvParseResult, DiscoveredAccount, MultiAccountResult } from '../ingest/csv';
 import { parseEmpowerCsv, parseEmpowerTotals, SUPPORTED_EMPOWER_CLASSES } from '../ingest/adapters/empower';
 import { AC_LABEL, ACCT_TYPE_COLOR, ACCT_TYPE_LABEL, ACCT_TYPE_TAG_LABEL, ACCOUNT_SERIES_COLORS, fmtUsd } from './fmt';
 import { PieChart } from './PieChart';
 import { HelpBox, HelpDef, HelpSection } from './HelpBox';
 import { IconLock, IconLockOpen, IconX, IconPencil, IconChevronDown, IconChevronRight, IconUpload } from './icons';
 import { accountFreshness, formatRelativeUpdate, isLagging } from '../ingest/freshness';
+import { combineSameTicker } from '../ingest/compose';
 import { Card, AcctTypeTag, StatusChip } from './card';
 import { btnPrimaryCompact, btnGhostCompact } from './buttons';
 import { segmentedTrackStyle, segmentStyle } from './segmented';
@@ -102,6 +103,16 @@ function mergePositions(existing: Position[], incoming: Position[], accountId: s
   return [...existing.filter(p => p.accountId !== accountId), ...incoming];
 }
 
+const plural = (n: number, word: string) => `${n} ${word}${n !== 1 ? 's' : ''}`;
+
+// What confirming an import does to one account: an import replaces every row
+// the account has (#304), so say so before the user confirms.
+function replaceSummary(existing: number, incoming: number, accountName: string): string {
+  return existing > 0
+    ? `Replaces ${plural(existing, 'position')} in ${accountName} with ${incoming}.`
+    : `Adds ${plural(incoming, 'position')} to ${accountName}.`;
+}
+
 // ── EditableCell ──────────────────────────────────────────────────────────────
 
 interface EditableCellProps {
@@ -181,6 +192,9 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
   const [fileText,      setFileText]      = useState<string | null>(null);
   const [fileName,      setFileName]      = useState<string | null>(null);
   const [preview,       setPreview]       = useState<Position[] | null>(null);
+  // The account in the file a preview came from, when a multi-account format
+  // found exactly one — shown so the user can check it is the right account.
+  const [previewSource, setPreviewSource] = useState<DiscoveredAccount | null>(null);
   const [parseErrors,   setParseErrors]   = useState<string[]>([]);
   const [manualRow,     setManualRow]     = useState({ ticker: '', marketValue: '', price: '' });
   const [empowerTotals, setEmpowerTotals] = useState<Partial<Record<AssetClass, string>>>({});
@@ -254,18 +268,32 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
         const num = multiResult.discovered[0]?.accountNumber;
         const raw = num ? (multiResult.positionsByNumber[num] ?? []) : [];
         setPreview(raw.map(p => ({ ...p, accountId })));
+        setPreviewSource(multiResult.discovered[0] ?? null);
         setMultiAccount(null);
       } else {
         // Multiple accounts — show the mapping step.
         // Auto-match by name similarity so common cases need no manual selection.
+        // An account with nothing to import is never pre-selected: mapping it
+        // would empty the target account (#304).
         const initMapping: Record<string, string> = {};
         for (const disc of multiResult.discovered) {
+          if ((multiResult.positionsByNumber[disc.accountNumber]?.length ?? 0) === 0) {
+            initMapping[disc.accountNumber] = '';
+            continue;
+          }
           const nameLower = disc.accountName.toLowerCase();
-          const match = accounts.find(a =>
+          const matches = accounts.filter(a =>
             a.name.toLowerCase().includes(nameLower) ||
             nameLower.includes(a.name.toLowerCase())
           );
-          initMapping[disc.accountNumber] = match?.id ?? '';
+          // Only an unambiguous name match is pre-selected (#234).
+          initMapping[disc.accountNumber] = matches.length === 1 ? matches[0].id : '';
+        }
+        // Two file accounts may feed one app account (they are combined, #234),
+        // but only by the user's choice: leave every contested auto-match blank.
+        const picked = Object.values(initMapping).filter(Boolean);
+        for (const [num, id] of Object.entries(initMapping)) {
+          if (id && picked.indexOf(id) !== picked.lastIndexOf(id)) initMapping[num] = '';
         }
         setPreview(null);
         setMultiAccount(multiResult);
@@ -278,6 +306,7 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
       setParseErrors(result.errors);
       setMultiAccount(null);
       setPreview(result.positions);
+      setPreviewSource(null);
     }
   }
 
@@ -338,7 +367,8 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
   }
 
   function confirmImport() {
-    if (!preview) return;
+    // An empty preview would only delete the account's rows (#304).
+    if (!preview || preview.length === 0) return;
     // One Date.now() for the whole import (issue #212) — every row in this
     // confirm gets the same stamp, so a fresh import never self-flags as
     // "lagging" (see isLagging) and doubles as an import-success confirmation
@@ -351,16 +381,34 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
     });
   }
 
+  // ── Multi-account confirm guards ──────────────────────────────────────────
+  const countIn = (id: string) => positions.filter(p => p.accountId === id).length;
+  const fileCount = (num: string) => multiAccount?.positionsByNumber[num]?.length ?? 0;
+  const mappedDiscovered = (multiAccount?.discovered ?? []).filter(d => accountMapping[d.accountNumber]);
+  // A file account with no positions, mapped to an app account, would only
+  // empty that account (#304).
+  const emptyMapped = new Set(mappedDiscovered.filter(d => fileCount(d.accountNumber) === 0).map(d => d.accountNumber));
+  const multiBlocked = mappedDiscovered.length === 0 || emptyMapped.size > 0;
+
+  // What the import writes to each target account. Several file accounts mapped
+  // to one account are combined, same-ticker rows summed — the rule linked
+  // accounts already follow (#234) — instead of the last one replacing the rest.
+  const importTargets = new Map<string, { from: DiscoveredAccount[]; rows: Position[] }>();
+  for (const d of mappedDiscovered) {
+    const id = accountMapping[d.accountNumber];
+    const t = importTargets.get(id) ?? { from: [], rows: [] };
+    t.from.push(d);
+    t.rows.push(...(multiAccount?.positionsByNumber[d.accountNumber] ?? []).map(p => ({ ...p, accountId: id })));
+    importTargets.set(id, t);
+  }
+  for (const t of importTargets.values()) t.rows = combineSameTicker(t.rows);
+
   function confirmMultiImport() {
-    if (!multiAccount) return;
+    if (!multiAccount || multiBlocked) return;
     const stampedAt = Date.now();
     let updated = positions;
-    for (const disc of multiAccount.discovered) {
-      const appId = accountMapping[disc.accountNumber];
-      if (!appId) continue;
-      const remapped = (multiAccount.positionsByNumber[disc.accountNumber] ?? [])
-        .map(p => ({ ...p, accountId: appId, lastUpdatedAt: stampedAt }));
-      updated = mergePositions(updated, remapped, appId);
+    for (const [appId, { rows }] of importTargets) {
+      updated = mergePositions(updated, rows.map(p => ({ ...p, lastUpdatedAt: stampedAt })), appId);
     }
     save(updated, () => {
       setMultiAccount(null);
@@ -632,7 +680,7 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
               {multiAccount.discovered.map(disc => {
                 const posCount = multiAccount.positionsByNumber[disc.accountNumber]?.length ?? 0;
                 return (
-                  <div key={disc.accountNumber} className="flex items-center gap-3">
+                  <div key={disc.accountNumber} className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <div className="flex-1 min-w-0">
                       <div className="text-sm font-medium text-brand-ink truncate">{disc.accountName}</div>
                       <div className="font-mono text-[10.5px] text-muted-3">
@@ -651,14 +699,30 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
                         <option key={a.id} value={a.id}>{a.name}</option>
                       ))}
                     </select>
+                    {emptyMapped.has(disc.accountNumber) && (
+                      <p role="alert" className="basis-full text-xs text-danger">
+                        Nothing to import from this account. Importing it would empty{' '}
+                        {accounts.find(a => a.id === accountMapping[disc.accountNumber])?.name}; choose skip.
+                      </p>
+                    )}
                   </div>
                 );
               })}
             </div>
+            {importTargets.size > 0 && emptyMapped.size === 0 && (
+              <ul className="text-xs text-muted-1 space-y-0.5">
+                {[...importTargets].map(([id, { from, rows }]) => (
+                  <li key={id}>
+                    {replaceSummary(countIn(id), rows.length, accounts.find(a => a.id === id)?.name ?? id)}
+                    {from.length > 1 && ` Combines ${from.map(d => d.accountName).join(' and ')}; holdings with the same ticker are added together.`}
+                  </li>
+                ))}
+              </ul>
+            )}
             <div className="flex gap-2">
               <button
                 onClick={confirmMultiImport}
-                disabled={!multiAccount.discovered.some(d => accountMapping[d.accountNumber])}
+                disabled={multiBlocked}
                 className={btnPrimaryCompact}
               >
                 Confirm import
@@ -699,8 +763,25 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
               ))}
             </div>
           </div>
+          <div className="px-4 pb-3 space-y-2">
+            {previewSource && (
+              <p className="text-xs text-muted-1">
+                From {previewSource.accountName}
+                {previewSource.accountName !== previewSource.accountNumber && ` (${previewSource.accountNumber})`} in the file.
+              </p>
+            )}
+            {preview.length === 0 ? (
+              <p role="alert" className="text-xs text-danger">
+                No positions found in this file, so there is nothing to import. Check the format, or export the file again.
+              </p>
+            ) : (
+              <p className="text-xs text-muted-1">
+                {replaceSummary(countIn(accountId), preview.length, accounts.find(a => a.id === accountId)?.name ?? 'this account')}
+              </p>
+            )}
+          </div>
           <div className="px-4 pb-3 flex gap-2">
-            <button onClick={confirmImport} className={btnPrimaryCompact}>Confirm import</button>
+            <button onClick={confirmImport} disabled={preview.length === 0} className={btnPrimaryCompact}>Confirm import</button>
             <button onClick={() => { setPreview(null); setParseErrors([]); }} className={btnGhostCompact}>Cancel</button>
           </div>
         </Card>

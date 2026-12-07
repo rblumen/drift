@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from 'vitest';
-import { buildState, DEFAULT_APP_STATE, saveState, loadState, clearState, saveBackup } from './store';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import {
+  buildState, DEFAULT_APP_STATE, saveState, loadState, clearState, saveBackup, saveIntervalBackup, savePinnedBackup,
+} from './store';
 import { parseAppState } from './ingest/schema';
 import { DEFAULT_STRATEGY } from './engine/strategy';
 
@@ -134,5 +136,53 @@ describe('localStorage round-trip', () => {
     localStorage.setItem('rebalancer-v1', JSON.stringify({ ...DEFAULT_APP_STATE, version: 2 }));
     const loaded = loadState();
     expect(loaded!.source).toBe('backup');
+  });
+});
+
+// ─── Backups that survive (#313) ─────────────────────────────────────────────
+
+describe('interval and pinned backups (#313)', () => {
+  const ring = () => JSON.parse(localStorage.getItem('rebalancer-v1-backups') ?? '[]') as { state: { freeCash: number } }[];
+  const withCash = (freeCash: number) => ({ ...DEFAULT_APP_STATE, freeCash });
+
+  beforeEach(() => localStorage.clear());
+
+  it('an unchanged state is not written again, so idle time keeps the older backups', () => {
+    saveIntervalBackup(withCash(1));
+    saveIntervalBackup(withCash(2));
+    for (let i = 0; i < 5; i++) expect(saveIntervalBackup(withCash(2))).toBe(false);
+    expect(ring().map(e => e.state.freeCash)).toEqual([2, 1]);
+  });
+
+  it('the empty default state never enters the ring', () => {
+    saveIntervalBackup(withCash(1));
+    for (let i = 0; i < 3; i++) expect(saveIntervalBackup(DEFAULT_APP_STATE)).toBe(false);
+    expect(ring().map(e => e.state.freeCash)).toEqual([1]);
+  });
+
+  it('the copy from before a removal survives a full turn of the ring, and loads when newest', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(1_000);
+      savePinnedBackup(withCash(7));
+      for (const c of [8, 9, 10, 11]) { vi.setSystemTime(c * 1_000); saveIntervalBackup(withCash(c)); }
+      expect(ring().map(e => e.state.freeCash)).toEqual([11, 10, 9]);
+      expect(JSON.parse(localStorage.getItem('rebalancer-v1-backup-pinned')!).state.freeCash).toBe(7);
+      // Newest valid wins: the ring here.
+      localStorage.setItem('rebalancer-v1', '{ not valid json }');
+      expect(loadState()!.state.freeCash).toBe(11);
+      // With the ring unreadable, the pinned copy is still there.
+      localStorage.setItem('rebalancer-v1-backups', JSON.stringify(ring().map(e => ({ ...e, state: { version: 99 } }))));
+      expect(loadState()).toMatchObject({ source: 'backup', backupTs: 1_000, state: { freeCash: 7 } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('clearState removes the pinned copy too', () => {
+    savePinnedBackup(withCash(7));
+    clearState();
+    expect(localStorage.getItem('rebalancer-v1-backup-pinned')).toBeNull();
+    expect(loadState()).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  composePositions as compose, editPositions, moveLocks, replacedRows, linkedHoldingKey, linkedOverrideKey, syncTimes,
+  composePositions as compose, combineSameTicker, editPositions, moveLocks, replacedRows, linkedHoldingKey, linkedOverrideKey, syncTimes,
   type LinkedHolding, type SyncTimes,
 } from './compose';
 import { normalizeSnapTrade, type SnapTradeAccountData } from './adapters/snaptrade';
@@ -362,5 +362,29 @@ describe('newest set wins per account', () => {
       const after = [row('A'), row('B')];
       expect(editPositions(s, new Map(), s.positions, after, 1).positions).toEqual(after);
     });
+  });
+});
+
+describe('combineSameTicker (#234, CSV import)', () => {
+  it('sums same account + ticker rows in first-seen order, keeping other rows apart', () => {
+    const out = combineSameTicker([
+      { accountId: 'a', ticker: 'VTI', marketValue: 100, costBasis: 80, price: 10, description: 'Total market' },
+      { accountId: 'a', ticker: 'BND', marketValue: 30 },
+      { accountId: 'a', ticker: 'VTI', marketValue: 50, costBasis: 40, price: 10 },
+      { accountId: 'b', ticker: 'VTI', marketValue: 7 },
+    ]);
+    expect(out).toEqual([
+      { accountId: 'a', ticker: 'VTI', marketValue: 150, costBasis: 120, price: 10, description: 'Total market' },
+      { accountId: 'a', ticker: 'BND', marketValue: 30 },
+      { accountId: 'b', ticker: 'VTI', marketValue: 7 },
+    ]);
+  });
+
+  it('drops cost basis unless every row has it, and price unless the rows agree', () => {
+    const [p] = combineSameTicker([
+      { accountId: 'a', ticker: 'VTI', marketValue: 100, costBasis: 80, price: 10 },
+      { accountId: 'a', ticker: 'VTI', marketValue: 50, price: 11 },
+    ]);
+    expect(p).toEqual({ accountId: 'a', ticker: 'VTI', marketValue: 150 });
   });
 });

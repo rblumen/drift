@@ -25,7 +25,7 @@ const setAutoSync = vi.fn();
 let root: Root;
 let box: HTMLElement;
 
-interface Opt { account?: Partial<OwnAccount>; mapped?: string | null; status?: LinkedState['status']; positions?: Position[]; synced?: string[]; conn?: 'ok' | 'needs_reauth' }
+interface Opt { account?: Partial<OwnAccount>; mapped?: string | null; status?: LinkedState['status']; positions?: Position[]; synced?: string[]; conn?: 'ok' | 'needs_reauth'; alsoFeeding?: OwnAccount[] }
 async function render(o: Opt = {}) {
   const a = own(o.account);
   const linking: Linking = {
@@ -34,7 +34,7 @@ async function render(o: Opt = {}) {
   };
   const linked: LinkedState = {
     status: o.status ?? 'ready', holdings: [], times: new Map(), completeIds: new Set(), unloadedIds: new Set(), withheld: false, refresh: async () => {},
-    data: { holdings: [], accounts: [{ ...a, accountId: o.mapped ?? null }] },
+    data: { holdings: [], accounts: [{ ...a, accountId: o.mapped ?? null }, ...(o.alsoFeeding ?? []).map(x => ({ ...x, accountId: o.mapped ?? null }))] },
   };
   await act(async () => root.render(
     <LinkedAccountsCard
@@ -100,6 +100,20 @@ describe('LinkedAccountsCard', () => {
     await click('Unlink');
     await click('Unlink, keep last snapshot');
     expect(fns.unlink).toHaveBeenLastCalledWith(['roth'], 'keep');
+  });
+
+  it('unlinking an account two linked accounts feed names both (#317)', async () => {
+    await render({ mapped: 'roth', synced: ['roth'], alsoFeeding: [own({ id: 'l2', loginId: 'c2', institution: 'Other', name: 'Spouse Roth', mask: '9876' })] });
+    await click('Unlink');
+    expect(box.textContent).toContain('Unlink Roth? All 2 linked accounts feeding it stop syncing into it: Example My Roth IRA ••1234, Other Spouse Roth ••9876. Their connections stay.');
+    await click('Unlink, keep last snapshot');
+    expect(fns.unlink).toHaveBeenLastCalledWith(['roth'], 'keep');
+  });
+
+  it('unlinking an account one linked account feeds keeps the short prompt', async () => {
+    await render({ mapped: 'roth', synced: ['roth'] });
+    await click('Unlink');
+    expect(box.textContent).toContain('Unlink Roth? It stops syncing. The connection to Example stays.');
   });
 
   it('removing a connection names what it feeds and says to wait', async () => {
