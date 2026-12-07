@@ -15,22 +15,44 @@
 //
 // Column names confirmed against the 2026-05 Fidelity export format.
 
+import Papa from 'papaparse';
 import { parseCsv, parseCsvMultiByAccount } from '../csv';
 import type { CsvParseResult, DiscoveredAccount, MultiAccountResult } from '../csv';
 
 // ── Footer stripping ──────────────────────────────────────────────────────────
 
 /**
- * Fidelity exports append a multi-paragraph legal disclaimer after a blank
- * line that follows the last data row.  Slicing at the first double-newline
- * removes all of it before the CSV parser ever sees it.
+ * Fidelity exports append a multi-paragraph legal disclaimer (one quoted cell
+ * per line, separated by blank lines) after the last data row. Rather than
+ * cutting at the first blank line — which silently dropped every row after a
+ * blank line inside the data (#305) — keep the header and every data-shaped
+ * line: one with a value in the Current Value column. Blank lines and the
+ * disclaimer's prose lines go, wherever they sit, so no data row is ever cut
+ * and no prose line can turn into a bogus "account" in the multi-account path.
+ *
+ * Fidelity rows never span lines (no quoted newlines), so this works line by
+ * line. If the header has no Current Value column the file isn't a usable
+ * Fidelity export; then any line with two or more non-empty cells counts as
+ * data, so nothing that might be a row is dropped.
  *
  * This function also normalises line endings, so callers don't need to.
  */
 function stripFooter(text: string): string {
   const normalised = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  const blank = normalised.indexOf('\n\n');
-  return blank >= 0 ? normalised.slice(0, blank) : normalised;
+  const lines = normalised.split('\n');
+  const cells = (line: string): string[] =>
+    line.trim() === '' ? [] : (Papa.parse<string[]>(line).data[0] ?? []);
+
+  const valueCol = cells(lines[0] ?? '').findIndex(h => h.trim() === COL.marketValue);
+  const isDataRow = (line: string): boolean => {
+    const c = cells(line);
+    return valueCol >= 0
+      ? (c[valueCol] ?? '').trim() !== ''
+      : c.filter(v => v.trim() !== '').length >= 2;
+  };
+
+  // The header always stays.
+  return [lines[0] ?? '', ...lines.slice(1).filter(isDataRow)].join('\n');
 }
 
 // ── Column name constants ─────────────────────────────────────────────────────
