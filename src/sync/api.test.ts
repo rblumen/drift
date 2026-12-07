@@ -16,6 +16,10 @@ describe('toSyncError', () => {
     expect(toSyncError({ code: '22023', message: 'invalid_state' })).toMatchObject({ code: 'invalid_state', transient: false });
   });
 
+  it('does not retry a save the database rejects as too large', () => {
+    expect(toSyncError({ code: '22023', message: 'payload_too_large' })).toMatchObject({ code: 'payload_too_large', transient: false });
+  });
+
   it('retries server-side and token problems', () => {
     expect(toSyncError({ code: '57014', message: 'canceling statement due to statement timeout' })).toMatchObject({ code: '57014', transient: true });
     expect(toSyncError({ code: 'PGRST301', message: 'JWT expired' })).toMatchObject({ transient: true });

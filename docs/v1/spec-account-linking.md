@@ -431,7 +431,10 @@ atomically.
 | `create_household(name)` | user | Household + owner membership + a "Me" person |
 | `create_portfolio(household_id, name, state)` | editor+ | |
 | `save_portfolio(portfolio_id, seen_revision, state, mappings jsonb)` | editor+ | Updates `state` only if `revision = seen_revision`, applies mapping changes (`account_id` per linked account), sets `updated_by`, increments revision. Returns the new revision, or a conflict carrying the current row. Creating an account and mapping to it are one call, so no mapping is orphaned |
-| `assign_account(linked_account_id, portfolio_id, owner_person_ids)` / `unassign_account(…)` | linker, editor+ in target | |
+| `assign_account(linked_account_id, portfolio_id, owner_person_ids)` | linker, editor+ in target | |
+| `unassign_account(linked_account_id, household_id)` | linker, any role in the household | A linker made a viewer can still withdraw their own account (R4.3) |
+| `set_member_role(household_id, user_id, role)` / `delete_household(household_id)` | owner | Role change (never the last owner away) / delete for all members (households R8.4) |
+| `deletion_blockers()` | user | Households the caller alone owns that have other members, with those members; the delete-profile flow's warning (households R8.4) |
 | `move_account(linked_account_id, portfolio_id)` | editor+ (same household) or linker | |
 | `upsert_brokerage_data(user_id, logins jsonb, accounts jsonb, listed_at)` | server (secret key) | Inserts or updates the user's logins and accounts. Another user's row fails the call; logins being removed are skipped. With a complete list (`listed_at`), removals SnapTrade no longer lists settle, and stored logins it no longer lists become `error` (holdings kept). Returns the IDs written, and what is missing, being removed or overdue |
 | `replace_holdings(user_id, linked_account_id, rows jsonb, as_of, complete)` | server (secret key) | Checks the user is the linker. Deletes the account's holdings, inserts the new set and sets `last_synced_at` and `holdings_complete`, in one transaction. Data older than what is stored is ignored and reported (`stale_data`); on its own that makes a run `partial`, not `error` |

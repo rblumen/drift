@@ -7,8 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Groundwork for deleting a profile that owns a shared household** (signed-in alpha) — before a profile is deleted, Drift can now list the households it alone owns that have other members, so the delete flow can warn that those households would be deleted for everyone. For each, the owner can make another member an owner (the household carries on) or delete the household for all members; until one of those is chosen, the profile can't be deleted. Household owners can also change members' roles and delete a household. Nothing in the app uses this yet.
+- **Groundwork for accepting household invites** (signed-in alpha) — the database now checks an invite when it is accepted: it works once, only before it expires or is revoked, and only for a signed-in user whose confirmed email matches the invited address; the new member joins with the invited role. Any failure gives the same "invite not valid" answer. A household has at most one open invite per email address. Nothing in the app sends invites yet.
+
+### Fixed
+
+- **Household membership changes happen one at a time** (signed-in alpha) — when two owners step down or leave a household at the same moment, or its last two members leave together, the database now handles the changes in turn, so a household always keeps an owner while it has members, and one whose members have all left is deleted with its portfolios.
+- **Leaving a household removes your drift alerts for its portfolios** (signed-in alpha) — when you leave or are removed from a household, the alert settings you had on its portfolios are deleted too, so you get no further alert emails about portfolios you can no longer see. Your alerts in other households are unchanged.
+- **You can always take your own linked account out of a household** (signed-in alpha) — the person who linked an account can remove it from a household whatever their role there, including after being made a viewer. Adding an account to a household still needs edit access.
+
 ### Changed
 
+- **Size limits on saved portfolios** (signed-in alpha) — a portfolio can hold up to 1 MiB of settings and positions (far above any real portfolio), one account mapping up to 1 KiB, and an alert's per-class settings up to 64 KiB. A save over the limit is refused with an error rather than retried. Guest mode is unchanged.
 - **Emailed sign-in, invitation, password-reset and email-change links now ask before signing you in** — opening a link shows a short confirmation screen, and nothing happens until you press the button. If this browser already has a saved portfolio or a signed-in session, the screen says so. Links that have expired or were already used still say so right away.
 
 ## [0.8.0] - 2026-12-06
