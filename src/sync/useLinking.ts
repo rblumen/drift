@@ -53,6 +53,16 @@ interface Options {
 
 const REMOVED_TEXT = 'Connection removed. SnapTrade can take up to a day to delete it: wait before linking the same brokerage again.';
 
+/** A failure after part of an action was done: says what was done. */
+class PartlyDone extends Error {
+  constructor(readonly text: string) { super('partly_done'); }
+}
+
+/** Unlinked here, but the connection is still live at SnapTrade (#314). */
+export function removeFailedText(code: string): string {
+  return `The accounts were unlinked, but the connection wasn't removed: Drift can still read it. ${errorText(code)} Press Remove again to finish.`;
+}
+
 export function useLinking(o: Options): Linking {
   const { userId, portfolioId, householdId } = o;
   const [available, setAvailable] = useState(false);
@@ -98,7 +108,8 @@ export function useLinking(o: Options): Linking {
       if (text !== null && at === scopeRef.current) setMessage({ text, tone: 'ok' });
       return true;
     } catch (err) {
-      if (at === scopeRef.current) setMessage({ text: errorText(toSyncError(err).code), tone: 'warn' });
+      const text = err instanceof PartlyDone ? err.text : errorText(toSyncError(err).code);
+      if (at === scopeRef.current) setMessage({ text, tone: 'warn' });
       return false;
     } finally {
       busyRef.current = false;
@@ -196,8 +207,16 @@ export function useLinking(o: Options): Linking {
     }),
     remove: (connectionId, driftIds, mode) => act('remove', async client => {
       try {
-        if (driftIds.length > 0) await saveUnlinked(driftIds, mode, connectionId);
-        await removeConnection(client, connectionId);
+        // Unlink first: deleting the connection deletes its synced holdings, which
+        // "keep last snapshot" needs. A delete that fails then must say that the
+        // accounts are already unlinked (#314). Removing again is safe.
+        const unlinked = driftIds.length > 0 && (await saveUnlinked(driftIds, mode, connectionId)).length > 0;
+        try {
+          await removeConnection(client, connectionId);
+        } catch (err) {
+          if (unlinked) throw new PartlyDone(removeFailedText(toSyncError(err).code));
+          throw err;
+        }
       } finally {
         await done(client);
       }

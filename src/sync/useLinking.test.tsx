@@ -178,6 +178,29 @@ describe('useLinking', () => {
     expect(latest.message!.text).toMatch(/up to a day.*wait before linking the same brokerage/);
   });
 
+  it('a delete that fails after the unlink says the accounts are unlinked and the connection is still live (#314)', async () => {
+    await render();
+    api.removeConnection.mockRejectedValue(new SyncApiError('snaptrade_unavailable', true));
+    await act(async () => { expect(await latest.remove('c1', ['roth'], 'keep')).toBe(false); });
+    expect(steps.map(s => s.split(' ')[0])).toEqual(['save', 'refresh']);
+    expect(latest.message).toEqual({
+      tone: 'warn',
+      text: "The accounts were unlinked, but the connection wasn't removed: Drift can still read it. SnapTrade isn't responding. Try again later. Press Remove again to finish.",
+    });
+    // Nothing left to unlink: removing again only deletes the connection.
+    api.removeConnection.mockImplementation(async () => { steps.push('removeConnection'); });
+    steps.length = 0;
+    await act(async () => { expect(await latest.remove('c1', [], 'keep')).toBe(true); });
+    expect(steps).toEqual(['removeConnection', 'refresh']);
+  });
+
+  it('a delete that fails with nothing unlinked says only why', async () => {
+    await render();
+    api.removeConnection.mockRejectedValue(new SyncApiError('snaptrade_unavailable', true));
+    await act(async () => { expect(await latest.remove('c1', [], 'keep')).toBe(false); });
+    expect(latest.message).toEqual({ tone: 'warn', text: "SnapTrade isn't responding. Try again later." });
+  });
+
   it('a done action is not reported as failed when reloading the list fails', async () => {
     await render();
     api.listConnections.mockRejectedValue(new SyncApiError('network', true));

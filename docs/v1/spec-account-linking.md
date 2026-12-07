@@ -624,6 +624,10 @@ A new "Linked accounts" source in `src/ui/PositionsPanel.tsx`:
 7. **Connection list:** the user's brokerage logins with status ("needs
    re-authentication" with a Reconnect action) and Remove. Other members'
    broken logins show "needs reconnection by <name>" with no actions.
+   Remove unlinks the accounts the login feeds first (deleting it deletes the
+   synced holdings "keep last snapshot" needs), then deletes it. If the delete
+   fails, it says the accounts were unlinked and the connection is still active;
+   removing again finishes it (#314).
 
 8. **First mapping to an account that has manual rows** asks before replacing
    them. Confirmed, the synced set replaces them whatever the dates say: one
