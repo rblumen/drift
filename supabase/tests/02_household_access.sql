@@ -172,7 +172,7 @@ select la.id, 'SEC-1', 'TEST1', 'etf', 10, 1000, now() from public.linked_accoun
 insert into public.holdings (linked_account_id, security_id, ticker, kind, units, market_value, as_of) values
   ('acct-alex-joint', 'CASH:USD', null, null, null, 50, now());
 
--- Started an hour ago, so begin_sync's cooldown (20261207120000) doesn't apply.
+-- Started an hour ago, so begin_sync's cooldown (20261207121100) doesn't apply.
 insert into public.sync_runs (user_id, trigger, started_at, lease_expires_at, status) values
   ('a0000000-0000-4000-8000-000000000001', 'manual', now() - interval '1 hour', now() - interval '58 minutes', 'ok');
 
@@ -601,7 +601,7 @@ select set_eq(
 );
 
 -- ---------------------------------------------------------------------------
--- Sync lease and cooldown (spec §4.2 sync_runs, §9; 20261207120000)
+-- Sync lease and cooldown (spec §4.2 sync_runs, §9; 20261207121100)
 -- ---------------------------------------------------------------------------
 -- now() is fixed for the whole transaction, so runs are moved back in time by
 -- hand to step past the lease and the cooldown.
