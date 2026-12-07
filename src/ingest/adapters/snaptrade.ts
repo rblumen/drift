@@ -17,6 +17,9 @@ import { positionSchema } from '../schema.js';
 
 // ─── Input: minimal SnapTrade shapes ─────────────────────────────────────────
 
+/** A currency as SnapTrade may send it: a code, or an object carrying one. */
+export type SnapTradeCurrency = string | { code?: string | null } | null | undefined;
+
 /** A decimal string as SnapTrade sends it ("161.803"); numbers are accepted too. */
 type SnapTradeDecimal = string | number | null | undefined;
 
@@ -29,8 +32,9 @@ interface SnapTradeInstrument {
   description?: string | null;
   /** Currency code; present on `kind: cash` instruments. */
   code?: string | null;
-  /** The security's listing currency. */
-  currency?: string | null;
+  /** The security's listing currency. The SDK types it as a code; an object
+   *  carrying `code` is read too (#316). */
+  currency?: SnapTradeCurrency;
   figi_instrument?: { figi_code?: string | null } | null;
 }
 
@@ -40,7 +44,9 @@ export interface SnapTradePosition {
   price?: SnapTradeDecimal;
   /** Per share, not the position's total (checked on real accounts, #286). */
   cost_basis?: SnapTradeDecimal;
-  currency?: string | null;
+  /** ISO-4217 code for `price` and `cost_basis`. The SDK types it as a code; an
+   *  object carrying `code` is read too (#316). */
+  currency?: SnapTradeCurrency;
   /** True: also counted in cash balance or buying power (money-market funds: in cash). */
   cash_equivalent?: boolean | null;
 }
@@ -252,9 +258,30 @@ function combine(a: HoldingRow, b: HoldingRow): HoldingRow {
   };
 }
 
-/** A position's currency, or its security's listing currency when blank. */
-function positionCurrency(p: SnapTradePosition): string | null {
-  return str(p?.currency) ?? str(p?.instrument?.currency);
+/** A currency field that is present but can't be read: never taken for dollars. */
+const UNREADABLE = Symbol('unreadable currency');
+type Currency = string | null | typeof UNREADABLE;
+
+/** A currency code, null when absent (null, undefined, blank), UNREADABLE when present
+ *  in some other form: an object without a usable `code`, a number, … */
+function currencyCode(v: unknown): Currency {
+  if (v === null || v === undefined) return null;
+  if (typeof v === 'string') return str(v);
+  if (typeof v === 'object' && !Array.isArray(v)) return str((v as { code?: unknown }).code) ?? UNREADABLE;
+  return UNREADABLE;
+}
+
+/**
+ * A position's currency, or its security's listing currency when blank (#316).
+ * Absent from both is taken as dollars, a deliberate choice: the SDK marks both
+ * fields optional, and treating a blank as unreadable would stop every such account
+ * from syncing. Present but unreadable on either is UNREADABLE, so the account is not
+ * read (it keeps its last holdings) rather than counted in dollars.
+ */
+function positionCurrency(p: SnapTradePosition): Currency {
+  const own = currencyCode(p?.currency);
+  if (own !== null) return own;
+  return currencyCode(p?.instrument?.currency);
 }
 
 /**
@@ -273,7 +300,7 @@ function cashBeyondFunds(cash: number, results: SnapTradePosition[]): { cash: nu
   for (const p of results) {
     const kind = str(p?.instrument?.kind)?.toLowerCase();
     const ccy = p ? positionCurrency(p) : null;
-    if (kind === 'cash' || (ccy !== null && ccy.toUpperCase() !== 'USD')) continue;
+    if (kind === 'cash' || ccy === UNREADABLE || (ccy !== null && ccy.toUpperCase() !== 'USD')) continue;
     const units = parseDecimal(p?.units);
     const price = parseDecimal(p?.price);
     const value = (units ?? NaN) * (price ?? NaN);
@@ -493,7 +520,8 @@ export function normalizeSnapTrade(accounts: SnapTradeAccountData[]): SnapTradeN
       const kind = str(inst?.kind)?.toLowerCase() ?? null;
 
       if (kind === 'cash') {
-        const ccy = str(inst?.code) ?? str(p?.currency);
+        const ccy = str(inst?.code) ?? currencyCode(p?.currency);
+        if (ccy === UNREADABLE) { unread(`${where}: cash currency unreadable`); return; }
         if (ccy === null) { unread(`${where}: cash with no currency`); return; }
         if (cashFromBalances.has(cashKey(ccy))) return; // balances already reported it
         const units = parseDecimal(p?.units);
@@ -532,6 +560,7 @@ export function normalizeSnapTrade(accounts: SnapTradeAccountData[]): SnapTradeN
         costBasis = null;
       }
       const ccy = p ? positionCurrency(p) : null;
+      if (ccy === UNREADABLE) { unread(`${label}: currency unreadable`); return; }
       if (ccy !== null && !isUsd(ccy)) { skip(`${label}: not in dollars; skipped`); return; }
       if (units < 0) { skip(`${label}: short position; skipped`); return; }
 

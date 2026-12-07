@@ -14,7 +14,8 @@ vi.mock('../sync/session', () => ({ useSession: () => session }));
 
 import { WorkflowRail, type RailStep } from './WorkflowRail';
 import { OverviewPanel } from './OverviewPanel';
-import { FooterPrivacyNote } from './privacyCopy';
+import { FooterPrivacyNote, shareText } from './privacyCopy';
+import { ReminderPanel } from './ReminderPanel';
 import { LandingPage } from './LandingPage';
 
 const GUEST_ONLY_PHRASES = [
@@ -25,6 +26,9 @@ const GUEST_ONLY_PHRASES = [
   /all computation is local/i,
   /runs entirely in your browser/i,
   /runs in your browser/i,
+  /stored locally/i,
+  /no account/i,
+  /no personal data/i,
 ];
 
 const steps: RailStep[] = [
@@ -53,6 +57,9 @@ function overview(): string {
 }
 
 const footer = () => renderToStaticMarkup(<footer><FooterPrivacyNote /></footer>);
+const reminderPanel = () => renderToStaticMarkup(
+  <ReminderPanel reminder={{ intervalMonths: 6 } as never} setReminder={() => {}} />,
+);
 const landing = () => renderToStaticMarkup(<LandingPage onEnter={() => {}} />);
 
 describe('privacy copy by mode', () => {
@@ -64,17 +71,29 @@ describe('privacy copy by mode', () => {
   ])('%s', (_name, state) => {
     beforeEach(() => { session = state; });
 
-    for (const [label, render] of [['WorkflowRail', rail], ['OverviewPanel', overview], ['footer', footer], ['LandingPage', landing]] as const) {
+    for (const [label, render] of [['WorkflowRail', rail], ['OverviewPanel', overview], ['footer', footer], ['LandingPage', landing], ['ReminderPanel', reminderPanel]] as const) {
       it(`${label} has none of the guest-only phrases`, () => {
         const html = render();
         for (const phrase of GUEST_ONLY_PHRASES) expect(html).not.toMatch(phrase);
       });
     }
 
+    it('share text has none of the guest-only phrases (#311)', () => {
+      for (const phrase of GUEST_ONLY_PHRASES) expect(shareText(true)).not.toMatch(phrase);
+    });
+
     it('says where the data lives', () => {
       expect(overview()).toMatch(/Drift account/);
       expect(rail()).toMatch(/Drift account/);
     });
+  });
+});
+
+describe('guest wording is kept for guests (#311)', () => {
+  beforeEach(() => { session = { status: 'guest' }; });
+  it('reminder panel and share text still say it is local / in the browser', () => {
+    expect(reminderPanel()).toMatch(/Stored locally/);
+    expect(shareText(false)).toMatch(/entirely in your browser/);
   });
 });
 

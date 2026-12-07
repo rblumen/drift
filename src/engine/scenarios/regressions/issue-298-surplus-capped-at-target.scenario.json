@@ -1,0 +1,33 @@
+{
+  "name": "issue-298-surplus-capped-at-target",
+  "description": "Regression #298: new cash fills an underweight out-of-band class only up to its target; the rest tops up underweight in-band classes instead of overshooting",
+  "principle": [4, 5],
+  "accounts": [
+    { "id": "roth", "name": "Roth IRA", "institution": "Schwab", "type": "ROTH_IRA", "newCash": 8000 }
+  ],
+  "holdings": [
+    { "accountId": "roth", "ticker": "VOO", "marketValue": 47000 },
+    { "accountId": "roth", "ticker": "VEA", "marketValue": 38000 },
+    { "accountId": "roth", "ticker": "VWO", "marketValue": 7000 }
+  ],
+  "strategy": {
+    "targets": {
+      "US_TOTAL_MARKET": 0.0, "US_LARGE_CAP": 0.5, "DEVELOPED_INTL": 0.4, "EMERGING_INTL": 0.1,
+      "FIXED_INCOME": 0.0, "ALTERNATIVES": 0.0, "CASH": 0.0
+    },
+    "placement": {},
+    "toleranceAbs": 0.05,
+    "toleranceRel": 0.25,
+    "minTradeUsd": 250
+  },
+  "expected": {
+    "trades": [
+      { "accountId": "roth", "assetClass": "EMERGING_INTL", "deltaUsd": 3000 },
+      { "accountId": "roth", "assetClass": "US_LARGE_CAP", "deltaUsd": 3000 },
+      { "accountId": "roth", "assetClass": "DEVELOPED_INTL", "deltaUsd": 2000 }
+    ],
+    "netByAccount": { "roth": 8000 },
+    "projectedWeights": { "US_LARGE_CAP": 0.5, "DEVELOPED_INTL": 0.4, "EMERGING_INTL": 0.1 },
+    "absentFlags": [{ "kind": "ENGINE_CHECK_FAILED" }]
+  }
+}

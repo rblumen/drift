@@ -1,0 +1,35 @@
+{
+  "name": "issue-299-free-cash-into-in-band-portfolio",
+  "description": "Regression #299: household free cash deposited into an all-in-band portfolio is invested as buy-only top-ups toward target, not left sitting",
+  "principle": 5,
+  "accounts": [
+    { "id": "roth", "name": "Roth IRA", "institution": "Schwab", "type": "ROTH_IRA" }
+  ],
+  "holdings": [
+    { "accountId": "roth", "ticker": "VOO", "marketValue": 50000 },
+    { "accountId": "roth", "ticker": "VEA", "marketValue": 40000 },
+    { "accountId": "roth", "ticker": "VWO", "marketValue": 10000 }
+  ],
+  "strategy": {
+    "targets": {
+      "US_TOTAL_MARKET": 0.0, "US_LARGE_CAP": 0.5, "DEVELOPED_INTL": 0.4, "EMERGING_INTL": 0.1,
+      "FIXED_INCOME": 0.0, "ALTERNATIVES": 0.0, "CASH": 0.0
+    },
+    "placement": {},
+    "toleranceAbs": 0.05,
+    "toleranceRel": 0.25,
+    "minTradeUsd": 250
+  },
+  "freeCash": 5000,
+  "expected": {
+    "trades": [
+      { "accountId": "roth", "assetClass": "US_LARGE_CAP", "deltaUsd": 2500 },
+      { "accountId": "roth", "assetClass": "DEVELOPED_INTL", "deltaUsd": 2000 },
+      { "accountId": "roth", "assetClass": "EMERGING_INTL", "deltaUsd": 500 }
+    ],
+    "depositByAccount": { "roth": 5000 },
+    "netByAccount": { "roth": 5000 },
+    "projectedWeights": { "US_LARGE_CAP": 0.5, "DEVELOPED_INTL": 0.4, "EMERGING_INTL": 0.1, "CASH": 0.0 },
+    "absentFlags": [{ "kind": "ENGINE_CHECK_FAILED" }]
+  }
+}

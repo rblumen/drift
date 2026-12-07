@@ -1,0 +1,32 @@
+{
+  "name": "issue-300-net-correction-drop",
+  "description": "Regression #300: when net correction drops a trade that shrank below minTradeUsd, the part of that trade beyond the residual is re-balanced, so the account still nets to zero",
+  "principle": 3,
+  "accounts": [
+    { "id": "roth", "name": "Roth IRA", "institution": "Schwab", "type": "ROTH_IRA" }
+  ],
+  "holdings": [
+    { "accountId": "roth", "ticker": "VOO", "marketValue": 41200 },
+    { "accountId": "roth", "ticker": "VEA", "marketValue": 31100 },
+    { "accountId": "roth", "ticker": "BND", "marketValue": 18100 },
+    { "accountId": "roth", "ticker": "VWO", "marketValue": 9600 }
+  ],
+  "strategy": {
+    "targets": {
+      "US_TOTAL_MARKET": 0.0, "US_LARGE_CAP": 0.4, "DEVELOPED_INTL": 0.3, "EMERGING_INTL": 0.1,
+      "FIXED_INCOME": 0.2, "ALTERNATIVES": 0.0, "CASH": 0.0
+    },
+    "placement": {},
+    "toleranceAbs": 0,
+    "toleranceRel": 0.25,
+    "minTradeUsd": 1000
+  },
+  "expected": {
+    "trades": [
+      { "accountId": "roth", "assetClass": "DEVELOPED_INTL", "deltaUsd": -1100 },
+      { "accountId": "roth", "assetClass": "FIXED_INCOME", "deltaUsd": 1100 }
+    ],
+    "netByAccount": { "roth": 0 },
+    "absentFlags": [{ "kind": "ENGINE_CHECK_FAILED" }]
+  }
+}

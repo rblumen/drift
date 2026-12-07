@@ -176,6 +176,19 @@ export function greedyPlace(
     return buckets.length;
   };
 
+  // Hard eligibility comes before bucket preference (#302). A class that only some
+  // accounts may hold (Principle 2) is more constrained than any placement
+  // preference (Principle 6): placed late, it can find its only home already given
+  // to a class that had other options, and the greedy fill never revisits that
+  // choice — stranding the class, moving the household away from target, and
+  // making the result depend on account order. So classes are ordered first by the
+  // free capacity of the accounts allowed to hold them, smallest first. In a
+  // household with no restrictions every class sees the same capacity, so the
+  // bucket-preference order below is unchanged.
+  const eligibleCapacity = (ac: AssetClass): number =>
+    accounts.reduce((s, a) => s + (effectiveAllowed[a.id]?.has(ac) ? (accountCapacities[a.id] ?? 0) : 0), 0);
+  const eligibleCap = Object.fromEntries(ALL_ASSET_CLASSES.map(ac => [ac, eligibleCapacity(ac)])) as Record<AssetClass, number>;
+
   // Sort most-constrained classes first, over EVERY asset class — not just the
   // tiebreak list. PLACEMENT_TIEBREAK_ORDER only resolves ties for equal constraint
   // counts; classes absent from it (e.g. the hierarchy sub-classes) still get placed,
@@ -184,6 +197,7 @@ export function greedyPlace(
   const tiebreakIndex = Object.fromEntries(PLACEMENT_TIEBREAK_ORDER.map((ac, i) => [ac, i]));
   const sortedClasses = [...ALL_ASSET_CLASSES].sort(
     (a, b) =>
+      (Math.abs(eligibleCap[a] - eligibleCap[b]) > EPSILON ? eligibleCap[a] - eligibleCap[b] : 0) ||
       constraintCount(a) - constraintCount(b) ||
       (tiebreakIndex[a] ?? 999) - (tiebreakIndex[b] ?? 999) ||
       ALL_ASSET_CLASSES.indexOf(a) - ALL_ASSET_CLASSES.indexOf(b),

@@ -2,9 +2,12 @@
 //
 // Storage paths:
 //   1. localStorage primary key  — written on every state change (immediate).
-//   2. localStorage backup slots — 3 rolling snapshots, written every 5 minutes.
-//      If the primary slot fails validation on load (e.g. after a schema change),
-//      the most-recent valid backup is used automatically and the UI shows a banner.
+//   2. localStorage backup slots — 3 rolling snapshots, written every 5 minutes
+//      when the portfolio changed (never the empty default), plus one pinned slot
+//      holding the state just before rows were removed, which the ring can't
+//      rotate out. If the primary slot fails validation on load (e.g. after a
+//      schema change), the most-recent valid backup is used automatically and the
+//      UI shows a banner.
 //   3. JSON file save/load       — portable backup the user controls.
 //
 // The on-disk format is versioned (version: 1) so future schema migrations can
@@ -18,11 +21,13 @@ import { DEFAULT_STRATEGY } from './engine/strategy';
 import {
   appStateSchema, type AppState, type LinkedPositionOverride, type Person, type Reminder,
 } from './ingest/schema';
+import { deepEqual } from './sync/merge';
 
 export type { AppState };
 
 const STORAGE_KEY    = 'rebalancer-v1';
 const BACKUP_KEY     = 'rebalancer-v1-backups';
+const PINNED_KEY     = 'rebalancer-v1-backup-pinned';
 const BACKUP_LIMIT   = 3;
 const SCHEMA_VERSION = 1 as const;
 
@@ -55,6 +60,15 @@ function readRawBackups(): BackupEntry[] {
   }
 }
 
+function readPinnedBackup(): BackupEntry | null {
+  try {
+    const raw = localStorage.getItem(PINNED_KEY);
+    return raw ? (JSON.parse(raw) as BackupEntry) : null;
+  } catch {
+    return null;
+  }
+}
+
 // ─── Primary autosave ─────────────────────────────────────────────────────────
 
 /** Persist the full app state immediately. Silently no-ops if storage is unavailable. */
@@ -79,6 +93,32 @@ export function saveBackup(state: AppState): void {
     entries.unshift({ ts: Date.now(), state });
     if (entries.length > BACKUP_LIMIT) entries.length = BACKUP_LIMIT;
     localStorage.setItem(BACKUP_KEY, JSON.stringify(entries));
+  } catch {
+    // Ignore — primary save already succeeded.
+  }
+}
+
+/**
+ * The 5-minute backup: skipped when nothing changed since the newest backup, and
+ * for the empty default state (a session that started on defaults after a failed
+ * load must not rotate the good backups out). True when a backup was written.
+ */
+export function saveIntervalBackup(state: AppState): boolean {
+  if (deepEqual(state, DEFAULT_APP_STATE)) return false;
+  const newest = readRawBackups()[0];
+  if (newest && deepEqual(newest.state, state)) return false;
+  saveBackup(state);
+  return true;
+}
+
+/**
+ * Keep the state from just before rows are removed (a sync replaced them, or the
+ * user removed them) in a slot of its own, outside the rotating ring, so later
+ * backups can't push it out. Holds the latest such state.
+ */
+export function savePinnedBackup(state: AppState): void {
+  try {
+    localStorage.setItem(PINNED_KEY, JSON.stringify({ ts: Date.now(), state }));
   } catch {
     // Ignore — primary save already succeeded.
   }
@@ -117,8 +157,11 @@ export function loadState(): LoadResult | null {
     console.warn('[rebalancer] Primary state is not valid JSON — falling back to backups.', e);
   }
 
-  // 2. Primary missing or invalid — try backups from newest to oldest.
-  const backups = readRawBackups();
+  // 2. Primary missing or invalid — try backups (the ring and the pinned slot)
+  //    from newest to oldest.
+  const pinned = readPinnedBackup();
+  const backups = [...readRawBackups(), ...(pinned ? [pinned] : [])]
+    .sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0));
   for (const entry of backups) {
     try {
       const r = appStateSchema.safeParse(entry.state);
@@ -142,10 +185,11 @@ export function loadState(): LoadResult | null {
 
 // ─── Clear all persisted data ─────────────────────────────────────────────────
 
-/** Wipe both the primary slot and all backups (used by "Reset / clear all"). */
+/** Wipe the primary slot and all backups, pinned included (used by "Reset / clear all"). */
 export function clearState(): void {
   try { localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
   try { localStorage.removeItem(BACKUP_KEY);  } catch { /* ignore */ }
+  try { localStorage.removeItem(PINNED_KEY);  } catch { /* ignore */ }
 }
 
 // ─── JSON file save ───────────────────────────────────────────────────────────

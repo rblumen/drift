@@ -1,0 +1,35 @@
+{
+  "name": "issue-303-blended-ticker-allows-its-classes",
+  "description": "Regression #303: a 401k whose fund menu (availableTickers) offers a blended fund can hold that fund's classes, so an RMD sells the fund in proportion instead of liquidating most of it to shed a bond slice the account was wrongly treated as unable to hold",
+  "principle": [2, 3, 4],
+  "accounts": [
+    { "id": "k401", "name": "401k", "institution": "Empower", "type": "FOUR_OH_ONE_K", "rmdDueUsd": 2000,
+      "availableTickers": ["FDKLX", "FXAIX", "VXUS"] }
+  ],
+  "holdings": [
+    { "accountId": "k401", "ticker": "FDKLX", "marketValue": 100000 }
+  ],
+  "decompositions": {
+    "FDKLX": { "US_LARGE_CAP": 0.6, "DEVELOPED_INTL": 0.3, "FIXED_INCOME": 0.1 }
+  },
+  "strategy": {
+    "targets": {
+      "US_TOTAL_MARKET": 0.0, "US_LARGE_CAP": 0.6, "DEVELOPED_INTL": 0.3, "EMERGING_INTL": 0.0,
+      "FIXED_INCOME": 0.1, "ALTERNATIVES": 0.0, "CASH": 0.0
+    },
+    "placement": {},
+    "toleranceAbs": 0,
+    "toleranceRel": 0.25,
+    "minTradeUsd": 0
+  },
+  "expected": {
+    "netByAccount": { "k401": -2000 },
+    "withdrawalByAccount": { "k401": 2000 },
+    "projectedDriftWithinTolerance": true,
+    "absentFlags": [
+      { "kind": "NO_ELIGIBLE_ACCOUNT" },
+      { "kind": "PROJECTED_OFF_TARGET" },
+      { "kind": "ENGINE_CHECK_FAILED" }
+    ]
+  }
+}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { Account, Position, AssetClass, PlacementTarget } from '../engine/types';
+import type { Account, Position, AssetClass, PlacementTarget, Flag } from '../engine/types';
 import { ALL_ASSET_CLASSES } from '../engine/types';
 import { DEFAULT_STRATEGY } from '../engine/strategy';
 import { rebalance } from '../engine/rebalance';
@@ -7,6 +7,7 @@ import { resolveTradeVehicles } from '../engine/resolve';
 import { makeClassifier } from '../engine/classify';
 import { zeroByClass } from '../engine/utils';
 import { buildHtml } from './exportReport';
+import { FLAG_DISPLAY_ORDER } from './flagOrder';
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
@@ -419,5 +420,55 @@ describe('exportReport buildHtml — locked-only cash/withdrawal sources (issue 
     const wdSection = html.slice(html.indexOf('<span>Spending / withdrawal plan</span>'), html.indexOf('<!-- Allocation table -->'));
     expect(wdSection).toContain('Schwab Brokerage');
     expect(wdSection).not.toContain('Legacy IRA');
+  });
+});
+
+// ─── Every advisory flag the Results tab shows is in the report (issue #306) ──
+
+describe('exportReport buildHtml — flag coverage (issue #306)', () => {
+  const { result, resolvedTrades } = runScenario(DRIFTED_ACCOUNTS, DRIFTED_POSITIONS, SIMPLE_STRATEGY);
+
+  // One sample per listed kind. Typed as Record so a new Flag kind that is not
+  // added here fails type-check; the tests below then fail if it is not rendered.
+  const SAMPLES: Record<(typeof FLAG_DISPLAY_ORDER)[number], Flag> = {
+    ENGINE_CHECK_FAILED: { kind: 'ENGINE_CHECK_FAILED', check: 'DRIFT_WORSE', currentDrift: 0.1, projectedDrift: 0.2 },
+    WASH_SALE_RISK: { kind: 'WASH_SALE_RISK', taxableAccountId: 'schwab', assetClass: 'US_LARGE_CAP', buyAccountId: 'ira' },
+    EXCESS_CASH: { kind: 'EXCESS_CASH', amountUsd: 1000 },
+    WITHDRAWAL_SHORTFALL: { kind: 'WITHDRAWAL_SHORTFALL', amountUsd: 1000 },
+    NO_ELIGIBLE_ACCOUNT: { kind: 'NO_ELIGIBLE_ACCOUNT', assetClass: 'US_LARGE_CAP', amountUsd: 1000 },
+    PROJECTED_OFF_TARGET: { kind: 'PROJECTED_OFF_TARGET', assetClass: 'US_LARGE_CAP', projectedWeight: 0.4, targetWeight: 0.3 },
+    FIVE_TWENTY_NINE_REBALANCE_LIMIT: { kind: 'FIVE_TWENTY_NINE_REBALANCE_LIMIT', accountIds: ['ira'] },
+    UNMAPPED_HOLDING: { kind: 'UNMAPPED_HOLDING', ticker: 'ZZZZ' },
+    TAXABLE_REBALANCE_AVOIDABLE: { kind: 'TAXABLE_REBALANCE_AVOIDABLE', accountId: 'schwab', assetClass: 'US_LARGE_CAP', amountUsd: 1000 },
+    TAXABLE_SALE: { kind: 'TAXABLE_SALE', accountId: 'schwab', assetClass: 'US_LARGE_CAP', amountUsd: 1000 },
+    BLENDED_FUND_OVERSELL: { kind: 'BLENDED_FUND_OVERSELL', accountId: 'ira', ticker: 'FSKAX', assetClass: 'US_LARGE_CAP', amountUsd: 1000 },
+    BLENDED_FUND_SOLD: { kind: 'BLENDED_FUND_SOLD', accountId: 'ira', ticker: 'FSKAX', amountUsd: 1000 },
+    BLENDED_FUND_BOUGHT: { kind: 'BLENDED_FUND_BOUGHT', accountId: 'ira', ticker: 'FSKAX', amountUsd: 1000 },
+    PLACEMENT_SPILLOVER: { kind: 'PLACEMENT_SPILLOVER', assetClass: 'US_LARGE_CAP', bucket: 'TAXABLE', amountUsd: 1000 },
+    MISSING_COST_BASIS: { kind: 'MISSING_COST_BASIS', accountId: 'schwab', ticker: 'FXAIX' },
+  };
+
+  function flagBlocks(flags: Flag[]): string[] {
+    const html = buildHtml({ ...result, flags }, DRIFTED_ACCOUNTS, resolvedTrades, 0, 0, FIXED_NOW);
+    return html.match(/<div class="flag [^"]*">/g) ?? [];
+  }
+
+  it.each(FLAG_DISPLAY_ORDER)('renders a %s flag in the report', kind => {
+    expect(flagBlocks([SAMPLES[kind]]).length).toBe(1);
+  });
+
+  it('renders every kind when all are present', () => {
+    const all = (Object.values(SAMPLES) as Flag[]).reverse();
+    expect(flagBlocks(all)).toHaveLength(FLAG_DISPLAY_ORDER.length);
+  });
+
+  it('groups several wash-sale risks into one block listing each', () => {
+    const risks: Flag[] = [
+      SAMPLES.WASH_SALE_RISK,
+      { kind: 'WASH_SALE_RISK', taxableAccountId: 'schwab', assetClass: 'DEVELOPED_INTL', buyAccountId: 'ira' },
+    ];
+    const html = buildHtml({ ...result, flags: risks }, DRIFTED_ACCOUNTS, resolvedTrades, 0, 0, FIXED_NOW);
+    expect(html.match(/Possible wash sale/g)).toHaveLength(1);
+    expect(html.match(/selling in <em>/g)).toHaveLength(2);
   });
 });

@@ -10,6 +10,7 @@ import { targetTaxTreatment } from './placementHierarchy';
 import { fillOrdered } from './cashfill';
 import { deriveAdvisoryFlags } from './advisoryFlags';
 import { EPSILON, effectiveTolerance, targetTolerance, zeroByClass } from './utils';
+import { checkAccountNets, checkDriftNotWorse } from './selfCheck';
 import {
   positionTaxFactor,
   contributionTaxFactor,
@@ -145,41 +146,51 @@ function convertTradeToNominal(trade: Trade, ctx: TaxAdjustContext): Trade {
  *
  * Fix: find the largest kept trade on the imbalanced side and shrink it by the
  * residual imbalance. If the adjustment would push it below minTradeUsd, drop it
- * entirely and apply the residual to the next-largest, repeating as needed.
+ * entirely. Dropping removes the WHOLE trade, not just the residual, so the
+ * account's net then overshoots the other way by the part of the trade beyond
+ * the residual (#300); the loop re-measures the net and corrects again, on
+ * whichever side is now imbalanced, until it balances. Every pass either
+ * balances the account or removes a trade, so the loop terminates.
  *
- * Mutates `trades` in place (both call sites splice/replace this array directly).
+ * `canAdjust` (optional) limits which trades may be shrunk or dropped — Step 8.7
+ * uses it to leave its own blended-fund legs and buy-backs intact (#301).
+ *
+ * Mutates `trades` in place (every call site splices/replaces this array directly).
  */
 function correctAccountNets(
   trades: Trade[],
   accounts: Account[],
   expectedNetOf: (acct: Account) => number,
   minTradeUsd: number,
+  canAdjust: (t: Trade) => boolean = () => true,
 ): void {
   for (const acct of accounts) {
     const expectedNet = expectedNetOf(acct);
-    const acctTrades = trades.filter(t => t.accountId === acct.id);
-    const net = acctTrades.reduce((s, t) => s + t.deltaUsd, 0);
-    const residual = net - expectedNet;
-    if (Math.abs(residual) < EPSILON) continue;
+    for (;;) {
+      const acctTrades = trades.filter(t => t.accountId === acct.id);
+      const net = acctTrades.reduce((s, t) => s + t.deltaUsd, 0);
+      const residual = net - expectedNet;
+      if (Math.abs(residual) < EPSILON) break;
 
-    // residual > 0 means we sold too much (or bought too little) → shrink the largest buy
-    // residual < 0 means we bought too much (or sold too little) → shrink the largest sell
-    const targetSign = residual > 0 ? 1 : -1;
-    const candidates = acctTrades
-      .filter(t => Math.sign(t.deltaUsd) === targetSign)
-      .sort((a, b) => Math.abs(b.deltaUsd) - Math.abs(a.deltaUsd));
+      // residual > 0: the account buys more than its cash flow funds → shrink the largest buy.
+      // residual < 0: it sells more than the cash flow needs → shrink the largest sell.
+      const targetSign = residual > 0 ? 1 : -1;
+      const cand = acctTrades
+        .filter(t => Math.sign(t.deltaUsd) === targetSign && canAdjust(t))
+        .sort((a, b) => Math.abs(b.deltaUsd) - Math.abs(a.deltaUsd))[0];
+      if (!cand) break; // nothing left on that side to shrink
 
-    let remaining = Math.abs(residual);
-    for (const cand of candidates) {
-      if (remaining < EPSILON) break;
       const idx = trades.indexOf(cand);
-      const adjust = Math.min(remaining, Math.abs(cand.deltaUsd));
+      const adjust = Math.min(Math.abs(residual), Math.abs(cand.deltaUsd));
       const newDelta = cand.deltaUsd - targetSign * adjust;
-      remaining -= adjust;
       if (Math.abs(newDelta) < minTradeUsd) {
         trades.splice(idx, 1);
       } else {
         trades[idx] = { ...cand, deltaUsd: newDelta };
+        // A shrink by the full residual balances the account; a shrink capped at
+        // the trade's own size took it to zero (kept only when minTradeUsd is 0),
+        // so loop again for the rest.
+        if (adjust >= Math.abs(residual) - EPSILON) break;
       }
     }
   }
@@ -386,6 +397,14 @@ function redirectTaxableSells(
  *  • Each over-sell gets a compensating buy in the same slot, tagged so the
  *    resolver routes it to a non-blended ticker. Net per-account delta is
  *    preserved, satisfying Principle #3.
+ *  • A sub-class the account can't buy back (not in effectiveAllowed) is never
+ *    over-sold (#301). Its fund slice is first netted against the account's own
+ *    planned sell of that class (selling it through the fund instead of a
+ *    non-blended holding), and `r` is capped so the slice never exceeds that
+ *    planned sell. When the cap binds, the binding class's sell demand the fund
+ *    can no longer cover is unexecutable: it is trimmed to what non-blended
+ *    holdings can deliver, and the account's plain buys shrink to keep its net
+ *    at newCash. The classes left short surface through Step 11.
  *  • Multiple blended funds in one account are processed largest-first; each
  *    one's contribution decrements the remaining sell demand seen by later funds.
  */
@@ -431,6 +450,8 @@ function synthesizeBlendedFundSells(
     if (blendedFunds.length === 0) continue;
 
     const inTaxable = accountBucket(A.type) === 'TAXABLE';
+    const canRebuy = (ac: AssetClass) => effectiveAllowed[A.id]?.has(ac) ?? false;
+    let capped = false; // #301: some fund's sale rate was capped in this account
 
     // Total non-locked blended-fund contribution per sub-class in A (effective).
     const blendedContrib = zeroByClass();
@@ -475,6 +496,19 @@ function synthesizeBlendedFundSells(
         if (ratio > r) r = ratio;
       }
       r = Math.min(1, r);
+
+      // #301: never over-sell a sub-class A can't buy back. Its slice may at most
+      // replace A's own planned sell of that class.
+      let rCap = 1;
+      for (const ac of subClasses) {
+        const w = decomp[ac] ?? 0;
+        if (w <= 0 || canRebuy(ac)) continue;
+        rCap = Math.min(rCap, sellDemand[ac] / (w * B.marketValue));
+      }
+      if (rCap < r - EPSILON / B.marketValue) {
+        r = Math.max(0, rCap);
+        capped = true;
+      }
       if (r * B.marketValue < strategy.minTradeUsd) continue;
 
       // Fund-level sale total — surfaced as an informational flag so the user
@@ -492,8 +526,13 @@ function synthesizeBlendedFundSells(
         const w = decomp[ac] ?? 0;
         if (w <= 0) continue;
         const forcedAmt = r * w * B.marketValue;
-        const blendedPart = Math.min(residual[ac], forcedAmt);
-        const overAmt = Math.max(0, forcedAmt - residual[ac]);
+        // A class A can re-buy keeps the non-blended-first attribution: the fund
+        // covers only the residual and any extra is bought back in place. A class
+        // A can't re-buy is netted against A's whole planned sell of it (#301), so
+        // the fund's slice replaces part of a non-blended sale instead of adding to it.
+        const coverable = canRebuy(ac) ? residual[ac] : sellDemand[ac];
+        const blendedPart = Math.min(coverable, forcedAmt);
+        const overAmt = Math.max(0, forcedAmt - coverable);
 
         // Re-route the residual portion of the engine's existing sell trade to B
         // (so the resolver pins it to B's ticker rather than guessing). If the
@@ -549,6 +588,25 @@ function synthesizeBlendedFundSells(
         const forcedAmt = r * w * B.marketValue;
         sellDemand[ac] = Math.max(0, sellDemand[ac] - Math.min(forcedAmt, sellDemand[ac]));
       }
+    }
+
+    // #301: a capped fund leaves part of a binding class's sell demand with no
+    // holding to execute it. Trim each plain sell to what non-blended holdings can
+    // deliver, then shrink A's plain buys so it still nets to newCash. Step 8.7's
+    // own fund legs and buy-backs are left alone.
+    if (capped) {
+      for (let i = trades.length - 1; i >= 0; i--) {
+        const t = trades[i];
+        if (t.accountId !== A.id || t.deltaUsd >= 0 || t.forceTicker) continue;
+        const executable = nonBlendedSellable[t.assetClass];
+        if (-t.deltaUsd <= executable + EPSILON) continue;
+        if (executable > EPSILON) trades[i] = { ...t, deltaUsd: -executable };
+        else trades.splice(i, 1);
+      }
+      correctAccountNets(
+        trades, [A], acct => acct.newCash ?? 0, strategy.minTradeUsd,
+        t => !t.forceTicker && !t.excludeTickers,
+      );
     }
   }
 
@@ -1179,9 +1237,21 @@ export function rebalance(
     }
   }
 
-  if (withinTolerance.size === ALL_ASSET_CLASSES.length) {
+  // Idle and deposited cash the run could invest (#299). It sits outside every
+  // class's currentValue, so the tolerance check above never sees it: a portfolio
+  // whose holdings are all in band can still carry cash that must land somewhere
+  // (Principle 5). Only unlocked accounts can deploy their cash.
+  const deployableCash = accounts
+    .filter(a => !a.locked)
+    .reduce((s, a) => s + Math.max(0, a.newCash ?? 0), 0);
+
+  if (
+    withinTolerance.size === ALL_ASSET_CLASSES.length &&
+    (deployableCash < strategy.minTradeUsd || deployableCash <= EPSILON)
+  ) {
     // No trades, but idle/free cash still belongs in the breakdowns (issue #83).
-    // With nothing to deploy, projected == before — the cash stays visible as CASH.
+    // With nothing to deploy (cash below the minimum trade), projected == before —
+    // the cash stays visible as CASH.
     const nativeValueByAccount = nativeAllocationByAccount(originalAccounts, originalPositions, classify, decompositions);
     const projectedNativeValueByAccount = projectedNativeAllocationByAccount(nativeValueByAccount, [], classify, decompositions);
     const adjustedWeights = surfaceIdleCash(
@@ -1341,36 +1411,34 @@ export function rebalance(
   // OOT class pushes an overweight class further above target — with idle cash
   // (CASH, 0% target) as the only other OOT class, the overweight class absorbs all
   // of it. So a surplus is routed, in order, to:
-  //   1. underweight OOT classes, scaled up in proportion to their desired value;
-  //   2. else underweight in-band classes, as buy-only top-ups capped at each one's
+  //   1. every OOT class at exactly its desired value (classScale 1) — an underweight
+  //      OOT class absorbs the surplus only up to its target, never past it (#298);
+  //   2. then underweight in-band classes, as buy-only top-ups capped at each one's
   //      shortfall (their frozen holdings are never sold) — `inBandBuys`;
   //   3. anything left over, scaled across all OOT classes as before.
-  // Overweight OOT classes stop at their target whenever an earlier tier takes it.
+  // Because Σ targets = 1, the surplus after tier 1 equals the in-band classes' net
+  // shortfall, so tier 3 only sees rounding or a target set that misses 100%.
+  // With no OOT target at all (every class in band, or only a 0%-target class out of
+  // band) the whole free capacity is idle/new cash, and it goes to the in-band
+  // top-ups (#299); tier 3 then has nothing to scale across.
   const classScale = Object.fromEntries(ALL_ASSET_CLASSES.map(ac => [ac, scale])) as Record<AssetClass, number>;
   const inBandBuys = zeroByClass();
   const surplus = totalFreeCapacity - totalOOTTarget;
-  if (surplus > EPSILON && totalOOTTarget > 0) {
+  if (surplus > EPSILON) {
     const oot = ALL_ASSET_CLASSES.filter(ac => !withinTolerance.has(ac));
-    const underOOT = oot.filter(ac => currentValue[ac] < targetValue[ac]);
-    const underOOTTotal = underOOT.reduce((s, ac) => s + desiredOOT(ac), 0);
     let remaining = surplus;
     for (const ac of oot) classScale[ac] = 1;
-    if (underOOTTotal > EPSILON) {
-      for (const ac of underOOT) classScale[ac] = 1 + remaining / underOOTTotal;
-      remaining = 0;
-    } else {
-      const shortfall = Object.fromEntries(ALL_ASSET_CLASSES.map(ac => [
-        ac,
-        withinTolerance.has(ac) ? Math.max(0, targetValue[ac] - currentValue[ac]) : 0,
-      ])) as Record<AssetClass, number>;
-      const shortfallTotal = Object.values(shortfall).reduce((a, b) => a + b, 0);
-      if (shortfallTotal > EPSILON) {
-        const fill = Math.min(remaining, shortfallTotal);
-        for (const ac of ALL_ASSET_CLASSES) inBandBuys[ac] = fill * (shortfall[ac] / shortfallTotal);
-        remaining -= fill;
-      }
+    const shortfall = Object.fromEntries(ALL_ASSET_CLASSES.map(ac => [
+      ac,
+      withinTolerance.has(ac) ? Math.max(0, targetValue[ac] - currentValue[ac]) : 0,
+    ])) as Record<AssetClass, number>;
+    const shortfallTotal = Object.values(shortfall).reduce((a, b) => a + b, 0);
+    if (shortfallTotal > EPSILON) {
+      const fill = Math.min(remaining, shortfallTotal);
+      for (const ac of ALL_ASSET_CLASSES) inBandBuys[ac] = fill * (shortfall[ac] / shortfallTotal);
+      remaining -= fill;
     }
-    if (remaining > EPSILON) {
+    if (remaining > EPSILON && totalOOTTarget > 0) {
       for (const ac of oot) classScale[ac] = 1 + remaining / totalOOTTarget;
     }
   }
@@ -1385,20 +1453,44 @@ export function rebalance(
   // Step 6 — Derive per-account effective allowed classes.
   //           Priority: allowedAssetClasses (explicit) > availableTickers (derived) > unrestricted.
   //           Only for non-locked accounts (locked accounts don't participate).
+  //
+  //           Restrictions are matched through the class hierarchy (#303): a list
+  //           written at the parent level (the UI's default 401k list allows
+  //           FIXED_INCOME, DEVELOPED_INTL) also allows that parent's children, so
+  //           child-level targets can still land there, and an allowed child also
+  //           allows its parent. Only one hop each way — allowing a child does not
+  //           allow its siblings. A ticker on the fund menu contributes its class
+  //           and, for a blended fund, every class in its decomposition.
   const nonLockedAccounts = accounts.filter(a => !a.locked);
+  const withHierarchy = (classes: Iterable<AssetClass>): Set<AssetClass> => {
+    const listed = [...classes];
+    const out = new Set(listed);
+    for (const ac of listed) {
+      for (const child of childrenOf(ac)) out.add(child);
+      const parent = PARENT_CLASS[ac];
+      if (parent) out.add(parent);
+    }
+    return out;
+  };
   const effectiveAllowed: Record<string, Set<AssetClass>> = {};
   for (const acct of nonLockedAccounts) {
     if (acct.allowedAssetClasses !== undefined) {
-      effectiveAllowed[acct.id] = new Set(acct.allowedAssetClasses);
+      effectiveAllowed[acct.id] = withHierarchy(acct.allowedAssetClasses);
     } else if (acct.availableTickers === undefined) {
       effectiveAllowed[acct.id] = new Set(ALL_ASSET_CLASSES);
     } else {
-      const allowed = new Set<AssetClass>();
+      const listed = new Set<AssetClass>();
       for (const ticker of acct.availableTickers) {
         const ac = classify(ticker);
-        if (ac !== null) allowed.add(ac);
+        if (ac !== null) listed.add(ac);
+        const decomp = decompositions[ticker.toUpperCase()];
+        if (decomp) {
+          for (const [dac, w] of Object.entries(decomp) as [AssetClass, number][]) {
+            if (w > 0) listed.add(dac);
+          }
+        }
       }
-      effectiveAllowed[acct.id] = allowed;
+      effectiveAllowed[acct.id] = withHierarchy(listed);
     }
   }
 
@@ -1656,7 +1748,10 @@ export function rebalance(
   // nominal cash than their TA-target value would suggest. Re-run the balance
   // correction in nominal terms to absorb the residual, mirroring Step 8.5.
   let taProjectedWeights: Record<AssetClass, number> | null = null;
+  // TA-space trades, kept for the #297 drift self-check (targets are TA weights).
+  let taTrades: Trade[] | null = null;
   if (taEnabled && taCtx) {
+    taTrades = trades.map(t => ({ ...t }));
     // Capture TA projected weights BEFORE conversion (the engine's own currentValue
     // is in TA space; trades are still in TA at this point).
     const taProjVal: Record<AssetClass, number> = { ...currentValue };
@@ -1772,6 +1867,23 @@ export function rebalance(
   // that left a class outside the band the user cares about acting on. The target
   // band is an internal "aim closer" goal, not a banner-worthy failure threshold.
   const checkProjected = (taEnabled && taProjectedWeights) ? taProjectedWeights : nominalProjectedWeights;
+  // #301: an in-band class is normally untouched, so it can't have moved — unless
+  // Step 8.7 over-sold it through a blended fund with no buy-back. Check those
+  // against their nominal target too.
+  const overSoldInBand = new Set(
+    flags.filter(f => f.kind === 'BLENDED_FUND_OVERSELL')
+      .map(f => (f as Extract<Flag, { kind: 'BLENDED_FUND_OVERSELL' }>).assetClass)
+      .filter(ac => withinTolerance.has(ac)),
+  );
+  for (const ac of overSoldInBand) {
+    const deviation = Math.abs(checkProjected[ac] - strategy.targets[ac]);
+    if (deviation > effectiveTolerance(ac, strategy) && deviation * householdValue >= strategy.minTradeUsd) {
+      flags.push({
+        kind: 'PROJECTED_OFF_TARGET', assetClass: ac,
+        projectedWeight: checkProjected[ac], targetWeight: strategy.targets[ac],
+      });
+    }
+  }
   for (const ac of ALL_ASSET_CLASSES) {
     if (withinTolerance.has(ac)) continue;
     // #117: reachable dollar resting point. Two regimes, split on whether the
@@ -1811,6 +1923,23 @@ export function rebalance(
       });
     }
   }
+
+  // Step 12 — End-of-run self-checks (#297). A safety net over the final plan:
+  // every unlocked account nets to its cash flow (Principle 3; nominal in TA mode,
+  // where the user's real newCash is what must balance), and the plan leaves the
+  // household no further from target than it is now (in the engine's own space —
+  // TA weights when tax adjustment is on). A failure becomes a blocking
+  // ENGINE_CHECK_FAILED flag, never an exception.
+  flags.push(...checkAccountNets(
+    trades,
+    nonLockedAccounts.map(a => ({
+      accountId: a.id,
+      expectedNetUsd: taEnabled ? (originalNewCash[a.id] ?? 0) : (a.newCash ?? 0),
+    })),
+  ));
+  flags.push(...checkDriftNotWorse(
+    currentValue, taTrades ?? trades, householdValue, strategy.targets, strategy.minTradeUsd,
+  ));
 
   // Compose nominal currentWeights and currentValueByAccount for the result API.
   let nominalCurrentWeights = currentWeights;
