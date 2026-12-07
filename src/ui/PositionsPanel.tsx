@@ -13,6 +13,7 @@ import { PieChart } from './PieChart';
 import { HelpBox, HelpDef, HelpSection } from './HelpBox';
 import { IconLock, IconLockOpen, IconX, IconPencil, IconChevronDown, IconChevronRight, IconUpload } from './icons';
 import { accountFreshness, formatRelativeUpdate, isLagging } from '../ingest/freshness';
+import { combineSameTicker } from '../ingest/compose';
 import { Card, AcctTypeTag, StatusChip } from './card';
 import { btnPrimaryCompact, btnGhostCompact } from './buttons';
 import { segmentedTrackStyle, segmentStyle } from './segmented';
@@ -281,11 +282,18 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
             continue;
           }
           const nameLower = disc.accountName.toLowerCase();
-          const match = accounts.find(a =>
+          const matches = accounts.filter(a =>
             a.name.toLowerCase().includes(nameLower) ||
             nameLower.includes(a.name.toLowerCase())
           );
-          initMapping[disc.accountNumber] = match?.id ?? '';
+          // Only an unambiguous name match is pre-selected (#234).
+          initMapping[disc.accountNumber] = matches.length === 1 ? matches[0].id : '';
+        }
+        // Two file accounts may feed one app account (they are combined, #234),
+        // but only by the user's choice: leave every contested auto-match blank.
+        const picked = Object.values(initMapping).filter(Boolean);
+        for (const [num, id] of Object.entries(initMapping)) {
+          if (id && picked.indexOf(id) !== picked.lastIndexOf(id)) initMapping[num] = '';
         }
         setPreview(null);
         setMultiAccount(multiResult);
@@ -382,17 +390,25 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
   const emptyMapped = new Set(mappedDiscovered.filter(d => fileCount(d.accountNumber) === 0).map(d => d.accountNumber));
   const multiBlocked = mappedDiscovered.length === 0 || emptyMapped.size > 0;
 
+  // What the import writes to each target account. Several file accounts mapped
+  // to one account are combined, same-ticker rows summed — the rule linked
+  // accounts already follow (#234) — instead of the last one replacing the rest.
+  const importTargets = new Map<string, { from: DiscoveredAccount[]; rows: Position[] }>();
+  for (const d of mappedDiscovered) {
+    const id = accountMapping[d.accountNumber];
+    const t = importTargets.get(id) ?? { from: [], rows: [] };
+    t.from.push(d);
+    t.rows.push(...(multiAccount?.positionsByNumber[d.accountNumber] ?? []).map(p => ({ ...p, accountId: id })));
+    importTargets.set(id, t);
+  }
+  for (const t of importTargets.values()) t.rows = combineSameTicker(t.rows);
+
   function confirmMultiImport() {
-    if (!multiAccount) return;
+    if (!multiAccount || multiBlocked) return;
     const stampedAt = Date.now();
-    if (multiBlocked) return;
     let updated = positions;
-    for (const disc of multiAccount.discovered) {
-      const appId = accountMapping[disc.accountNumber];
-      if (!appId) continue;
-      const remapped = (multiAccount.positionsByNumber[disc.accountNumber] ?? [])
-        .map(p => ({ ...p, accountId: appId, lastUpdatedAt: stampedAt }));
-      updated = mergePositions(updated, remapped, appId);
+    for (const [appId, { rows }] of importTargets) {
+      updated = mergePositions(updated, rows.map(p => ({ ...p, lastUpdatedAt: stampedAt })), appId);
     }
     save(updated, () => {
       setMultiAccount(null);
@@ -693,6 +709,16 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
                 );
               })}
             </div>
+            {importTargets.size > 0 && emptyMapped.size === 0 && (
+              <ul className="text-xs text-muted-1 space-y-0.5">
+                {[...importTargets].map(([id, { from, rows }]) => (
+                  <li key={id}>
+                    {replaceSummary(countIn(id), rows.length, accounts.find(a => a.id === id)?.name ?? id)}
+                    {from.length > 1 && ` Combines ${from.map(d => d.accountName).join(' and ')}; holdings with the same ticker are added together.`}
+                  </li>
+                ))}
+              </ul>
+            )}
             <div className="flex gap-2">
               <button
                 onClick={confirmMultiImport}

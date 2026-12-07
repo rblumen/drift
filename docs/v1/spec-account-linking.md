@@ -276,10 +276,10 @@ RLS: select if any role in the portfolio's household. Writes only through
 - Assignments in different households are independent rows. Nothing in one
   household's rows reveals the account's other households to its members.
 
-Whether several linked accounts may map to one account is an open
-general import question, tracked in
-[#234](https://github.com/rblumen/drift/issues/234). Linking follows whatever
-that issue decides for CSV import.
+Several linked accounts may map to one account: they are combined, with
+same-ticker holdings summed (§4.5). CSV import does the same when several
+accounts in one file map to one account
+([#234](https://github.com/rblumen/drift/issues/234)).
 
 #### `account_duplicates`
 | Column | Type | Notes |

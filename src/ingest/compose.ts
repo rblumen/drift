@@ -269,6 +269,25 @@ export function editPositions(
   return { positions, linkedPositionOverrides: overrides, overwrites, refused, reverts };
 }
 
+/**
+ * Combine rows that share an account and ticker into one, in first-seen order:
+ * the same rule as several linked accounts mapped to one account (#234), applied
+ * to a CSV import whose file accounts map to one account. Market value and
+ * (when every row has it) cost basis are summed; a per-share price is kept only
+ * when the rows agree on it.
+ */
+export function combineSameTicker(rows: Position[]): Position[] {
+  const byKey = new Map<string, Position>();
+  for (const p of rows) {
+    const key = `${p.accountId}\u0000${p.ticker}`;
+    const prev = byKey.get(key);
+    if (!prev) { byKey.set(key, p); continue; }
+    const price = prev.price !== undefined && prev.price === p.price ? prev.price : undefined;
+    byKey.set(key, { ...combine(prev, p), ...(price !== undefined ? { price } : {}) });
+  }
+  return [...byKey.values()];
+}
+
 function combine(a: Position, b: Position): Position {
   const costBasis = a.costBasis !== undefined && b.costBasis !== undefined
     ? a.costBasis + b.costBasis

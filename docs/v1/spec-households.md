@@ -171,9 +171,9 @@ accounts for one real account.
      household, and its linker's own record, are unaffected.
    - **No:** Drift remembers the answer and doesn't ask about that pair again.
 5. Users can also mark a pair as duplicates by hand, with the same result.
-6. The decision covers duplicate *linked accounts* only. Whether several
-   linked accounts may map to one account is still
-   [#234](https://github.com/rblumen/drift/issues/234).
+6. The decision covers duplicate *linked accounts* only. Several linked
+   accounts may map to one account; they are combined (linking spec §4.5,
+   [#234](https://github.com/rblumen/drift/issues/234)).
 
 ### R6 — Concurrent editing
 1. Two editors may change the same portfolio.

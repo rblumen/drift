@@ -308,3 +308,58 @@ describe('PositionsPanel import: an empty preview cannot empty an account (#304)
     expect(calls).toHaveLength(0);
   });
 });
+
+// ── Multi-account mapping: several file accounts into one account (#234) ──────
+
+describe('PositionsPanel multi-account import: file accounts sharing a target are combined (#234)', () => {
+  it('keeps every mapped file account\'s positions, summing same-ticker rows', async () => {
+    const calls = await renderImport();
+    await upload(fidCsv(
+      fidRow('Z91', 'Joint One', 'FZROX', '$2,000.00'),
+      fidRow('Z91', 'Joint One', 'FXNAX', '$100.00'),
+      fidRow('Z92', 'Joint Two', 'FZROX', '$500.00'),
+      fidRow('Z92', 'Joint Two', 'FZILX', '$300.00'),
+    ));
+    await choose('Map Joint One to an account', 'a1');
+    await choose('Map Joint Two to an account', 'a1');
+
+    // The count per target is shown before confirming.
+    expect(container!.textContent).toContain(
+      'Replaces 2 positions in Brokerage with 3. Combines Joint One and Joint Two; holdings with the same ticker are added together.',
+    );
+    await act(async () => { button('Confirm import').click(); });
+    expect(calls).toHaveLength(1);
+    // Before the fix only Joint Two's rows survived.
+    const a1 = calls[0].filter(p => p.accountId === 'a1');
+    expect(a1.map(p => [p.ticker, p.marketValue])).toEqual([['FZROX', 2500], ['FXNAX', 100], ['FZILX', 300]]);
+    expect(calls[0].filter(p => p.accountId === 'a2').map(p => p.ticker)).toEqual(['VXUS']);
+  });
+
+  it('shows the count per target account when each file account has its own', async () => {
+    await renderImport();
+    await upload(fidCsv(
+      fidRow('Z91', 'Joint One', 'FZROX', '$2,000.00'),
+      fidRow('Z92', 'Joint Two', 'FZILX', '$300.00'),
+    ));
+    await choose('Map Joint One to an account', 'a1');
+    await choose('Map Joint Two to an account', 'a2');
+    expect(container!.textContent).toContain('Replaces 2 positions in Brokerage with 1.');
+    expect(container!.textContent).toContain('Replaces 1 position in Roth with 1.');
+    expect(container!.textContent).not.toContain('Combines');
+  });
+
+  it('auto-matches only unambiguous, unshared name matches', async () => {
+    await renderImport();
+    await upload(fidCsv(
+      fidRow('Z91', 'Brokerage One', 'FZROX', '$2,000.00'),   // both name-match "Brokerage"
+      fidRow('Z92', 'Brokerage Two', 'FZILX', '$300.00'),
+      fidRow('Z93', 'Brokerage Roth', 'FXNAX', '$100.00'),    // name-matches two accounts
+    ));
+    const value = (name: string) =>
+      (container!.querySelector(`select[aria-label="Map ${name} to an account"]`) as HTMLSelectElement).value;
+    expect(value('Brokerage One')).toBe('');
+    expect(value('Brokerage Two')).toBe('');
+    expect(value('Brokerage Roth')).toBe('');
+    expect(button('Confirm import').disabled).toBe(true);
+  });
+});
