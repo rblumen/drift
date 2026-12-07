@@ -10,6 +10,7 @@ import { targetTaxTreatment } from './placementHierarchy';
 import { fillOrdered } from './cashfill';
 import { deriveAdvisoryFlags } from './advisoryFlags';
 import { EPSILON, effectiveTolerance, targetTolerance, zeroByClass } from './utils';
+import { checkAccountNets, checkDriftNotWorse } from './selfCheck';
 import {
   positionTaxFactor,
   contributionTaxFactor,
@@ -1656,7 +1657,10 @@ export function rebalance(
   // nominal cash than their TA-target value would suggest. Re-run the balance
   // correction in nominal terms to absorb the residual, mirroring Step 8.5.
   let taProjectedWeights: Record<AssetClass, number> | null = null;
+  // TA-space trades, kept for the #297 drift self-check (targets are TA weights).
+  let taTrades: Trade[] | null = null;
   if (taEnabled && taCtx) {
+    taTrades = trades.map(t => ({ ...t }));
     // Capture TA projected weights BEFORE conversion (the engine's own currentValue
     // is in TA space; trades are still in TA at this point).
     const taProjVal: Record<AssetClass, number> = { ...currentValue };
@@ -1811,6 +1815,23 @@ export function rebalance(
       });
     }
   }
+
+  // Step 12 — End-of-run self-checks (#297). A safety net over the final plan:
+  // every unlocked account nets to its cash flow (Principle 3; nominal in TA mode,
+  // where the user's real newCash is what must balance), and the plan leaves the
+  // household no further from target than it is now (in the engine's own space —
+  // TA weights when tax adjustment is on). A failure becomes a blocking
+  // ENGINE_CHECK_FAILED flag, never an exception.
+  flags.push(...checkAccountNets(
+    trades,
+    nonLockedAccounts.map(a => ({
+      accountId: a.id,
+      expectedNetUsd: taEnabled ? (originalNewCash[a.id] ?? 0) : (a.newCash ?? 0),
+    })),
+  ));
+  flags.push(...checkDriftNotWorse(
+    currentValue, taTrades ?? trades, householdValue, strategy.targets, strategy.minTradeUsd,
+  ));
 
   // Compose nominal currentWeights and currentValueByAccount for the result API.
   let nominalCurrentWeights = currentWeights;

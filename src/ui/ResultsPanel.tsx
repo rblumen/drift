@@ -118,6 +118,7 @@ export const FLAG_META: Record<Flag['kind'], { tag: string; severity: FlagSeveri
   FIVE_TWENTY_NINE_REBALANCE_LIMIT:{ tag: '529',         severity: 'warn'   },
   WASH_SALE_RISK:                  { tag: 'WASH SALE',   severity: 'danger' },
   WITHIN_TOLERANCE:                { tag: 'IN BAND',     severity: 'info'   },
+  ENGINE_CHECK_FAILED:             { tag: 'DO NOT TRADE', severity: 'danger' },
 };
 
 // Strip color scheme per severity (mono-strip variant of the kit banner tones).
@@ -272,6 +273,20 @@ function FlagBanner({ flag, accounts }: { flag: Flag; accounts: Account[] }) {
         Selling <code className="font-mono">{flag.ticker}</code> in{' '}
         <em>{acctName(flag.accountId)}</em> forced an extra {fmtUsd(flag.amountUsd)} of{' '}
         {AC_LABEL[flag.assetClass]} to be sold with no eligible buy-back ticker.
+      </div>
+    );
+  }
+  if (flag.kind === 'ENGINE_CHECK_FAILED') {
+    return (
+      <div className="bg-danger-bg border border-danger-hover-border rounded-lg px-4 py-3 text-[11px] text-danger">
+        <strong>Plan failed a safety check — do not execute these trades.</strong>{' '}
+        {flag.check === 'ACCOUNT_NET'
+          ? <>The trades for <em>{acctName(flag.accountId)}</em> net to {fmtUsd(flag.actualNetUsd)} instead of{' '}
+              {fmtUsd(flag.expectedNetUsd)}, so they would need cash the account doesn't have or strand
+              sale proceeds.</>
+          : <>The trades would leave the household further from target than it is now
+              (total drift {fmtPct(flag.currentDrift)} → {fmtPct(flag.projectedDrift)}).</>}
+        {' '}This is an engine bug, not a problem with your inputs.
       </div>
     );
   }
@@ -839,6 +854,8 @@ export function ResultsPanel({
   }
 
   const importantFlags = [
+    // #297: a failed self-check blocks the whole plan, so it leads.
+    ...flags.filter(f => f.kind === 'ENGINE_CHECK_FAILED'),
     ...flags.filter(f => f.kind === 'EXCESS_CASH'),
     ...flags.filter(f => f.kind === 'WITHDRAWAL_SHORTFALL'),
     ...flags.filter(f => f.kind === 'NO_ELIGIBLE_ACCOUNT'),

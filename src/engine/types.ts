@@ -367,4 +367,10 @@ export type Flag =
   /** 529 rebalance limit (#6): one or more trades touch a 529 account. The IRS
    *  allows only two investment-direction changes per 529 account per calendar year.
    *  accountIds lists the affected 529 accounts. */
-  | { kind: 'FIVE_TWENTY_NINE_REBALANCE_LIMIT'; accountIds: string[] };
+  | { kind: 'FIVE_TWENTY_NINE_REBALANCE_LIMIT'; accountIds: string[] }
+  /** End-of-run self-check failed (#297) — the plan breaks an engine invariant
+   *  and should not be executed. ACCOUNT_NET: an account's trades don't net to
+   *  its cash flow (Principle 3). DRIFT_WORSE: the trades leave the household
+   *  further from target than it is now. Blocking in the Results panel. */
+  | { kind: 'ENGINE_CHECK_FAILED'; check: 'ACCOUNT_NET'; accountId: string; expectedNetUsd: number; actualNetUsd: number }
+  | { kind: 'ENGINE_CHECK_FAILED'; check: 'DRIFT_WORSE'; currentDrift: number; projectedDrift: number };

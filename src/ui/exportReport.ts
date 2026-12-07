@@ -267,6 +267,7 @@ export function buildHtml(result: RebalanceResult, accounts: Account[], resolved
   const acctName = (id: string) => accounts.find(a => a.id === id)?.name ?? id;
 
   const orderedFlags = [
+    ...flags.filter(f => f.kind === 'ENGINE_CHECK_FAILED'),
     ...flags.filter(f => f.kind === 'EXCESS_CASH'),
     ...flags.filter(f => f.kind === 'WITHDRAWAL_SHORTFALL'),
     ...flags.filter(f => f.kind === 'UNMAPPED_HOLDING'),
@@ -280,6 +281,12 @@ export function buildHtml(result: RebalanceResult, accounts: Account[], resolved
   ];
 
   const flagsHtml = orderedFlags.map(f => {
+    if (f.kind === 'ENGINE_CHECK_FAILED')
+      return `<div class="flag flag-red"><strong>Plan failed a safety check — do not execute these trades.</strong> ${
+        f.check === 'ACCOUNT_NET'
+          ? `The trades for <em>${esc(acctName(f.accountId))}</em> net to ${fmtUsd(f.actualNetUsd)} instead of ${fmtUsd(f.expectedNetUsd)}.`
+          : 'The trades would leave the household further from target than it is now.'
+      } This is an engine bug, not a problem with your inputs.</div>`;
     if (f.kind === 'EXCESS_CASH')
       return `<div class="flag flag-warn"><strong>Free cash undeployed:</strong> ${fmtUsd(f.amountUsd)} of household free cash could not be distributed — every eligible account is closed, locked, or has hit its deposit limit.</div>`;
     if (f.kind === 'WITHDRAWAL_SHORTFALL')
