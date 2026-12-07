@@ -406,7 +406,29 @@ describe('parseSchwabMultiCsv', () => {
 
 // ─── Fidelity adapter ─────────────────────────────────────────────────────────
 
+// Synthetic Fidelity export (issue #305): header, one row, a blank line, two
+// more rows, then the usual blank-line-separated disclaimer footer.
+const FIDELITY_HEADER = 'Account Number,Account Name,Symbol,Description,Quantity,Last Price,Last Price Change,Current Value,Today\'s Gain/Loss Dollar,Today\'s Gain/Loss Percent,Total Gain/Loss Dollar,Total Gain/Loss Percent,Percent Of Account,Cost Basis Total,Average Cost Basis,Type';
+const FIDELITY_BLANK_LINE_CSV = [
+  FIDELITY_HEADER,
+  'Z91,Test IRA,FZROX,TOTAL MARKET,10,$10.00,,"$1,000.00",,,,,,,,',
+  '',
+  'Z91,Test IRA,FXNAX,US BOND,20,$10.00,,$200.00,,,,,,,,',
+  'Z92,Test Roth,FZILX,INTERNATIONAL,30,$10.00,,$300.00,,,,,,,,',
+  '',
+  '"The data and information in this spreadsheet is provided to you solely for your use, and is not for distribution."',
+  '',
+  '"Date downloaded Jan-01-2026 9:00 a.m ET"',
+].join('\r\n');
+
 describe('parseFidelityCsv', () => {
+  // Regression for issue #305 (single-account path).
+  it('keeps rows after a blank line inside the data (#305)', () => {
+    const r = parseFidelityCsv(FIDELITY_BLANK_LINE_CSV, 'acct');
+    expect(r.positions.map(p => p.ticker)).toEqual(['FZROX', 'FXNAX', 'FZILX']);
+    expect(r.errors).toHaveLength(0);
+  });
+
   it('returns four positions from the sample fixture', () => {
     const r = parseFidelityCsv(fidelityCsv, 'fidelity-ira');
     expect(r.positions).toHaveLength(4);
@@ -519,6 +541,16 @@ describe('parseFidelityMultiCsv', () => {
     expect(r.discovered).toHaveLength(1);
     expect(r.discovered[0].accountNumber).toBe('Z99');
     expect(r.positionsByNumber['Z99']).toHaveLength(1);
+    expect(r.errors).toHaveLength(0);
+  });
+
+  // Regression for issue #305: footer stripping used to cut at the first blank
+  // line, so a blank line inside the data dropped every row after it.
+  it('keeps rows after a blank line inside the data, and still drops the footer (#305)', () => {
+    const r = parseFidelityMultiCsv(FIDELITY_BLANK_LINE_CSV);
+    expect(r.discovered.map(d => d.accountNumber)).toEqual(['Z91', 'Z92']);
+    expect(r.positionsByNumber['Z91'].map(p => p.ticker)).toEqual(['FZROX', 'FXNAX']);
+    expect(r.positionsByNumber['Z92'].map(p => p.ticker)).toEqual(['FZILX']);
     expect(r.errors).toHaveLength(0);
   });
 });
