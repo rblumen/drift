@@ -908,10 +908,12 @@ export function normalizeSnapTrade(
   unsupported in v1, as are short positions, margin debt
   (including a negative dollar balance another covers), and anything not in
   dollars (a blank position currency falls back to the security's listing
-  currency): left out, reported, and the account marked incomplete. Practice
+  currency; a currency sent as an object is read by its `code`; blank in both
+  counts as dollars): left out, reported, and the account marked incomplete. A
+  currency present but unreadable makes the account unread (next point, #316). Practice
   accounts and lines of credit are ignored.
 - **One unreadable part makes the whole account unread** (a missing or
-  unparseable quantity, price or dollar cash amount, or no usable SnapTrade timestamp):
+  unparseable quantity, price, currency or dollar cash amount, or no usable SnapTrade timestamp):
   its stored holdings stay, since a dropped position would look like a sale. One
   blank dollar cash balance is fine when a `kind: cash` position gives the amount.
 - `units`, `price` and `cost_basis` arrive as **decimal strings**. Parse them.

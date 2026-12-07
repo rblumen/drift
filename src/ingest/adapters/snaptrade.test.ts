@@ -317,6 +317,41 @@ describe('normalizeSnapTrade — edge cases', () => {
     expect(out.accounts[0].last_synced_at).not.toBeNull();
   });
 
+  it('an object-form currency is read by its code (#316)', () => {
+    for (const where of ['position', 'instrument'] as const) {
+      const pos = (code: string): SnapTradePosition => where === 'position'
+        ? { ...good, instrument: { kind: 'etf', id: 'xic', symbol: 'XIC' }, currency: { code } }
+        : { ...good, instrument: { kind: 'etf', id: 'xic', symbol: 'XIC', currency: { code } }, currency: null };
+      const cad = normalizeSnapTrade([oneAccount([good, pos('CAD')])]);
+      expect([cad.holdings.map(h => h.security_id), cad.incomplete]).toEqual([['ok'], ['acct-x']]);
+      const usd = normalizeSnapTrade([oneAccount([good, pos('usd')])]);
+      expect([usd.holdings.map(h => h.security_id), usd.incomplete]).toEqual([['ok', 'xic'], []]);
+    }
+  });
+
+  it.each([
+    ['an object with no code', { code: null }],
+    ['an empty object', {}],
+    ['a number', 840],
+  ])('a currency present but unreadable (%s) is not counted as dollars: the account is not read (#316)', (_, currency) => {
+    for (const p of [
+      { ...good, currency } as unknown as SnapTradePosition,
+      { ...good, instrument: { ...good.instrument, currency }, currency: null } as unknown as SnapTradePosition,
+    ]) {
+      const out = normalizeSnapTrade([oneAccount([p])]);
+      expect(out.holdings).toEqual([]);
+      expect(out.accounts[0].last_synced_at).toBeNull();
+      expect(out.errors.join(' ')).toContain('currency unreadable');
+    }
+  });
+
+  it('absent currency on the position and its security is taken as dollars (#316)', () => {
+    for (const currency of [undefined, null, '  ']) {
+      const out = normalizeSnapTrade([oneAccount([{ ...good, currency, instrument: { ...good.instrument, currency } }])]);
+      expect([out.holdings.map(h => h.security_id), out.incomplete]).toEqual([['ok'], []]);
+    }
+  });
+
   it('other currencies are left out, never counted as dollars', () => {
     const out = normalizeSnapTrade([oneAccount([good, { ...good, instrument: { kind: 'etf', id: 'xic', symbol: 'XIC' }, currency: 'CAD' }], {
       balances: [{ currency: { code: 'CAD' }, cash: '1000' }, { currency: 'usd', cash: '7' }],
