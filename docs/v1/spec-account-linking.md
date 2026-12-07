@@ -482,7 +482,8 @@ export function composePositions(
   whose linked accounts were never read isn't linked yet. An empty synced set
   counts.
 - **Replaced manual rows are removed** after a browser backup, so they can't come
-  back; their locks move to `linkedPositionOverrides`. Not while a sync choice is
+  back. That backup goes in a pinned slot the 5-minute backup ring can't rotate out
+  (#313). Their locks move to `linkedPositionOverrides`. Not while a sync choice is
   open, and not when the synced set is incomplete (the UI asks, §5.5).
 - **Changing a synced account** (edit, add, delete, CSV import) asks first, then
   stores a full copy of what is shown, with the change, as the manual set, every row
