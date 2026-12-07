@@ -146,7 +146,11 @@ function convertTradeToNominal(trade: Trade, ctx: TaxAdjustContext): Trade {
  *
  * Fix: find the largest kept trade on the imbalanced side and shrink it by the
  * residual imbalance. If the adjustment would push it below minTradeUsd, drop it
- * entirely and apply the residual to the next-largest, repeating as needed.
+ * entirely. Dropping removes the WHOLE trade, not just the residual, so the
+ * account's net then overshoots the other way by the part of the trade beyond
+ * the residual (#300); the loop re-measures the net and corrects again, on
+ * whichever side is now imbalanced, until it balances. Every pass either
+ * balances the account or removes a trade, so the loop terminates.
  *
  * Mutates `trades` in place (both call sites splice/replace this array directly).
  */
@@ -158,29 +162,31 @@ function correctAccountNets(
 ): void {
   for (const acct of accounts) {
     const expectedNet = expectedNetOf(acct);
-    const acctTrades = trades.filter(t => t.accountId === acct.id);
-    const net = acctTrades.reduce((s, t) => s + t.deltaUsd, 0);
-    const residual = net - expectedNet;
-    if (Math.abs(residual) < EPSILON) continue;
+    for (;;) {
+      const acctTrades = trades.filter(t => t.accountId === acct.id);
+      const net = acctTrades.reduce((s, t) => s + t.deltaUsd, 0);
+      const residual = net - expectedNet;
+      if (Math.abs(residual) < EPSILON) break;
 
-    // residual > 0 means we sold too much (or bought too little) → shrink the largest buy
-    // residual < 0 means we bought too much (or sold too little) → shrink the largest sell
-    const targetSign = residual > 0 ? 1 : -1;
-    const candidates = acctTrades
-      .filter(t => Math.sign(t.deltaUsd) === targetSign)
-      .sort((a, b) => Math.abs(b.deltaUsd) - Math.abs(a.deltaUsd));
+      // residual > 0: the account buys more than its cash flow funds → shrink the largest buy.
+      // residual < 0: it sells more than the cash flow needs → shrink the largest sell.
+      const targetSign = residual > 0 ? 1 : -1;
+      const cand = acctTrades
+        .filter(t => Math.sign(t.deltaUsd) === targetSign)
+        .sort((a, b) => Math.abs(b.deltaUsd) - Math.abs(a.deltaUsd))[0];
+      if (!cand) break; // nothing left on that side to shrink
 
-    let remaining = Math.abs(residual);
-    for (const cand of candidates) {
-      if (remaining < EPSILON) break;
       const idx = trades.indexOf(cand);
-      const adjust = Math.min(remaining, Math.abs(cand.deltaUsd));
+      const adjust = Math.min(Math.abs(residual), Math.abs(cand.deltaUsd));
       const newDelta = cand.deltaUsd - targetSign * adjust;
-      remaining -= adjust;
       if (Math.abs(newDelta) < minTradeUsd) {
         trades.splice(idx, 1);
       } else {
         trades[idx] = { ...cand, deltaUsd: newDelta };
+        // A shrink by the full residual balances the account; a shrink capped at
+        // the trade's own size took it to zero (kept only when minTradeUsd is 0),
+        // so loop again for the rest.
+        if (adjust >= Math.abs(residual) - EPSILON) break;
       }
     }
   }
