@@ -31,6 +31,9 @@ interface Props {
   positions: Position[];
   /** False: not applied yet (a question is open); `onApplied` runs if it is. */
   setPositions: (p: Position[], onApplied?: () => void) => boolean | void;
+  /** Signed-in mode: the Linked accounts card, and what linked accounts show. */
+  linkedCard?: ReactNode;
+  linkedSource?: ReadonlyMap<string, 'synced' | 'manual'>;
 }
 
 const FORMAT_META: { id: FileFormat; label: string; hint: string }[] = [
@@ -165,7 +168,7 @@ function EditableCell({
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export function PositionsPanel({ accounts, positions, setPositions }: Props) {
+export function PositionsPanel({ accounts, positions, setPositions, linkedCard, linkedSource }: Props) {
   const firstAccountId = accounts[0]?.id ?? '';
   const [accountId,     setAccountId]     = useState(firstAccountId);
   const [method,        setMethod]        = useState<InputMethod>('file');
@@ -491,6 +494,7 @@ export function PositionsPanel({ accounts, positions, setPositions }: Props) {
   if (accounts.length === 0) {
     return (
       <div className="flex flex-col gap-4">
+        {linkedCard}
         <p className="text-sm text-warn bg-warn-bg border border-warn-banner-border rounded-lg px-4 py-3">
           Add at least one account in the Accounts tab before importing positions.
         </p>
@@ -521,6 +525,8 @@ export function PositionsPanel({ accounts, positions, setPositions }: Props) {
           <HelpDef term="Unmapped tickers">If an imported ticker isn't in the built-in classification map, it will appear in the Classify tab with an amber badge. Resolve it there before running the final rebalance.</HelpDef>
         </HelpSection>
       </HelpBox>
+
+      {linkedCard}
 
       {/* ── SOURCE card ─────────────────────────────────────────────────────── */}
       <Card title="Source">
@@ -823,6 +829,10 @@ export function PositionsPanel({ accounts, positions, setPositions }: Props) {
                     color={ACCT_TYPE_COLOR[account.type] ?? '#8792a0'}
                     taxable={account.type === 'TAXABLE'}
                   />
+                  {linkedSource?.get(account.id) === 'synced' && <StatusChip tone="ok">Synced</StatusChip>}
+                  {linkedSource?.get(account.id) === 'manual' && (
+                    <span title="The next sync with newer data replaces these rows"><StatusChip tone="info">Yours until next sync</StatusChip></span>
+                  )}
                   {freshest !== undefined && (
                     <span
                       className="font-mono text-[10.5px] text-faint"

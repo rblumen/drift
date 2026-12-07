@@ -22,7 +22,11 @@ export function makeDevice(
   server: FakeSupabase,
   userId: string,
   initial: AppState,
-  { syncMeta, ...opts }: Partial<Omit<RemoteStoreDeps, 'meta'>> & { syncMeta?: SyncMeta | null } = {},
+  { syncMeta, applyLater, ...opts }: Partial<Omit<RemoteStoreDeps, 'meta'>> & {
+    syncMeta?: SyncMeta | null;
+    /** Like App.tsx, where what getLocal reads catches up only after a render. */
+    applyLater?: boolean;
+  } = {},
 ): Device {
   let state = initial;
   let meta: SyncMeta | null = syncMeta ?? null;
@@ -34,10 +38,14 @@ export function makeDevice(
     userId,
     getLocal: () => state,
     apply: s => {
-      state = s;
-      device.applied += 1;
-      // App.tsx: applyState → re-render → autosave effect → schedule.
-      store.schedule(s);
+      const run = () => {
+        state = s;
+        device.applied += 1;
+        // App.tsx: applyState → re-render → autosave effect → schedule.
+        store.schedule(s);
+      };
+      if (applyLater) setTimeout(run, 0);
+      else run();
     },
     backup: s => { backups.push(JSON.parse(JSON.stringify(s))); },
     meta: { read: () => meta, write: m => { meta = JSON.parse(JSON.stringify(m)); } },

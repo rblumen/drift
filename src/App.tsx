@@ -34,10 +34,14 @@ import {
 import { appStateSchema, type LinkedPositionOverride, type Person, type Reminder } from './ingest/schema';
 import SAMPLE_PORTFOLIO from './data/sample-portfolio.json';
 import {
-  composePositions, editedAccounts, editPositions, moveLocks, replacedRows, sameRows, type PositionEdit,
+  composePositions, editedAccounts, editPositions, moveLocks, replacedRows, sameRows, syncedAccounts, type PositionEdit,
 } from './ingest/compose';
 import { usePortfolioSync } from './sync/usePortfolioSync';
 import { useLinkedData } from './sync/useLinkedData';
+import { useLinking } from './sync/useLinking';
+import { resultNotices } from './sync/linkedRules';
+import { LinkedAccountsCard } from './ui/linked/LinkedAccountsCard';
+import { LinkedWarnings } from './ui/linked/LinkedWarnings';
 import { LinkedNotice } from './ui/sync/LinkedNotice';
 import { SyncStatusBadge } from './ui/sync/SyncStatusBadge';
 import { SyncDialogs } from './ui/sync/SyncDialogs';
@@ -65,6 +69,10 @@ const _demoParsed    = _demoRequested ? appStateSchema.safeParse(SAMPLE_PORTFOLI
 const _isDemoInit    = _demoParsed?.success === true;
 if (_isDemoInit) window.history.replaceState({}, '', window.location.pathname);
 
+// Back from SnapTrade's connection portal (api/v1/snaptrade/connect.ts RETURN_PATH).
+const _linkedReturn = new URLSearchParams(window.location.search).has('linked');
+if (_linkedReturn) window.history.replaceState({}, '', window.location.pathname);
+
 const loadResult = _isDemoInit ? null : loadState();
 // The bundled sample portfolio is schema-valid, so the AppState cast holds
 // (see the AppState type note in ingest/schema.ts).
@@ -86,7 +94,8 @@ export default function App() {
   // so a save never drops overrides that came in with a loaded file.
   const [linkedPositionOverrides, setLinkedPositionOverrides] =
     useState<Record<string, LinkedPositionOverride>>(saved.linkedPositionOverrides ?? {});
-  const [activeTab,         setActiveTab]         = useState<Tab>('overview');
+  const [linking,           setLinking]           = useState<AppState['linking']>(saved.linking);
+  const [activeTab,         setActiveTab]         = useState<Tab>(_linkedReturn ? 'positions' : 'overview');
   const [howItWorksOpen,    setHowItWorksOpen]    = useState(false);
   const [resetConfirmOpen,  setResetConfirmOpen]  = useState(false);
   const [loadError,         setLoadError]         = useState<string | null>(null);
@@ -136,19 +145,20 @@ export default function App() {
     tabRefs.current[nextTab]?.focus();
   }
 
-  const stateRef = useRef({ accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, isDemoMode });
+  const stateRef = useRef({ accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking, isDemoMode });
   useEffect(() => {
-    stateRef.current = { accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, isDemoMode };
-  }, [accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, isDemoMode]);
+    stateRef.current = { accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking, isDemoMode };
+  }, [accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking, isDemoMode]);
 
   // Signed-in mode only (no-op for guests and in demo mode): also save the
   // portfolio to the account and follow other devices' saves (src/sync/).
-  const signedIn = useSession().status === 'signedIn';
+  const session = useSession();
+  const signedIn = session.status === 'signedIn';
   const sync = usePortfolioSync({
     isDemoMode,
     getState: () => {
       const s = stateRef.current;
-      return buildState(s.accounts, s.positions, s.strategy, s.tickerOverrides, s.decompositions, s.freeCash, s.plannedWithdrawal, s.reminder, s.people, s.linkedPositionOverrides);
+      return buildState(s.accounts, s.positions, s.strategy, s.tickerOverrides, s.decompositions, s.freeCash, s.plannedWithdrawal, s.reminder, s.people, s.linkedPositionOverrides, s.linking);
     },
     applyState,
   });
@@ -170,7 +180,7 @@ export default function App() {
     if (!settled || linked.status !== 'ready') return;
     const gone = replacedRows({ accounts, positions, linkedPositionOverrides }, linked.times, linked.completeIds);
     if (gone.length === 0) return;
-    saveBackup(buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides));
+    saveBackup(buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking));
     // Updaters: another device's version may have arrived since this render.
     // If one has, neither changes; this runs again for the new one.
     setPositions(cur => (cur === positions ? cur.filter(p => !gone.includes(p)) : cur));
@@ -238,6 +248,29 @@ export default function App() {
     };
   })();
 
+  const syncedIds = useMemo(
+    () => syncedAccounts({ accounts, positions, linkedPositionOverrides }, linked.times),
+    [accounts, positions, linkedPositionOverrides, linked.times],
+  );
+  const linkedSource = useMemo(
+    () => new Map([...linked.times.keys()].map(id => [id, syncedIds.has(id) ? 'synced' : 'manual'] as const)),
+    [linked.times, syncedIds],
+  );
+  const autoSync = linking?.autoSync !== false;
+  const link = useLinking({
+    userId: sync.active && session.status === 'signedIn' ? session.userId : null,
+    portfolioId, householdId: sync.snapshot?.householdId ?? null,
+    linked, shown: enginePositions, autoSync, returned: _linkedReturn, saveMapped: sync.saveMapped,
+  });
+  const notices = linked.data ? resultNotices(linked.data, new Set(accounts.map(a => a.id)), syncedIds, Date.now()) : [];
+  /** The user agreed to drop manual rows an incomplete sync replaced. */
+  function removeOldRows(id: string) {
+    saveBackup(buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking));
+    const gone = replacedRows({ accounts, positions, linkedPositionOverrides }, linked.times, new Set([id]));
+    setPositions(positions.filter(p => !gone.includes(p)));
+    setLinkedPositionOverrides(moveLocks(linkedPositionOverrides, gone));
+  }
+
   const didMountRef = useRef(false);
 
   useEffect(() => {
@@ -247,11 +280,11 @@ export default function App() {
     // exits demo mode (the banner dismiss restores the saved portfolio; Load /
     // Reset replace it explicitly).
     if (isDemoMode) return;
-    const next = buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides);
+    const next = buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking);
     saveState(next);
     sync.schedule(next);
     setLastSavedAt(new Date());
-  }, [accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, isDemoMode]);
+  }, [accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking, isDemoMode]);
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -259,7 +292,7 @@ export default function App() {
       // Same guard as the primary autosave: demo state must not rotate the
       // real portfolio out of the 3-slot backup ring (#112).
       if (s.isDemoMode) return;
-      saveBackup(buildState(s.accounts, s.positions, s.strategy, s.tickerOverrides, s.decompositions, s.freeCash, s.plannedWithdrawal, s.reminder, s.people, s.linkedPositionOverrides));
+      saveBackup(buildState(s.accounts, s.positions, s.strategy, s.tickerOverrides, s.decompositions, s.freeCash, s.plannedWithdrawal, s.reminder, s.people, s.linkedPositionOverrides, s.linking));
     }, 5 * 60 * 1000);
     return () => clearInterval(id);
   }, []);
@@ -366,6 +399,7 @@ export default function App() {
     setReminder(s.reminder ?? {});
     setPeople(s.people ?? []);
     setLinkedPositionOverrides(s.linkedPositionOverrides ?? {});
+    setLinking(s.linking);
   }
 
   function handleLoadSample() {
@@ -389,7 +423,7 @@ export default function App() {
   }
 
   function handleSave() {
-    saveJson(buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides));
+    saveJson(buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking));
   }
 
   async function handleLoadFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -422,6 +456,7 @@ export default function App() {
     setReminder({});
     setPeople([]);
     setLinkedPositionOverrides({});
+    setLinking(undefined);
     setActiveTab('accounts');
     setLastSavedAt(null);
     setRestoredFromBackup(null);
@@ -734,6 +769,20 @@ export default function App() {
               accounts={accounts}
               positions={enginePositions}
               setPositions={handleEditPositions}
+              linkedSource={linkedSource}
+              linkedCard={link.available && (
+                <LinkedAccountsCard
+                  linking={link}
+                  linked={linked}
+                  portfolioId={portfolioId}
+                  accounts={accounts}
+                  positions={positions}
+                  synced={syncedIds}
+                  autoSync={autoSync}
+                  setAutoSync={on => setLinking({ autoSync: on })}
+                  removeOldRows={removeOldRows}
+                />
+              )}
             />
           )}
           {activeTab === 'classify' && (
@@ -766,6 +815,7 @@ export default function App() {
           {activeTab === 'results' && linked.withheld && (
             <p className="text-[13px] text-muted-1">Results needs your linked accounts. It will show once they load.</p>
           )}
+          {activeTab === 'results' && !linked.withheld && <LinkedWarnings notices={notices} />}
           {activeTab === 'results' && !linked.withheld && (
             <ResultsPanel
               result={result}

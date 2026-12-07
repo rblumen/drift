@@ -14,6 +14,7 @@ import type { AppState } from '../ingest/schema';
 import type { MergeSection, MergeSide } from './merge';
 import type { RemoteStore, SyncSnapshot } from './remoteStore';
 import { navigate } from '../routes';
+import { SyncApiError } from './api';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 /** True when this session must enter the authenticator code first: it is at
@@ -37,6 +38,8 @@ export interface PortfolioSync {
   chooseReplace: (choice: 'remote' | 'local') => void;
   resolveConflict: (choices: Partial<Record<MergeSection, MergeSide>>) => void;
   retry: () => void;
+  /** Save a change with linked-account mappings, in one call (RemoteStore.saveMapped). */
+  saveMapped: (build: (state: AppState) => AppState, mappings: Record<string, string | null>) => Promise<void>;
 }
 
 interface Options {
@@ -137,5 +140,13 @@ export function usePortfolioSync({ isDemoMode, getState, applyState }: Options):
   );
   const retry = useCallback(() => { void storeRef.current?.retryNow(); }, []);
 
-  return { active, snapshot: active ? snapshot : null, schedule, chooseUpload, chooseReplace, resolveConflict, retry };
+  const saveMapped = useCallback(
+    async (build: (state: AppState) => AppState, mappings: Record<string, string | null>) => {
+      if (!storeRef.current) throw new SyncApiError('not_synced', true);
+      await storeRef.current.saveMapped(build, mappings);
+    },
+    [],
+  );
+
+  return { active, saveMapped, snapshot: active ? snapshot : null, schedule, chooseUpload, chooseReplace, resolveConflict, retry };
 }

@@ -70,6 +70,7 @@ export interface SyncSnapshot {
   status: SyncStatus;
   /** The signed-in portfolio, once found. */
   portfolioId: string | null;
+  householdId: string | null;
   /** Goes up when another device's version arrives: linked data may have changed too. */
   remoteVersion: number;
   /** True while this device has edits the server doesn't. Drives "Not synced". */
@@ -100,7 +101,7 @@ export interface RemoteStoreDeps {
   realtime?: boolean;
 }
 
-const INITIAL: SyncSnapshot = { status: 'starting', portfolioId: null, remoteVersion: 0, unsynced: false, prompt: null, lastEdited: null, errorCode: null };
+const INITIAL: SyncSnapshot = { status: 'starting', portfolioId: null, householdId: null, remoteVersion: 0, unsynced: false, prompt: null, lastEdited: null, errorCode: null };
 
 function parseState(raw: unknown): AppState | null {
   const r = appStateSchema.safeParse(raw);
@@ -156,8 +157,14 @@ export class RemoteStore {
       now: () => new Date(),
       realtime: true,
       ...deps,
+      // Remember what was last handed to the app: until it re-renders, getLocal still
+      // returns what it showed before.
+      apply: s => { this.applying = { from: deps.getLocal(), to: s }; deps.apply(s); },
     };
   }
+
+  /** The last state handed to the app, and what the app showed then. */
+  private applying: { from: AppState; to: AppState } | null = null;
 
   // ── Observing ────────────────────────────────────────────────────────────
 
@@ -180,6 +187,7 @@ export class RemoteStore {
     const next: SyncSnapshot = {
       status,
       portfolioId: this.portfolioId,
+      householdId: this.householdId,
       remoteVersion: this.remoteVersion,
       unsynced: this.started && (this.pending !== null || prompt !== null),
       prompt,
@@ -458,6 +466,81 @@ export class RemoteStore {
     this.inflight = p;
     this.emit();
     return p;
+  }
+
+  /**
+   * Save a change to the portfolio together with linked-account mappings, in one call.
+   * Nothing shows here until it is saved, so an account is never seen between its
+   * manual rows and its synced ones. Throws `not_synced` while other edits can't be
+   * saved. `build` may run several times, on newer states.
+   */
+  async saveMapped(build: (state: AppState) => AppState, mappings: Record<string, string | null>): Promise<void> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      while (this.inflight) await this.inflight;
+      if (this.pending) {
+        await this.flushNow();
+        while (this.inflight) await this.inflight;
+      }
+      if (this.disposed || !this.started || !this.portfolioId || !this.base || this.pending || this.failure || this.promptNow()) {
+        throw this.failure ?? new api.SyncApiError('not_synced', true);
+      }
+      // An edit this store hasn't been told about yet (not a state it just applied).
+      const local = this.d.getLocal();
+      const catchingUp = this.applying !== null && deepEqual(this.applying.to, this.base) && deepEqual(local, this.applying.from);
+      if (!deepEqual(local, this.base) && !catchingUp) {
+        throw new api.SyncApiError('not_synced', true);
+      }
+      const before = this.base;
+      const sent = build(before);
+      // The rows a mapping replaces stay recoverable from this browser.
+      this.d.backup(before);
+      let res!: api.SaveResult;
+      let failed: unknown = null;
+      this.clearDebounce();
+      const saving = (async () => {
+        try {
+          res = await api.savePortfolio(this.d.client, this.portfolioId!, this.revision, sent, mappings);
+        } catch (err) {
+          failed = err;
+          return;
+        }
+        if (this.disposed) return;
+        if (res.status === 'conflict') {
+          this.integrate(res.portfolio);
+          return;
+        }
+        this.remoteVersion += 1; // linked data changed too: withhold until it reloads
+        const row: api.PortfolioRow = {
+          ...(this.lastRow as api.PortfolioRow), id: this.portfolioId!, revision: res.revision, state: sent,
+          updatedBy: this.d.userId, updatedAt: this.d.now().toISOString(),
+        };
+        this.adopt(row, sent);
+        this.emit();
+        // Edits made while saving are merged with it like another device's save: a
+        // part both changed is asked about, never dropped.
+        const local = this.pending as AppState | null;
+        if (!local) { this.d.apply(sent); return; }
+        const result = mergeAppState(before, local, sent);
+        if (result.conflicts.length > 0) {
+          this.conflict = { base: before, remote: sent, row };
+          this.clearDebounce();
+          return;
+        }
+        this.pending = deepEqual(result.merged, sent) ? null : result.merged;
+        this.d.apply(result.merged);
+      })().finally(() => {
+        this.inflight = null;
+        this.emit();
+        if (!this.disposed && (this.again || this.pending) && !this.failure) { this.again = false; void this.flush(); }
+        else if (this.remoteHint) { this.remoteHint = false; void this.refresh(); }
+      });
+      this.inflight = saving;
+      this.emit();
+      await saving;
+      if (failed) throw api.toSyncError(failed);
+      if (res.status === 'ok') return;
+    }
+    throw new api.SyncApiError('not_synced', true);
   }
 
   private async saveOnce(): Promise<void> {

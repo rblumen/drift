@@ -27,6 +27,7 @@ export const MERGE_SECTIONS = {
   cash:                    ['freeCash', 'plannedWithdrawal'],
   reminder:                ['reminder'],
   people:                  ['people'],
+  linking:                 ['linking'],
 } as const satisfies Record<string, readonly (keyof AppState)[]>;
 
 export type MergeSection = keyof typeof MERGE_SECTIONS;
@@ -136,6 +137,7 @@ export const SECTION_LABELS: Record<MergeSection, string> = {
   cash:                    'Cash to invest and planned withdrawal',
   reminder:                'Rebalance reminder',
   people:                  'Owners',
+  linking:                 'Automatic sync',
 };
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -163,6 +165,7 @@ export function summarizeSection(section: MergeSection, state: AppState): string
       return parts.length ? `Includes ${parts.join(' and ')}` : 'None';
     }
     case 'reminder':                return state.reminder?.nextDueAt ? 'Reminder set' : 'No reminder';
+    case 'linking':                 return state.linking?.autoSync === false ? 'On demand only' : 'Automatic';
     case 'people':                  return plural((state.people ?? []).length, 'owner');
   }
 }

@@ -250,3 +250,53 @@ export async function syncNow(
   if (!run || typeof run.status !== 'string') throw unexpected();
   return { run, accounts: Array.isArray(reply.accounts) ? (reply.accounts as SyncedAccount[]) : null };
 }
+
+// ─── Accounts and assignments (as the user) ──────────────────────────────────
+
+/** One of the user's own linked accounts, used in a portfolio or not. */
+export interface OwnAccount {
+  id: string;
+  loginId: string;
+  institution: string;
+  name: string | null;
+  accountType: string | null;
+  mask: string | null;
+  lastSyncedAt: string | null;
+  holdingsComplete: boolean;
+  /** The portfolio of this household it is used in. */
+  portfolioId: string | null;
+}
+
+export async function fetchOwnAccounts(client: SupabaseClient, userId: string, householdId: string): Promise<OwnAccount[]> {
+  const rows = await allRows<RawAccount & { login_id: string }>((from, to) =>
+    client.from('linked_accounts')
+      .select('id, login_id, institution, name, account_type, mask, last_synced_at, holdings_complete')
+      .eq('user_id', userId).order('id').range(from, to));
+  if (rows.length === 0) return [];
+  const used = await allRows<{ linked_account_id: string; portfolio_id: string }>((from, to) =>
+    client.from('account_assignments').select('linked_account_id, portfolio_id')
+      .eq('household_id', householdId).order('linked_account_id').range(from, to));
+  const portfolio = new Map(used.map(u => [u.linked_account_id, u.portfolio_id]));
+  return rows.map(r => ({
+    id: r.id, loginId: r.login_id, institution: r.institution, name: r.name, accountType: r.account_type,
+    mask: r.mask, lastSyncedAt: r.last_synced_at, holdingsComplete: r.holdings_complete,
+    portfolioId: portfolio.get(r.id) ?? null,
+  }));
+}
+
+async function rpc(client: SupabaseClient, fn: string, args: Record<string, unknown>): Promise<void> {
+  let error: unknown;
+  try {
+    ({ error } = await client.rpc(fn, args));
+  } catch (err) {
+    throw toSyncError(err);
+  }
+  if (error) throw toSyncError(error);
+}
+
+/** Use one of the user's linked accounts in a portfolio. Owner: the user. */
+export const assignAccount = (client: SupabaseClient, linkedAccountId: string, portfolioId: string) =>
+  rpc(client, 'assign_account', { p_linked_account_id: linkedAccountId, p_portfolio_id: portfolioId });
+
+export const unassignAccount = (client: SupabaseClient, linkedAccountId: string, householdId: string) =>
+  rpc(client, 'unassign_account', { p_linked_account_id: linkedAccountId, p_household_id: householdId });

@@ -144,6 +144,91 @@ describe('first sign-in (spec §5.3)', () => {
   });
 });
 
+describe('saveMapped', () => {
+  const setup = async (o: object = {}) => {
+    const server = new FakeSupabase();
+    const pid = server.addPortfolio(personal(server), LOCAL, ALEX);
+    const d = makeDevice(server, ALEX, LOCAL, { syncMeta: known(pid, LOCAL, 0), ...o });
+    await d.store.start();
+    await settle();
+    return { server, pid, d };
+  };
+  const cash = (n: number) => (s: AppState): AppState => ({ ...s, freeCash: n });
+
+  it('saves state and mappings in one call, then shows it and raises remoteVersion', async () => {
+    const { server, pid, d } = await setup();
+    const before = d.store.getSnapshot().remoteVersion;
+    await d.store.saveMapped(cash(5), { l1: 'roth', l2: null });
+    expect(server.stateOf(pid)).toMatchObject({ freeCash: 5 });
+    expect(server.mappings).toEqual({ l1: 'roth', l2: null });
+    expect(d.state().freeCash).toBe(5);
+    expect(d.store.getSnapshot()).toMatchObject({ status: 'synced', remoteVersion: before + 1 });
+    expect(server.portfolios.get(pid)!.revision).toBe(1);
+  });
+
+  it('waiting edits are saved first', async () => {
+    const { server, pid, d } = await setup();
+    d.edit(s => ({ ...s, plannedWithdrawal: 3 }));
+    await d.store.saveMapped(cash(5), { l1: 'roth' });
+    expect(server.stateOf(pid)).toMatchObject({ freeCash: 5, plannedWithdrawal: 3 });
+  });
+
+  it.each([false, true])('another device saved first: applied on top of it (app catches up later: %s)', async applyLater => {
+    const { server, pid, d } = await setup({ applyLater });
+    server.serverSave(pid, { ...LOCAL, plannedWithdrawal: 9 }, ALEX);
+    await d.store.saveMapped(cash(5), { l1: 'roth' });
+    expect(server.stateOf(pid)).toMatchObject({ freeCash: 5, plannedWithdrawal: 9 });
+    await settle();
+    expect(d.state()).toMatchObject({ freeCash: 5, plannedWithdrawal: 9 });
+    expect(server.mappings).toEqual({ l1: 'roth' });
+  });
+
+  it('backs up the portfolio first', async () => {
+    const { d } = await setup();
+    await d.store.saveMapped(cash(5), { l1: 'roth' });
+    expect(d.backups.at(-1)).toEqual(LOCAL);
+  });
+
+  it('a change to the same part made while saving is asked about, not dropped', async () => {
+    const { server, pid, d } = await setup();
+    const saving = d.store.saveMapped(s => ({ ...s, positions: [] }), { l1: 'roth' });
+    d.edit(s => ({ ...s, positions: [...s.positions, { accountId: 'x', ticker: 'NEW', marketValue: 1 }] }));
+    await saving;
+    await settle();
+    expect(d.store.getSnapshot().prompt).toMatchObject({ kind: 'conflict', sections: ['positions'] });
+    expect(d.state().positions.map(p => p.ticker)).toContain('NEW');
+    expect(server.stateOf(pid)).toMatchObject({ positions: [] });
+  });
+
+  it('an edit made while saving survives', async () => {
+    const { server, pid, d } = await setup();
+    const saving = d.store.saveMapped(cash(5), { l1: 'roth' });
+    d.edit(s => ({ ...s, tickerOverrides: { ZZZ: 'CASH' } }));
+    await saving;
+    await d.store.flushNow();
+    await settle();
+    expect(server.stateOf(pid)).toMatchObject({ freeCash: 5, tickerOverrides: { ZZZ: 'CASH' } });
+    expect(d.state()).toMatchObject({ freeCash: 5, tickerOverrides: { ZZZ: 'CASH' } });
+  });
+
+  it('offline: nothing is shown or mapped, and it throws', async () => {
+    const { server, d } = await setup();
+    d.net.offline = true;
+    await expect(d.store.saveMapped(cash(5), { l1: 'roth' })).rejects.toMatchObject({ transient: true });
+    expect(d.state().freeCash).toBe(LOCAL.freeCash);
+    expect(server.mappings).toEqual({});
+  });
+
+  it('unsaved edits that cannot be saved: refused', async () => {
+    const { server, d } = await setup();
+    d.net.offline = true;
+    d.edit(s => ({ ...s, plannedWithdrawal: 3 }));
+    await d.store.flushNow();
+    await expect(d.store.saveMapped(cash(5), { l1: 'roth' })).rejects.toBeInstanceOf(Error);
+    expect(server.mappings).toEqual({});
+  });
+});
+
 describe('returning device', () => {
   it('no local edits since the last sync: a newer remote loads silently', async () => {
     const server = new FakeSupabase();

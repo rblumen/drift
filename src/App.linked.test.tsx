@@ -21,7 +21,7 @@ async function renderApp(linked: Partial<LinkedState>, status: string | null = n
   vi.resetModules();
   const state: LinkedState = { status: 'ready', data: null, holdings: [], times: new Map(), completeIds: new Set(), unloadedIds: new Set(), withheld: false, refresh: async () => {}, ...linked };
   vi.doMock('./sync/usePortfolioSync', () => ({
-    usePortfolioSync: (o: { applyState: typeof applyState }) => { applyState = o.applyState; return ({ active: true, snapshot: status && { status, portfolioId: 'p1', remoteVersion: 0, unsynced: false, prompt: null, lastEdited: null, errorCode: null }, schedule, chooseUpload: async () => {}, chooseReplace() {}, resolveConflict() {}, retry() {} }); },
+    usePortfolioSync: (o: { applyState: typeof applyState }) => { applyState = o.applyState; return ({ active: true, snapshot: status && { status, portfolioId: 'p1', householdId: 'h1', remoteVersion: 0, unsynced: false, prompt: null, lastEdited: null, errorCode: null }, schedule, chooseUpload: async () => {}, chooseReplace() {}, resolveConflict() {}, retry() {} }); },
   }));
   vi.doMock('./sync/useLinkedData', () => ({ useLinkedData: () => state }));
   const { default: App } = await import('./App');
