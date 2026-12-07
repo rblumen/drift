@@ -34,6 +34,7 @@ declare
   v_run public.sync_runs%rowtype;
   v_is_new boolean := false;
   v_last timestamptz;
+  v_cooldown interval;
 begin
   if p_trigger is null or p_trigger not in ('manual', 'auto_on_open') then
     raise exception 'invalid_trigger' using errcode = '22023';
@@ -56,10 +57,10 @@ begin
     select max(s.started_at) into v_last
     from public.sync_runs s
     where s.user_id = v_uid;
-    if v_last is not null and v_last > now() - case p_trigger
-         when 'auto_on_open' then interval '15 minutes'
-         else interval '60 seconds'
-       end then
+    -- Chosen in SQL first: a CASE inside the IF condition would end it at the
+    -- CASE's own THEN.
+    v_cooldown := case when p_trigger = 'auto_on_open' then interval '15 minutes' else interval '60 seconds' end;
+    if v_last is not null and v_last > now() - v_cooldown then
       raise exception 'sync_cooldown' using errcode = 'P0001';
     end if;
 
