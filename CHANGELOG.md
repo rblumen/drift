@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Household membership changes happen one at a time** (signed-in alpha) — when two owners step down or leave a household at the same moment, or its last two members leave together, the database now handles the changes in turn, so a household always keeps an owner while it has members, and one whose members have all left is deleted with its portfolios.
+
 ## [0.8.0] - 2026-12-06
 
 ### Added
