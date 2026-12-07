@@ -41,7 +41,7 @@ import { HttpError } from '../_lib/errors.js';
 import { brokerageWriter, type BrokerageWriter } from '../_lib/brokerageWriter.js';
 import { dbError } from '../_lib/dbError.js';
 import { handler } from '../_lib/handler.js';
-import { linkingContext, supabaseLinkingDb, type LinkingDb, type LinkingDeps, type LoginSummary } from '../_lib/linking.js';
+import { LINKING_RATE_RULES, linkingContext, supabaseLinkingDb, type LinkingDb, type LinkingDeps, type LoginSummary } from '../_lib/linking.js';
 import {
   createSnapTradeApi,
   requireLinkingAccess,
@@ -215,7 +215,10 @@ const login = (over: Partial<LoginSummary> = {}): LoginSummary => ({
   accounts: 2, last_synced_at: '2026-12-01T01:00:00Z', ...over,
 });
 
-function setup(opts: { user?: string; mode?: 'personal' | null; db?: Partial<LinkingDb>; writer?: Partial<BrokerageWriter>; api?: Partial<SnapTradeApi> } = {}) {
+function setup(opts: {
+  user?: string; mode?: 'personal' | null; db?: Partial<LinkingDb>; writer?: Partial<BrokerageWriter>; api?: Partial<SnapTradeApi>;
+  limit?: LinkingDeps['limit'];
+} = {}) {
   const api = fakeApi(opts.api);
   const db: LinkingDb = {
     ownLogins: vi.fn(async () => [login()]),
@@ -227,6 +230,7 @@ function setup(opts: { user?: string; mode?: 'personal' | null; db?: Partial<Lin
     upsert: vi.fn(async () => ({ loginIds: [], accountIds: [], missing: 0, removing: [], overdue: [] })),
     replaceHoldings: vi.fn(async () => true),
     deleteLogin: vi.fn(async () => true),
+    finishSync: vi.fn(async () => {}),
     ...opts.writer,
   };
   const writerFor = vi.fn((_userId: string) => writer);
@@ -240,6 +244,7 @@ function setup(opts: { user?: string; mode?: 'personal' | null; db?: Partial<Lin
     api: () => api,
     db: () => db,
     writer: writerFor,
+    limit: vi.fn(opts.limit ?? (async () => {})),
   };
   const lines: string[] = [];
   const sink = (l: string) => lines.push(l);
@@ -310,6 +315,61 @@ describe('every linking route is gated', () => {
   it.each(cases)('%s: 403 linking_unavailable for anyone but the personal-key owner', async (route, init) => {
     const { call } = setup({ user: OTHER });
     expect((await call(route, init)).body).toEqual({ error: 'linking_unavailable' });
+  });
+});
+
+describe('per-user rate limits on the routes that call SnapTrade', () => {
+  const limited = [
+    ['connect', { method: 'POST', path: '/api/v1/snaptrade/connect' }, LINKING_RATE_RULES.connect],
+    ['connect', { method: 'POST', path: '/api/v1/snaptrade/connect', body: JSON.stringify({ reconnect: LOGIN }) }, LINKING_RATE_RULES.connect],
+    ['remove', { method: 'DELETE', path: `/api/v1/snaptrade/connections/${LOGIN}` }, LINKING_RATE_RULES.remove],
+  ] as const;
+
+  it.each(limited)('%s: limited by the verified user ID', async (route, init, rule) => {
+    const { call, deps } = setup();
+    expect((await call(route, init)).status).toBe(200);
+    expect(deps.limit).toHaveBeenCalledWith(OWNER, rule);
+  });
+
+  it.each(limited)('%s: 429 rate_limited before any SnapTrade or database write', async (route, init) => {
+    const { call, api, db, writer } = setup({ limit: async () => { throw new HttpError(429, 'rate_limited'); } });
+    expect(await call(route, init)).toMatchObject({ status: 429, body: { error: 'rate_limited' } });
+    expect(api.connectUrl).not.toHaveBeenCalled();
+    expect(api.listConnections).not.toHaveBeenCalled();
+    expect(api.deleteConnection).not.toHaveBeenCalled();
+    expect(db.ownsLogin).not.toHaveBeenCalled();
+    expect(writer.deleteLogin).not.toHaveBeenCalled();
+  });
+
+  it.each(limited)('%s: a limit that cannot be checked fails closed', async (route, init) => {
+    const { call, api } = setup({ limit: async () => { throw new HttpError(503, 'rate_limit_unavailable'); } });
+    expect(await call(route, init)).toMatchObject({ status: 503, body: { error: 'rate_limit_unavailable' } });
+    expect(api.connectUrl).not.toHaveBeenCalled();
+    expect(api.deleteConnection).not.toHaveBeenCalled();
+  });
+
+  it.each(limited)('%s: callers who are not let in spend no budget', async (route, init) => {
+    for (const s of [setup({ mode: null }), setup({ user: OTHER }), setup({ db: { requireSession: vi.fn(async () => { throw dbError({ code: '42501', message: 'mfa_required' }); }) } })]) {
+      expect((await s.call(route, init)).status).toBe(403);
+      expect(s.deps.limit).not.toHaveBeenCalled();
+    }
+    const s = setup();
+    expect((await s.call(route, { ...init, token: 'forged' })).status).toBe(401);
+    expect(s.deps.limit).not.toHaveBeenCalled();
+  });
+
+  it('the connection list (database only) is not limited', async () => {
+    const { call, deps } = setup();
+    await call('connections', { method: 'GET', path: '/api/v1/snaptrade/connections' });
+    expect(deps.limit).not.toHaveBeenCalled();
+  });
+
+  it('the limits are the ones documented', () => {
+    expect(LINKING_RATE_RULES).toEqual({
+      connect: { route: 'snaptrade.connect', windowSeconds: 600, max: 10 },
+      remove: { route: 'snaptrade.connections.delete', windowSeconds: 600, max: 20 },
+      sync: { route: 'snaptrade.sync', windowSeconds: 3600, max: 30 },
+    });
   });
 });
 
@@ -393,12 +453,60 @@ describe('DELETE /api/v1/snaptrade/connections/:id', () => {
     expect(await call('remove', { method: 'DELETE', path })).toMatchObject({ status: 200, body: { ok: true, removed: false } });
   });
 
-  it('a connection never synced is removed, and the removal recorded so a late sync cannot store it', async () => {
-    const { call, writer, writerFor, api } = setup({ writer: { deleteLogin: vi.fn(async () => false) } });
+  it('a connection stored as the caller\'s is removed without asking SnapTrade for its list', async () => {
+    const { call, api, db } = setup();
     expect((await call('remove', { method: 'DELETE', path })).body).toEqual({ ok: true, removed: true });
+    expect(db.ownsLogin).toHaveBeenCalledWith(OWNER, LOGIN);
+    expect(api.listConnections).not.toHaveBeenCalled();
+    expect(api.deleteConnection).toHaveBeenCalledWith(LOGIN);
+  });
+
+  it('a connection never synced is removed when SnapTrade lists it for the caller, and the removal recorded so a late sync cannot store it', async () => {
+    const { call, writer, writerFor, api } = setup({
+      db: { ownsLogin: vi.fn(async () => false) },
+      api: { listConnections: vi.fn(async () => [{ id: 'other-login' }, { id: LOGIN }]) },
+      writer: { deleteLogin: vi.fn(async () => false) },
+    });
+    expect((await call('remove', { method: 'DELETE', path })).body).toEqual({ ok: true, removed: true });
+    expect(api.listConnections).toHaveBeenCalledTimes(1);
     expect(api.deleteConnection).toHaveBeenCalledWith(LOGIN);
     expect(writer.deleteLogin).toHaveBeenCalledWith(LOGIN);
     expect(writerFor).toHaveBeenCalledWith(OWNER);
+  });
+
+  it('a connection that is neither stored as the caller\'s nor listed for them is never deleted, and the answer does not say so', async () => {
+    const { call, writer, api } = setup({
+      db: { ownsLogin: vi.fn(async () => false) },
+      api: { listConnections: vi.fn(async () => [{ id: 'other-login' }]) },
+    });
+    const res = await call('remove', { method: 'DELETE', path });
+    // The same answer as an already-removed connection of the caller's.
+    expect(res).toMatchObject({ status: 200, body: { ok: true, removed: false } });
+    expect(api.deleteConnection).not.toHaveBeenCalled();
+    expect(writer.deleteLogin).not.toHaveBeenCalled();
+  });
+
+  it('an unsynced connection whose database record failed is finished on retry while SnapTrade still lists it', async () => {
+    let down = true;
+    const { call, writer, api } = setup({
+      db: { ownsLogin: vi.fn(async () => false) },
+      api: { listConnections: vi.fn(async () => [{ id: LOGIN }]), deleteConnection: vi.fn(async () => down) },
+      writer: { deleteLogin: vi.fn(async () => { if (down) throw new HttpError(503, 'db_unavailable'); return false; }) },
+    });
+    expect((await call('remove', { method: 'DELETE', path })).status).toBe(503);
+    down = false;
+    expect(await call('remove', { method: 'DELETE', path })).toMatchObject({ status: 200, body: { ok: true } });
+    expect(api.deleteConnection).toHaveBeenCalledTimes(2);
+    expect(writer.deleteLogin).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failed ownership check deletes nothing', async () => {
+    const { call, api } = setup({
+      db: { ownsLogin: vi.fn(async () => false) },
+      api: { listConnections: vi.fn(async () => { throw new HttpError(502, 'snaptrade_unavailable'); }) },
+    });
+    expect(await call('remove', { method: 'DELETE', path })).toMatchObject({ status: 502, body: { error: 'snaptrade_unavailable' } });
+    expect(api.deleteConnection).not.toHaveBeenCalled();
   });
 
   it('SnapTrade ok, database down: 503, and a retry finishes', async () => {
@@ -493,9 +601,13 @@ describe('brokerageWriter', () => {
     expect(calls[0][1].p_listed_at).toBe('t');
     expect(await w.replaceHoldings('a1', [], '2026-12-01T00:00:00Z', false)).toBe(true);
     expect(await w.deleteLogin(LOGIN)).toBe(true);
+    await w.finishSync(7, 'partial', 1, 6, 'time_budget');
     expect(calls.map(([fn, a]) => [fn, a.p_user_id])).toEqual([
-      ['upsert_brokerage_data', OWNER], ['replace_holdings', OWNER], ['delete_brokerage_login', OWNER],
+      ['upsert_brokerage_data', OWNER], ['replace_holdings', OWNER], ['delete_brokerage_login', OWNER], ['finish_sync', OWNER],
     ]);
+    expect(calls[3][1]).toEqual({
+      p_user_id: OWNER, p_run_id: 7, p_status: 'partial', p_accounts_synced: 1, p_snaptrade_calls: 6, p_error_code: 'time_budget',
+    });
     expect(calls[1][1].p_complete).toBe(false);
     expect(calls[0][1].p_accounts).toEqual([{ id: 'a1', login_id: LOGIN, institution: 'A', name: null, account_type: null, mask: null }]);
   });
@@ -507,6 +619,7 @@ describe('brokerageWriter', () => {
     ['42501', 'permission denied for function replace_holdings', '503 db_unavailable'],
     ['42501', undefined, '503 db_unavailable'],
     ['22023', 'x', '400 invalid_request'], ['22007', 'x', '400 invalid_request'], ['08006', 'x', '503 db_unavailable'],
+    ['P0001', 'sync_cooldown', '429 sync_cooldown'], ['P0001', 'something else', '503 db_unavailable'],
   ])('maps database error %s %s to %s', async (code, message, expected) => {
     const w = brokerageWriter(OWNER, async () => ({ data: null, error: { code, message } }));
     expect(await httpCode(w.deleteLogin(LOGIN))).toBe(expected);

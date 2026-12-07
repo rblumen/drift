@@ -186,7 +186,7 @@ select set_eq(
     'public.save_portfolio',
     'public.assign_account', 'public.unassign_account', 'public.move_account',
     'public.map_account', 'public.set_account_owners',
-    'public.begin_sync', 'public.finish_sync', 'public.require_session',
+    'public.begin_sync', 'public.require_session',
     'public.deletion_blockers', 'public.set_member_role', 'public.delete_household',
     'public.accept_invite',
     'private.household_role', 'private.visible_linked_account_ids', 'private.visible_login_ids',
@@ -198,8 +198,9 @@ select set_eq(
 select set_eq(
   $$ select fn from function_privs where role = 'service_role' $$,
   array['public.health_ping', 'public.check_rate_limit', 'public.prune_rate_limits',
-        'public.upsert_brokerage_data', 'public.replace_holdings', 'public.delete_brokerage_login'],
-  'service_role can execute only health_ping, the rate-limit functions and the brokerage writes'
+        'public.upsert_brokerage_data', 'public.replace_holdings', 'public.delete_brokerage_login',
+        'public.finish_sync'],
+  'service_role can execute only health_ping, the rate-limit functions, the brokerage writes and finish_sync'
 );
 
 -- ---------------------------------------------------------------------------

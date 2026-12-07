@@ -8,6 +8,11 @@
 //
 // Output: `v<n>:` + base64(iv ‖ ciphertext ‖ tag).
 //
+// Every call names a context (GCM additional authenticated data): the table and
+// row the value belongs to, e.g. `snaptrade_users:<user_id>` (encryptionContext).
+// It is required and non-empty, so a ciphertext copied onto another user's row
+// fails to decrypt instead of handing that user someone else's secret.
+//
 // Threat model (§8): protects against a database-only leak. It does not protect
 // against a compromised Vercel project, which holds both the key and DB access.
 //
@@ -22,7 +27,8 @@ const IV_BYTES = 12;
 const TAG_BYTES = 16;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
-export type CryptoErrorCode = 'keyring_invalid' | 'unknown_key_version' | 'ciphertext_invalid' | 'decrypt_failed';
+export type CryptoErrorCode =
+  'keyring_invalid' | 'unknown_key_version' | 'ciphertext_invalid' | 'decrypt_failed' | 'context_invalid';
 
 export class CryptoError extends Error {
   constructor(readonly code: CryptoErrorCode, message: string) {
@@ -66,23 +72,39 @@ export function loadKeyring(): Keyring {
   return cached.keyring;
 }
 
-/** Encrypt with the newest key. `aad` (optional) binds the ciphertext to a context,
- *  e.g. a user ID, so it can't be swapped onto another row; decrypt must pass the
- *  same value. */
-export function encrypt(plaintext: string, keyring: Keyring = loadKeyring(), aad?: string): string {
+/** The context for a value stored in one table row: `<table>:<row id>`. */
+export function encryptionContext(table: string, rowId: string): string {
+  return `${requireContext(table)}:${requireContext(rowId)}`;
+}
+
+function requireContext(context: unknown): string {
+  if (typeof context !== 'string' || context.trim() === '') {
+    throw new CryptoError('context_invalid', 'An encryption context is required');
+  }
+  return context;
+}
+
+/** Encrypt with the newest key, bound to `context` (required, non-empty; e.g.
+ *  encryptionContext('snaptrade_users', userId)) so the ciphertext can't be
+ *  swapped onto another row. decrypt must pass the same context. */
+export function encrypt(plaintext: string, context: string, ring?: Keyring): string {
+  const aad = Buffer.from(requireContext(context), 'utf8');
+  const keyring = ring ?? loadKeyring();
   const key = keyring.keys.get(keyring.current);
   if (!key) throw new CryptoError('unknown_key_version', `No key for v${keyring.current}`);
   const iv = randomBytes(IV_BYTES);
   const cipher = createCipheriv(ALGORITHM, key, iv, { authTagLength: TAG_BYTES });
-  if (aad !== undefined) cipher.setAAD(Buffer.from(aad, 'utf8'));
+  cipher.setAAD(aad);
   const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
   return `v${keyring.current}:${Buffer.concat([iv, ciphertext, tag]).toString('base64')}`;
 }
 
 /** Decrypt a value from `encrypt`, with whichever listed key version it names.
- *  Tampering (or a wrong `aad`) throws CryptoError('decrypt_failed'). */
-export function decrypt(payload: string, keyring: Keyring = loadKeyring(), aad?: string): string {
+ *  Tampering (or a different context) throws CryptoError('decrypt_failed'). */
+export function decrypt(payload: string, context: string, ring?: Keyring): string {
+  const aad = Buffer.from(requireContext(context), 'utf8');
+  const keyring = ring ?? loadKeyring();
   const m = /^v([1-9]\d{0,5}):(.+)$/.exec(payload);
   if (!m || !BASE64.test(m[2])) throw new CryptoError('ciphertext_invalid', 'Ciphertext is not v<n>:<base64>');
   const version = Number(m[1]);
@@ -95,7 +117,7 @@ export function decrypt(payload: string, keyring: Keyring = loadKeyring(), aad?:
   const ciphertext = buf.subarray(IV_BYTES, buf.length - TAG_BYTES);
   try {
     const decipher = createDecipheriv(ALGORITHM, key, iv, { authTagLength: TAG_BYTES });
-    if (aad !== undefined) decipher.setAAD(Buffer.from(aad, 'utf8'));
+    decipher.setAAD(aad);
     decipher.setAuthTag(tag);
     return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
   } catch {

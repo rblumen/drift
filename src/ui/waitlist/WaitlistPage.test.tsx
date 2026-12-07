@@ -58,6 +58,8 @@ describe('WaitlistPage', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('/api/v1/waitlist');
+    // The server refuses anything but JSON (no cross-site form posts).
+    expect(new Headers(init.headers).get('Content-Type')).toBe('application/json');
     expect(JSON.parse(init.body as string)).toMatchObject({
       email: 'person@example.com', interest: 'beta', updatesOptIn: false, website: '',
     });

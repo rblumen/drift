@@ -3,6 +3,8 @@
 import { HttpError } from './errors.js';
 
 export function dbError(error: { code?: string; message?: string } | null): HttpError {
+  // begin_sync: the caller's previous sync started too recently (20261207121100).
+  if (error?.code === 'P0001' && error.message === 'sync_cooldown') return new HttpError(429, 'sync_cooldown');
   if (error?.code === '42501') {
     if (error.message === 'mfa_required') return new HttpError(403, 'mfa_required');
     // The token verified, but the database found no live session for it: signed

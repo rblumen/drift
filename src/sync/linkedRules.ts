@@ -128,6 +128,8 @@ export function runText(run: SyncRunResult): string {
 const ERROR_TEXT: Record<string, string> = {
   network: "Can't reach Drift. Check your connection and try again.",
   sync_in_progress: 'A sync is already running. Try again in a minute or two.',
+  sync_cooldown: 'You synced a moment ago. Try again in a minute.',
+  rate_limited: 'Too many requests. Wait a few minutes and try again.',
   linking_unavailable: "Linking isn't available here.",
   snaptrade_rate_limited: 'SnapTrade is limiting requests. Try again in a few minutes.',
   snaptrade_unavailable: "SnapTrade isn't responding. Try again later.",

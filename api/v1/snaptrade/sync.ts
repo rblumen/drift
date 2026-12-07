@@ -5,7 +5,9 @@
 // 1. begin_sync takes a 2-minute lease in `sync_runs`. If the caller already has
 //    a running run whose lease hasn't expired, answer 409 sync_in_progress. A
 //    run that was killed mid-way (function timeout, crash) never finishes, but
-//    its lease expires and stops blocking the next sync.
+//    its lease expires and stops blocking the next sync. A new run is refused
+//    with 429 sync_cooldown while the previous one started under 60 s ago (under
+//    15 minutes for auto_on_open): each run costs 2 + 2 x accounts SnapTrade calls.
 // 2. List the connections and accounts, then fetch positions and balances per
 //    account, 4 accounts at a time (never the deprecated getUserHoldings, §6.3).
 //    The 45 s time budget (§6.2) is checked before each account starts; accounts
@@ -19,7 +21,8 @@
 //    positions or balances are missing keeps its stored holdings, so a partial
 //    fetch never empties an account.
 // 4. finish_sync with counts and a fixed error code: never amounts, tickers,
-//    names or SnapTrade text (§4.2 sync_runs, §8).
+//    names or SnapTrade text (§4.2 sync_runs, §8). Server-only (link.writer), so
+//    a user can't end their own lease and start again at once.
 // 5. Return the caller's linked accounts and holdings as now stored (null if only
 //    the read-back failed: they are saved, refresh), plus the run, so the panel updates without a second request.
 //
@@ -35,7 +38,8 @@
 //
 // Responses: 200 { run, accounts, holdings } | 400 invalid_request | 401 |
 //            403 linking_unavailable / mfa_required / forbidden | 409 sync_in_progress |
-//            502/503 snaptrade_* | 503 db_unavailable.
+//            429 sync_cooldown / rate_limited (30 per hour per user) |
+//            502/503 snaptrade_* | 503 db_unavailable / rate_limit_unavailable.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
@@ -50,7 +54,7 @@ import {
 import { HttpError } from '../../_lib/errors.js';
 import { handler, json, type RequestContext } from '../../_lib/handler.js';
 import { dbError } from '../../_lib/dbError.js';
-import { defaultLinkingDeps, linkingContext, type LinkingDeps } from '../../_lib/linking.js';
+import { defaultLinkingDeps, LINKING_RATE_RULES, linkingContext, type LinkingDeps } from '../../_lib/linking.js';
 import { userClient } from '../../_lib/supabase.js';
 
 /** §6.2: checked between accounts, well inside the function's 300 s limit and the 2-minute lease. */
@@ -78,13 +82,12 @@ export type StoredAccount = LinkedAccountRow & { holdings_complete: boolean };
 /** A holding as returned to the client (as stored: no price). */
 export type StoredHolding = HoldingRow;
 
-/** Database calls the sync makes as the caller (D18). Synced rows go through
- *  link.writer (the server, D7). */
+/** Database calls the sync makes as the caller (D18). Synced rows, and finishing
+ *  the run, go through link.writer (the server, D7). */
 export interface SyncDb {
   beginSync(trigger: SyncTrigger, portfolioId: string | null): Promise<SyncRun>;
   /** The caller's stored accounts, by ID. */
   lastSynced(userId: string): Promise<Map<string, { lastSyncedAt: string | null; loginId: string }>>;
-  finishSync(runId: number, status: SyncStatus, accountsSynced: number, snaptradeCalls: number, errorCode: string | null): Promise<void>;
   /** The caller's own linked accounts and their holdings, as stored. */
   stored(userId: string): Promise<{ accounts: StoredAccount[]; holdings: StoredHolding[] }>;
 }
@@ -156,7 +159,7 @@ export interface SyncOutcome {
 
 export function createSyncHandler(deps: SyncDeps) {
   return async (request: Request, ctx: RequestContext): Promise<Response> => {
-    const link = await linkingContext(request, ctx, deps);
+    const link = await linkingContext(request, ctx, deps, LINKING_RATE_RULES.sync);
     const { trigger, portfolioId } = await parseSyncBody(request);
     const db = deps.syncDb(link.accessToken);
 
@@ -294,7 +297,7 @@ export function createSyncHandler(deps: SyncDeps) {
       // fails, the lease expires and the next sync isn't blocked.
       const code = err instanceof HttpError ? err.code : 'internal_error';
       try {
-        await db.finishSync(run.run_id, 'error', 0, calls, code);
+        await link.writer.finishSync(run.run_id, 'error', 0, calls, code);
       } catch {
         // Best effort.
       }
@@ -303,7 +306,7 @@ export function createSyncHandler(deps: SyncDeps) {
 
     // The holdings are saved: from here, a failure must not look as if they weren't.
     const finish = () =>
-      db.finishSync(run.run_id, outcome.status, outcome.accountsSynced, outcome.snaptradeCalls, outcome.errorCode);
+      link.writer.finishSync(run.run_id, outcome.status, outcome.accountsSynced, outcome.snaptradeCalls, outcome.errorCode);
     let errorCode = outcome.errorCode;
     await finish().catch(finish).catch(() => { errorCode ??= 'finish_failed'; });
     // Ask again for deletions SnapTrade hasn't finished after a day; the next sync
@@ -370,13 +373,6 @@ export function supabaseSyncDb(client: SupabaseClient): SyncDb {
       if (error) throw dbError(error);
       return new Map(((data ?? []) as { id: string; login_id: string; last_synced_at: string | null }[])
         .map(a => [a.id, { lastSyncedAt: a.last_synced_at, loginId: a.login_id }]));
-    },
-    async finishSync(runId, status, accountsSynced, snaptradeCalls, errorCode) {
-      const { error } = await client.rpc('finish_sync', {
-        p_run_id: runId, p_status: status, p_accounts_synced: accountsSynced,
-        p_snaptrade_calls: snaptradeCalls, p_error_code: errorCode,
-      });
-      if (error) throw dbError(error);
     },
     async stored(userId) {
       const accounts = await allRows((from, to) => client
