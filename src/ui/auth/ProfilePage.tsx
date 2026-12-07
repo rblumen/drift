@@ -1,4 +1,5 @@
-// /profile (spec §5.1, #272): the signed-in email, sign out, change password,
+// /profile (spec §5.1, #272): the signed-in email, sign out (this device or
+// everywhere), change password,
 // and Security → authenticator app (TOTP: enroll with a QR code or the secret,
 // confirm with a code; list and remove). Not signed in → /sign-in.
 
@@ -74,14 +75,23 @@ export default function ProfilePage() {
   );
 }
 
+// Two ways out: this device (the default, as in the account menu), or every
+// device and browser signed in to the account.
 function SignOutButton() {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<'here' | 'everywhere' | null>(null);
   return (
-    <div className="mt-4">
-      <button type="button" className={secondaryButtonClass} onClick={() => setOpen(true)}>
+    <div className="mt-4 space-y-3">
+      <button type="button" className={secondaryButtonClass} onClick={() => setOpen('here')}>
         Sign out
       </button>
-      <SignOutDialog open={open} onClose={() => setOpen(false)} />
+      <button type="button" className={secondaryButtonClass} onClick={() => setOpen('everywhere')}>
+        Sign out everywhere
+      </button>
+      <p className="text-[13px] text-muted-1">
+        Sign out everywhere also signs out your other devices and browsers. Use it if you signed in
+        on a computer you don't control, or lost a device.
+      </p>
+      <SignOutDialog open={open !== null} everywhere={open === 'everywhere'} onClose={() => setOpen(null)} />
     </div>
   );
 }

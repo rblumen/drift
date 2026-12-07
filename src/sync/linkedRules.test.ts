@@ -129,5 +129,14 @@ describe('messages', () => {
     // Finished, but a connection needs attention.
     expect(runText(run({ error_code: 'needs_reauth' }))).toMatch(/reconnected/);
   });
+  it('says to wait for the server\'s limits', () => {
+    expect(errorText('sync_cooldown')).toBe('You synced a moment ago. Try again in a minute.');
+    expect(errorText('rate_limited')).toBe('Too many requests. Wait a few minutes and try again.');
+  });
+
   it('never shows raw text for an unknown error', () => expect(errorText('x_y')).toBe('Something went wrong (x_y). Try again.'));
+  it('a signed-out or revoked session asks to sign in again, not to retry', () => {
+    expect(errorText('session_ended')).toBe("You've been signed out. Sign in again.");
+    expect(errorText('not_authenticated')).toBe("You've been signed out. Sign in again.");
+  });
 });

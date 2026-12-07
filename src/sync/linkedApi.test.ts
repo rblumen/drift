@@ -127,6 +127,11 @@ describe('snaptrade routes', () => {
     expect(f).not.toHaveBeenCalled();
   });
 
+  it('a signed-out or revoked session (401 session_ended) is permanent, not retried', async () => {
+    reply(401, { error: 'session_ended' });
+    await expect(syncNow(client())).rejects.toMatchObject({ code: 'session_ended', transient: false });
+  });
+
   it('connect returns an https link only', async () => {
     const f = reply(200, { url: 'https://portal.example/x' });
     expect(await connectUrl(client(), 'c1')).toBe('https://portal.example/x');
@@ -152,6 +157,7 @@ describe('snaptrade routes', () => {
 
   it.each([
     [409, { error: 'sync_in_progress' }, 'sync_in_progress', true],
+    [429, { error: 'sync_cooldown' }, 'sync_cooldown', true],
     [403, { error: 'linking_unavailable' }, 'linking_unavailable', false],
     [503, { error: 'snaptrade_rate_limited' }, 'snaptrade_rate_limited', true],
     [504, '<html>', 'http_504', true],

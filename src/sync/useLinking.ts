@@ -107,7 +107,15 @@ export function useLinking(o: Options): Linking {
   }, []);
 
   const runSync = useCallback((trigger: 'manual' | 'auto_on_open') => act('sync', async client => {
-    const { run } = await syncNow(client, trigger, latest.current.portfolioId ?? undefined);
+    let run;
+    try {
+      ({ run } = await syncNow(client, trigger, latest.current.portfolioId ?? undefined));
+    } catch (err) {
+      // The server synced recently (another tab or device): nothing to say about
+      // a sync the user didn't ask for.
+      if (trigger === 'auto_on_open' && toSyncError(err).code === 'sync_cooldown') return null;
+      throw err;
+    }
     await done(client);
     return runText(run);
   }), [act, done]);

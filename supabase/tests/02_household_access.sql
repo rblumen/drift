@@ -26,6 +26,8 @@ insert into tests.actors (name, id) values
   ('service', null);
 
 -- Switch to an actor's role and JWT claims for the rest of the (sub)transaction.
+-- A signed-in actor's session_id is their user ID, which names the auth.sessions
+-- row the fixture adds (20261207121000_require_live_session.sql).
 create function tests.act_as(p_actor text) returns void language plpgsql as $$
 declare
   v_id uuid;
@@ -39,7 +41,7 @@ begin
     select a.id into strict v_id from tests.actors a where a.name = p_actor;
     v_role := 'authenticated';
   end if;
-  perform set_config('request.jwt.claims', json_build_object('sub', v_id, 'role', v_role)::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_id, 'role', v_role, 'session_id', v_id)::text, true);
   perform set_config('request.jwt.claim.sub', coalesce(v_id::text, ''), true);
   execute format('set local role %I', v_role);
 end;
@@ -106,6 +108,8 @@ $$;
 -- ---------------------------------------------------------------------------
 insert into auth.users (id, email)
 select a.id, a.name || '@example.test' from tests.actors a where a.id is not null;
+insert into auth.sessions (id, user_id)
+select a.id, a.id from tests.actors a where a.id is not null;
 
 insert into public.households (id, name, created_by) values
   ('b0000000-0000-4000-8000-000000000001', 'Alex & Sam', 'a0000000-0000-4000-8000-000000000001'),
@@ -172,8 +176,9 @@ select la.id, 'SEC-1', 'TEST1', 'etf', 10, 1000, now() from public.linked_accoun
 insert into public.holdings (linked_account_id, security_id, ticker, kind, units, market_value, as_of) values
   ('acct-alex-joint', 'CASH:USD', null, null, null, 50, now());
 
-insert into public.sync_runs (user_id, trigger, lease_expires_at, status) values
-  ('a0000000-0000-4000-8000-000000000001', 'manual', now() + interval '2 minutes', 'ok');
+-- Started an hour ago, so begin_sync's cooldown (20261207121100) doesn't apply.
+insert into public.sync_runs (user_id, trigger, started_at, lease_expires_at, status) values
+  ('a0000000-0000-4000-8000-000000000001', 'manual', now() - interval '1 hour', now() - interval '58 minutes', 'ok');
 
 insert into public.portfolio_snapshots (portfolio_id, snapshot_date, taken_at, source, classes, in_band, engine_sha) values
   ('c0000000-0000-4000-8000-000000000001', '2026-11-27', now(), 'cron', '{}', true, 'test-sha'),
@@ -360,7 +365,8 @@ from (values
 cross join (values ('nora', 0), ('fern', 0), ('vic', 1), ('sam', 2), ('alex', 3)) as a(name, rank)
 order by r.label, a.rank;
 
--- Linker-only RPCs: only the linker, and only as editor or above (R4.3).
+-- Linker-only RPCs (R4.3): assign needs the linker as editor or above; unassign
+-- needs the linker with any role (06_household_hardening.sql covers a viewer).
 select is(tests.can(x.actor, x.sql), x.expected, x.label)
 from (values
   ('alex', $$select public.assign_account('acct-alex-private', 'c0000000-0000-4000-8000-000000000001')$$, 'ok', 'assign_account: owner + linker allowed'),
@@ -373,7 +379,7 @@ from (values
   ('sam',  $$select public.unassign_account('acct-sam-joint', 'b0000000-0000-4000-8000-000000000001')$$, 'ok', 'unassign_account: editor + linker allowed'),
   ('sam',  $$select public.unassign_account('acct-alex-joint', 'b0000000-0000-4000-8000-000000000001')$$, '42501', 'unassign_account: editor who is not the linker denied'),
   ('alex', $$select public.unassign_account('acct-sam-joint', 'b0000000-0000-4000-8000-000000000001')$$, '42501', 'unassign_account: owner who is not the linker denied'),
-  ('vic',  $$select public.unassign_account('acct-alex-joint', 'b0000000-0000-4000-8000-000000000001')$$, '42501', 'unassign_account: viewer denied'),
+  ('vic',  $$select public.unassign_account('acct-alex-joint', 'b0000000-0000-4000-8000-000000000001')$$, '42501', 'unassign_account: viewer who is not the linker denied'),
   ('nora', $$select public.unassign_account('acct-alex-joint', 'b0000000-0000-4000-8000-000000000001')$$, '42501', 'unassign_account: non-member denied'),
   ('alex', $$select public.replace_holdings('a0000000-0000-4000-8000-000000000001', 'acct-alex-joint', '[]', now())$$, '42501', 'replace_holdings: alex cannot call it (server only, D7)'),
   ('sam', $$select public.replace_holdings('a0000000-0000-4000-8000-000000000001', 'acct-alex-joint', '[]', now())$$, '42501', 'replace_holdings: sam cannot call it (server only, D7)'),
@@ -394,7 +400,7 @@ from (values
   ('assign_account',     $$select public.assign_account('acct-alex-private', 'c0000000-0000-4000-8000-000000000001')$$),
   ('replace_holdings',   $$select public.replace_holdings('a0000000-0000-4000-8000-000000000001', 'acct-alex-joint', '[]', now())$$),
   ('begin_sync',         $$select public.begin_sync('manual')$$),
-  ('finish_sync',        $$select public.finish_sync(1, 'ok')$$)
+  ('finish_sync',        $$select public.finish_sync('a0000000-0000-4000-8000-000000000001', 1, 'ok')$$)
 ) as x(label, sql);
 
 -- ---------------------------------------------------------------------------
@@ -600,19 +606,21 @@ select set_eq(
 );
 
 -- ---------------------------------------------------------------------------
--- Sync lease (spec §4.2 sync_runs, §9)
+-- Sync lease and cooldown (spec §4.2 sync_runs, §9; 20261207121100)
 -- ---------------------------------------------------------------------------
+-- now() is fixed for the whole transaction, so runs are moved back in time by
+-- hand to step past the lease and the cooldown.
 create temp table runs (n text primary key, result jsonb);
 insert into runs select 'first', tests.eval_as('alex', $$select public.begin_sync('manual')$$)::jsonb;
 insert into runs select 'again', tests.eval_as('alex', $$select public.begin_sync('auto_on_open')$$)::jsonb;
 
 select is((select (result ->> 'is_new')::boolean from runs where n = 'first'), true, 'begin_sync starts a run');
 select is((select (result ->> 'is_new')::boolean from runs where n = 'again'), false,
-  'a second begin_sync returns the running run');
+  'a second begin_sync returns the running run (the lease comes before the cooldown)');
 select is((select result ->> 'run_id' from runs where n = 'again'), (select result ->> 'run_id' from runs where n = 'first'),
   'it is the same run');
 
-update public.sync_runs set lease_expires_at = now() - interval '1 second'
+update public.sync_runs set started_at = now() - interval '3 minutes', lease_expires_at = now() - interval '1 second'
 where id = (select (result ->> 'run_id')::bigint from runs where n = 'first');
 insert into runs select 'after_expiry', tests.eval_as('alex', $$select public.begin_sync('manual')$$)::jsonb;
 
@@ -621,29 +629,77 @@ select is((select (result ->> 'is_new')::boolean from runs where n = 'after_expi
 select isnt((select result ->> 'run_id' from runs where n = 'after_expiry'), (select result ->> 'run_id' from runs where n = 'first'),
   'the new run is a different run');
 
-select lives_ok(
-  format($$ select tests.exec_as('alex', 'select public.finish_sync(%s, ''ok'', 3, 6)') $$,
+-- finish_sync: server-only, for p_user_id's own running run.
+select throws_ok(
+  format($$ select tests.exec_as('alex', 'select public.finish_sync(''a0000000-0000-4000-8000-000000000001'', %s, ''ok'')') $$,
          (select result ->> 'run_id' from runs where n = 'after_expiry')),
-  'finish_sync finishes the caller''s run'
+  '42501', null,
+  'a signed-in user cannot finish a run, not even their own (server only)'
+);
+select is((select status from public.sync_runs where id = (select (result ->> 'run_id')::bigint from runs where n = 'after_expiry')),
+  'running', '... and the run is still running');
+select throws_ok(
+  format($$ select tests.exec_as('service', 'select public.finish_sync(''a0000000-0000-4000-8000-000000000002'', %s, ''error'')') $$,
+         (select result ->> 'run_id' from runs where n = 'after_expiry')),
+  '22023', 'run_not_running',
+  'the server cannot finish a run for a user it is not'
 );
 select throws_ok(
-  format($$ select tests.exec_as('alex', 'select public.finish_sync(%s, ''ok'')') $$,
+  format($$ select tests.exec_as('service', 'select public.finish_sync(null, %s, ''error'')') $$,
+         (select result ->> 'run_id' from runs where n = 'after_expiry')),
+  '42501', 'forbidden',
+  'finish_sync needs a user'
+);
+select lives_ok(
+  format($$ select tests.exec_as('service', 'select public.finish_sync(''a0000000-0000-4000-8000-000000000001'', %s, ''ok'', 3, 6)') $$,
+         (select result ->> 'run_id' from runs where n = 'after_expiry')),
+  'finish_sync finishes the user''s run'
+);
+select results_eq(
+  format($$ select status, accounts_synced, snaptrade_calls from public.sync_runs where id = %s $$,
+         (select result ->> 'run_id' from runs where n = 'after_expiry')),
+  $$ values ('ok'::text, 3, 6) $$,
+  '... with its counts'
+);
+select throws_ok(
+  format($$ select tests.exec_as('service', 'select public.finish_sync(''a0000000-0000-4000-8000-000000000001'', %s, ''ok'')') $$,
          (select result ->> 'run_id' from runs where n = 'after_expiry')),
   '22023', 'run_not_running',
   'a finished run cannot be finished again'
 );
 select throws_ok(
-  format($$ select tests.exec_as('sam', 'select public.finish_sync(%s, ''error'')') $$,
-         (select result ->> 'run_id' from runs where n = 'first')),
-  '22023', 'run_not_running',
-  'a user cannot finish someone else''s run'
-);
-select throws_ok(
-  format($$ select tests.exec_as('alex', 'select public.finish_sync(%s, ''error'', null, null, ''Some message with spaces'')') $$,
+  format($$ select tests.exec_as('service', 'select public.finish_sync(''a0000000-0000-4000-8000-000000000001'', %s, ''error'', null, null, ''Some message with spaces'')') $$,
          (select result ->> 'run_id' from runs where n = 'first')),
   '23514', null,
   'sync_runs.error_code accepts codes only, never free text'
 );
+
+-- Cooldown: the last run (after_expiry) started "now" and is finished.
+select throws_ok(
+  $$ select tests.exec_as('alex', $q$select public.begin_sync('manual')$q$) $$,
+  'P0001', 'sync_cooldown',
+  'a manual sync within 60 seconds of the last one is refused'
+);
+select throws_ok(
+  $$ select tests.exec_as('alex', $q$select public.begin_sync('auto_on_open')$q$) $$,
+  'P0001', 'sync_cooldown',
+  'so is an automatic one'
+);
+select is(tests.can('sam', $$select public.begin_sync('manual')$$), 'ok', 'the cooldown is per user');
+
+update public.sync_runs set started_at = now() - interval '5 minutes'
+where user_id = 'a0000000-0000-4000-8000-000000000001'; -- every one of alex's runs
+select throws_ok(
+  $$ select tests.exec_as('alex', $q$select public.begin_sync('auto_on_open')$q$) $$,
+  'P0001', 'sync_cooldown',
+  'an automatic sync within 15 minutes of the last one is refused'
+);
+select is(tests.can('alex', $$select public.begin_sync('manual')$$), 'ok', 'a manual one after 60 seconds may start');
+
+update public.sync_runs set started_at = now() - interval '16 minutes'
+where user_id = 'a0000000-0000-4000-8000-000000000001';
+select is(tests.can('alex', $$select public.begin_sync('auto_on_open')$$), 'ok', 'an automatic one after 15 minutes may start');
+
 select throws_ok(
   $$ select tests.exec_as('alex', $q$select public.begin_sync('cron')$q$) $$,
   '22023', 'invalid_trigger',

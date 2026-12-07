@@ -13,11 +13,12 @@ select * from no_plan();
 
 create schema tests;
 
--- Run as a role, with effects kept; an error rolls back only this call.
+-- Run as a role, with effects kept; an error rolls back only this call. A user's
+-- session_id is their user ID (a live session added below).
 create function tests.run(p_role text, p_sub text, p_sql text) returns text language plpgsql as $$
 begin
   begin
-    perform set_config('request.jwt.claims', json_build_object('sub', p_sub, 'role', p_role)::text, true);
+    perform set_config('request.jwt.claims', json_build_object('sub', p_sub, 'role', p_role, 'session_id', p_sub)::text, true);
     perform set_config('request.jwt.claim.sub', coalesce(p_sub, ''), true);
     execute format('set local role %I', p_role);
     execute p_sql;
@@ -36,6 +37,9 @@ create function tests.u(p_sql text) returns text language sql as
 insert into auth.users (id, email) values
   ('a5000000-0000-4000-8000-000000000001', 'alex5@example.test'),
   ('a5000000-0000-4000-8000-000000000002', 'sam5@example.test');
+insert into auth.sessions (id, user_id) values
+  ('a5000000-0000-4000-8000-000000000001', 'a5000000-0000-4000-8000-000000000001'),
+  ('a5000000-0000-4000-8000-000000000002', 'a5000000-0000-4000-8000-000000000002');
 insert into public.brokerage_logins (id, user_id, institution, status) values
   ('login-sam', 'a5000000-0000-4000-8000-000000000002', 'Brokerage B', 'ok');
 insert into public.linked_accounts (id, login_id, user_id, institution, name, mask) values

@@ -108,6 +108,22 @@ describe('useLinking', () => {
     expect(api.syncNow).toHaveBeenCalledTimes(1);
   });
 
+  it('an automatic sync the server refuses as too soon after the last one says nothing', async () => {
+    api.fetchOwnAccounts.mockResolvedValue([own({ lastSyncedAt: '2026-01-01T00:00:00Z' })]);
+    api.syncNow.mockRejectedValue(new SyncApiError('sync_cooldown', true));
+    await render();
+    expect(api.syncNow).toHaveBeenCalledTimes(1);
+    expect(latest.message).toBeNull();
+    expect(latest.busy).toBeNull();
+  });
+
+  it('a manual sync too soon after the last one says to wait a minute', async () => {
+    api.syncNow.mockRejectedValue(new SyncApiError('sync_cooldown', true));
+    await render();
+    await act(async () => { await latest.sync(); });
+    expect(latest.message).toEqual({ text: 'You synced a moment ago. Try again in a minute.', tone: 'warn' });
+  });
+
   it('on demand only: never automatic, but back from the portal it syncs once', async () => {
     api.fetchOwnAccounts.mockResolvedValue([own({ lastSyncedAt: null })]);
     await render({ autoSync: false });

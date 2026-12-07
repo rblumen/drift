@@ -14,9 +14,10 @@ function setup(overrides: Partial<WaitlistDeps> = {}) {
   };
   const lines: string[] = [];
   const route = handler({ route: 'waitlist', methods: ['POST'], sink: l => lines.push(l) }, createWaitlistHandler(deps));
-  const post = async (body: unknown, raw = false) => {
+  const post = async (body: unknown, raw = false, contentType: string | null = 'application/json') => {
     const res = await route(new Request('https://example.test/api/v1/waitlist', {
       method: 'POST',
+      headers: contentType === null ? {} : { 'Content-Type': contentType },
       body: raw ? (body as string) : JSON.stringify(body),
     }));
     return { status: res.status, body: await res.json(), log: lines[lines.length - 1] };
@@ -25,6 +26,33 @@ function setup(overrides: Partial<WaitlistDeps> = {}) {
 }
 
 const valid = { email: 'Person@Example.com ', interest: 'beta' };
+
+describe('POST /api/v1/waitlist: JSON only (no cross-site form posts)', () => {
+  it.each([
+    ['no Content-Type', null],
+    ['a form post', 'application/x-www-form-urlencoded'],
+    ['a multipart form', 'multipart/form-data; boundary=x'],
+    ['text/plain (no-cors fetch)', 'text/plain;charset=UTF-8'],
+    ['a JSON look-alike', 'application/json-patch+json'],
+  ])('400 invalid_request for %s, before the rate limit or the database', async (_n, type) => {
+    const { post, rows, deps } = setup();
+    expect(await post(valid, false, type)).toMatchObject({ status: 400, body: { error: 'invalid_request' } });
+    expect(deps.limit).not.toHaveBeenCalled();
+    expect(rows).toEqual([]);
+  });
+
+  it('a honeypot hit sent as a form also stores nothing', async () => {
+    const { post, rows } = setup();
+    expect((await post({ ...valid, website: 'x' }, false, 'text/plain')).status).toBe(400);
+    expect(rows).toEqual([]);
+  });
+
+  it.each(['application/json', 'application/json; charset=utf-8', 'Application/JSON'])('accepts %s', async type => {
+    const { post, rows } = setup();
+    expect((await post(valid, false, type)).status).toBe(200);
+    expect(rows).toHaveLength(1);
+  });
+});
 
 describe('POST /api/v1/waitlist', () => {
   it('stores a minimal entry (email lower-cased and trimmed)', async () => {

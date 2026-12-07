@@ -2,7 +2,8 @@
 //
 // Every linking route: verify the caller's token, check linking access (linking
 // on, and the caller is the personal key's owner), have the database confirm the
-// session (MFA included), then act. Reads run as the caller under RLS; synced rows
+// session (MFA included), apply the caller's rate limit on routes that call
+// SnapTrade (LINKING_RATE_RULES), then act. Reads run as the caller under RLS; synced rows
 // are written only through brokerageWriter.ts, for the verified caller (D7, D18).
 
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -19,6 +20,7 @@ import {
   type SnapTradeMode,
 } from './snaptrade.js';
 import { env } from './env.js';
+import { enforceUserRateLimit, type RateLimitRule } from './rateLimit.js';
 import { userClient } from './supabase.js';
 
 /** A brokerage login as the routes return it: no account names or numbers. */
@@ -50,7 +52,19 @@ export interface LinkingDeps {
   db(accessToken: string): LinkingDb;
   /** Writes synced rows for one verified user (secret key). */
   writer(userId: string): BrokerageWriter;
+  /** Per-user rate limit; throws 429 rate_limited (503 when it can't check). */
+  limit(userId: string, rule: RateLimitRule): Promise<void>;
 }
+
+/** Per-user limits on the linking routes that call SnapTrade (§6). Generous: a
+ *  person never meets them; they cap a stolen session or a runaway client. Sync
+ *  also has begin_sync's cooldown; this is the backstop. Connect and reconnect
+ *  share one bucket (one route). */
+export const LINKING_RATE_RULES = {
+  connect: { route: 'snaptrade.connect', windowSeconds: 600, max: 10 },
+  remove: { route: 'snaptrade.connections.delete', windowSeconds: 600, max: 20 },
+  sync: { route: 'snaptrade.sync', windowSeconds: 3600, max: 30 },
+} as const satisfies Record<string, RateLimitRule>;
 
 export interface LinkingContext {
   userId: string;
@@ -61,11 +75,13 @@ export interface LinkingContext {
   accessToken: string;
 }
 
-/** Authenticate the caller and check linking access; 401 / 403 otherwise. */
+/** Authenticate the caller and check linking access; 401 / 403 otherwise. With a
+ *  `rule`, then apply the caller's rate limit (429), before any SnapTrade call. */
 export async function linkingContext(
   request: Request,
   ctx: RequestContext,
   deps: LinkingDeps,
+  rule?: RateLimitRule,
 ): Promise<LinkingContext> {
   const token = bearerToken(request);
   if (token === null) throw new HttpError(401, 'auth_missing');
@@ -74,6 +90,7 @@ export async function linkingContext(
   requireLinkingAccess(userId, deps.mode(), deps.personalOwner());
   const db = deps.db(token);
   if ((await db.requireSession()) !== userId) throw new HttpError(401, 'auth_invalid');
+  if (rule !== undefined) await deps.limit(userId, rule);
   return { userId, api: deps.api(), db, writer: deps.writer(userId), accessToken: token };
 }
 
@@ -131,4 +148,5 @@ export const defaultLinkingDeps: LinkingDeps = {
   api: () => createSnapTradeApi(),
   db: token => supabaseLinkingDb(userClient(token)),
   writer: userId => brokerageWriter(userId),
+  limit: (userId, rule) => enforceUserRateLimit(userId, rule),
 };
