@@ -93,7 +93,7 @@ select is(has_schema_privilege('anon', 'private', 'USAGE'), false,
 select is_empty(
   $$ select n.nspname || '.' || p.proname
      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-     where n.nspname in ('public', 'private') and p.prosecdef
+     where n.nspname in ('public', 'private', 'support') and p.prosecdef
        and not coalesce(p.proconfig @> array['search_path=""'], false) $$,
   'every security-definer function sets search_path = '''''
 );
@@ -155,8 +155,9 @@ select set_eq(
      from pg_class c join pg_namespace n on n.oid = c.relnamespace
      cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) as p(priv)
      where n.nspname = 'public' and c.relkind = 'r'
-       and not (c.relname in ('household_events', 'support_access_log') and p.priv in ('UPDATE', 'DELETE')) $$,
-  'service_role has select/insert/update/delete everywhere except updates and deletes on append-only logs'
+       and not (c.relname in ('household_events', 'support_access_log') and p.priv in ('UPDATE', 'DELETE'))
+       and not (c.relname = 'support_access_log' and p.priv = 'INSERT') $$,
+  'service_role has select/insert/update/delete everywhere except updates and deletes on append-only logs, and inserts into support_access_log'
 );
 
 -- ---------------------------------------------------------------------------
@@ -201,6 +202,58 @@ select set_eq(
         'public.upsert_brokerage_data', 'public.replace_holdings', 'public.delete_brokerage_login',
         'public.finish_sync'],
   'service_role can execute only health_ping, the rate-limit functions, the brokerage writes and finish_sync'
+);
+
+-- ---------------------------------------------------------------------------
+-- Maintainer access (D22, 20261207121200_maintainer_access.sql)
+-- ---------------------------------------------------------------------------
+select tables_are('support', array['maintainers'], 'support has only the maintainers table');
+select is_empty(
+  $$ select c.relname::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = 'support' and c.relkind in ('r', 'p') and not c.relrowsecurity $$,
+  'RLS is enabled on every support table'
+);
+select is(
+  (select array_agg(r order by r) from unnest(array['anon', 'authenticated', 'service_role']) r
+   where has_schema_privilege(r, 'support', 'USAGE')),
+  null,
+  'anon, authenticated and service_role have no usage on the support schema'
+);
+select is_empty(
+  $$ select r.rolname || ' ' || c.relname || ' ' || pr.priv
+     from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     cross join (values ('anon'), ('authenticated'), ('service_role'), ('drift_support')) as r(rolname)
+     cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE')) as pr(priv)
+     where n.nspname = 'support' and c.relkind = 'r'
+       and has_table_privilege(r.rolname, c.oid, pr.priv) $$,
+  'no API role and not drift_support has any privilege on support tables'
+);
+select is_empty(
+  $$ select r.rolname || ' ' || p.proname
+     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     cross join (values ('anon'), ('authenticated'), ('service_role')) as r(rolname)
+     where n.nspname = 'support' and has_function_privilege(r.rolname, p.oid, 'EXECUTE') $$,
+  'anon, authenticated and service_role cannot execute any support function'
+);
+select set_eq(
+  $$ select p.proname::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'support' and has_function_privilege('drift_support', p.oid, 'EXECUTE') $$,
+  array['user_overview', 'portfolio_state', 'linked_holdings', 'sync_activity', 'problem_report'],
+  'drift_support can execute exactly the logged read functions'
+);
+select set_eq(
+  $$ select p.proname::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'support' and p.prosecdef $$,
+  array['user_overview', 'portfolio_state', 'linked_holdings', 'sync_activity', 'problem_report'],
+  'the read functions, and only they, are security definer'
+);
+select has_column('public', 'support_access_log', 'subject_portfolio_id',
+  'support_access_log records a subject portfolio');
+select is(
+  (select t.tgenabled::text from pg_trigger t
+   where t.tgrelid = 'public.support_access_log'::regclass and t.tgname = 'support_access_log_append_only'),
+  'A',
+  'the append-only trigger on support_access_log is enabled ALWAYS'
 );
 
 -- ---------------------------------------------------------------------------

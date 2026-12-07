@@ -165,7 +165,7 @@ See the README's [Flags reference](README.md#flags-reference) for a user-facing,
 ## Guardrails (permanent)
 
 - **Guest mode:** all computation stays client-side, and no user data leaves the browser (PII, holdings, account details, dollar amounts).
-- **Signed-in mode (v1.0):** the user's personal financial data (portfolios, linked holdings, balances, account names, drift history) is stored on Drift's servers, with SnapTrade credentials encrypted and household-scoped row-level security. Maintainers may read it for debugging, support, and security, with every read logged (`docs/v1/spec-account-linking.md` D22). This is disclosed plainly in the privacy notice.
+- **Signed-in mode (v1.0):** the user's personal financial data (portfolios, linked holdings, balances, account names, drift history) is stored on Drift's servers, with SnapTrade credentials encrypted and household-scoped row-level security. Maintainers may read it for debugging, support, and security, only through an admin script that logs each read (`docs/v1/spec-account-linking.md` D22; direct database administration is not logged). This is disclosed plainly in the privacy notice.
 - Analytics: cookieless, no-PII page traffic and product events only; never holdings, amounts, tickers, account details, or PII.
 - Never commit real financial data. Only synthetic fixtures. `/private/` and `*.local.json` are git-ignored. Real user data never goes into PRs, issues, fixtures, or AI coding tools.
 - Brokerage linking only through an authorized aggregator's documented, read-only API (SnapTrade); Drift never sees brokerage passwords. No credential automation, no scraping, no undocumented/reverse-engineered APIs. Otherwise CSV export and manual entry.
