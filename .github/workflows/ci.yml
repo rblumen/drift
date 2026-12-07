@@ -81,7 +81,7 @@ jobs:
 
       # plpgsql_check over the function bodies.
       - name: Lint database functions
-        run: supabase db lint --local --schema public,private --level warning --fail-on error
+        run: supabase db lint --local --schema public,private,support --level warning --fail-on error
 
       - name: Run pgTAP tests
         run: supabase test db --local

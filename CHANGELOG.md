@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Logged maintainer access** (signed-in mode) — support reads of stored account data go through a small set of database functions, run by an admin script, that record who read whose data, what, and why in the same step that returns it. Each maintainer signs in with their own database login, a reason is required, and the access log rejects edits and deletions. Guest mode is unchanged.
+
 ## [0.8.0] - 2026-12-06
 
 ### Added

@@ -16,7 +16,7 @@
     "db:start": "npx --yes supabase@2.122.1 start",
     "db:stop": "npx --yes supabase@2.122.1 stop",
     "db:reset": "npx --yes supabase@2.122.1 db reset",
-    "db:lint": "npx --yes supabase@2.122.1 db lint --local --schema public,private --level warning --fail-on error",
+    "db:lint": "npx --yes supabase@2.122.1 db lint --local --schema public,private,support --level warning --fail-on error",
     "db:test": "npx --yes supabase@2.122.1 test db --local"
   },
   "dependencies": {
