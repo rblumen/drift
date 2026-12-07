@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Leaving a household removes your drift alerts for its portfolios** (signed-in alpha) — when you leave or are removed from a household, the alert settings you had on its portfolios are deleted too, so you get no further alert emails about portfolios you can no longer see. Your alerts in other households are unchanged.
 - **You can always take your own linked account out of a household** (signed-in alpha) — the person who linked an account can remove it from a household whatever their role there, including after being made a viewer. Adding an account to a household still needs edit access.
 
+### Changed
+
+- **Size limits on saved portfolios** (signed-in alpha) — a portfolio can hold up to 1 MiB of settings and positions (far above any real portfolio), one account mapping up to 1 KiB, and an alert's per-class settings up to 64 KiB. A save over the limit is refused with an error rather than retried. Guest mode is unchanged.
+
 ## [0.8.0] - 2026-12-06
 
 ### Added

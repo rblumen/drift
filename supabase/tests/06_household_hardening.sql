@@ -102,11 +102,14 @@ insert into public.portfolios (id, household_id, name, state, schema_version) va
 -- Vera linked an account and assigned it to S while she was an editor; she
 -- has since been made a viewer.
 insert into public.brokerage_logins (id, user_id, institution, status) values
-  ('login-vera-1', 'a0000000-0000-4000-8000-000000000063', 'Brokerage A', 'ok');
+  ('login-vera-1', 'a0000000-0000-4000-8000-000000000063', 'Brokerage A', 'ok'),
+  ('login-olga-1', 'a0000000-0000-4000-8000-000000000061', 'Brokerage B', 'ok');
 insert into public.linked_accounts (id, login_id, user_id, institution, name, mask) values
-  ('acct-vera-1', 'login-vera-1', 'a0000000-0000-4000-8000-000000000063', 'Brokerage A', 'IRA', '6301');
+  ('acct-vera-1', 'login-vera-1', 'a0000000-0000-4000-8000-000000000063', 'Brokerage A', 'IRA', '6301'),
+  ('acct-olga-1', 'login-olga-1', 'a0000000-0000-4000-8000-000000000061', 'Brokerage B', 'Taxable', '6101');
 insert into public.account_assignments (linked_account_id, household_id, portfolio_id) values
-  ('acct-vera-1', 'b0000000-0000-4000-8000-000000000061', 'c0000000-0000-4000-8000-000000000061');
+  ('acct-vera-1', 'b0000000-0000-4000-8000-000000000061', 'c0000000-0000-4000-8000-000000000061'),
+  ('acct-olga-1', 'b0000000-0000-4000-8000-000000000061', 'c0000000-0000-4000-8000-000000000061');
 
 insert into public.alert_checks (user_id, portfolio_id, schedule) values
   ('a0000000-0000-4000-8000-000000000061', 'c0000000-0000-4000-8000-000000000061', 'daily'),
@@ -166,6 +169,74 @@ select throws_ok(
   $$ select tests.exec_as('vera', $q$select public.unassign_account('acct-vera-1', 'b0000000-0000-4000-8000-000000000062')$q$) $$,
   '42501', 'forbidden',
   'unassign_account: the linker still needs a membership in the household'
+);
+
+-- ---------------------------------------------------------------------------
+-- Size limits on what users write (state 1 MiB, mappings 256 KiB, one mapping
+-- 1 KiB, class_overrides 64 KiB)
+-- ---------------------------------------------------------------------------
+select throws_ok(
+  $$ select tests.eval_as('eddy', $q$select public.create_portfolio('b0000000-0000-4000-8000-000000000061', 'Big',
+       jsonb_build_object('version', 1, 'pad', repeat('x', 1048576)))$q$) $$,
+  '22023', 'payload_too_large',
+  'create_portfolio rejects a state over 1 MiB'
+);
+select throws_ok(
+  $$ select tests.eval_as('eddy', $q$select public.save_portfolio('c0000000-0000-4000-8000-000000000061', 0,
+       jsonb_build_object('version', 1, 'pad', repeat('x', 1048576)), '{}')$q$) $$,
+  '22023', 'payload_too_large',
+  'save_portfolio rejects a state over 1 MiB'
+);
+select throws_ok(
+  $$ select tests.eval_as('vera', $q$select public.save_portfolio('c0000000-0000-4000-8000-000000000061', 0,
+       jsonb_build_object('version', 1, 'pad', repeat('x', 1048576)), '{}')$q$) $$,
+  '42501', 'forbidden',
+  'the role check comes first: a viewer gets forbidden, not payload_too_large'
+);
+select throws_ok(
+  $$ select tests.eval_as('eddy', $q$select public.save_portfolio('c0000000-0000-4000-8000-000000000061', 0,
+       '{"version": 1}', jsonb_build_object('acct-olga-1', repeat('x', 262144)))$q$) $$,
+  '22023', 'payload_too_large',
+  'save_portfolio rejects mappings over 256 KiB'
+);
+select throws_ok(
+  $$ select tests.eval_as('eddy', $q$select public.save_portfolio('c0000000-0000-4000-8000-000000000061', 0,
+       '{"version": 1}', jsonb_build_object('acct-olga-1', repeat('x', 1025)))$q$) $$,
+  '22023', 'payload_too_large',
+  'save_portfolio rejects a single mapping over 1 KiB'
+);
+select throws_ok(
+  $$ select tests.exec_as('eddy', $q$select public.map_account('acct-olga-1', 'c0000000-0000-4000-8000-000000000061', repeat('x', 1025))$q$) $$,
+  '22023', 'payload_too_large',
+  'map_account rejects an account ID over 1 KiB'
+);
+select is(
+  (select revision from public.portfolios where id = 'c0000000-0000-4000-8000-000000000061'),
+  0::bigint,
+  'rejected saves wrote nothing'
+);
+select is(
+  tests.eval_as('eddy', $$select public.save_portfolio('c0000000-0000-4000-8000-000000000061', 0,
+    jsonb_build_object('version', 1, 'pad', repeat('x', 500000)), '{"acct-olga-1": "account-1"}')$$)::jsonb,
+  '{"status": "ok", "revision": 1}'::jsonb,
+  'a large state under the limit, with a mapping, saves'
+);
+select throws_ok(
+  $$ insert into public.portfolios (household_id, name, state, schema_version)
+     values ('b0000000-0000-4000-8000-000000000061', 'Direct', jsonb_build_object('version', 1, 'pad', repeat('x', 1048576)), 1) $$,
+  '23514', null,
+  'the check constraint also stops an oversized state written outside the RPCs'
+);
+select throws_ok(
+  $$ select tests.exec_as('olga', $q$insert into public.alert_checks (portfolio_id, schedule, class_overrides)
+       values ('c0000000-0000-4000-8000-000000000061', 'weekly', jsonb_build_object('pad', repeat('x', 65536)))$q$) $$,
+  '23514', null,
+  'alert class_overrides over 64 KiB are rejected'
+);
+select lives_ok(
+  $$ select tests.exec_as('olga', $q$update public.alert_checks set class_overrides = '{"us_equity": {"window_days": 10}}'
+       where portfolio_id = 'c0000000-0000-4000-8000-000000000061'$q$) $$,
+  'ordinary class_overrides save'
 );
 
 -- ---------------------------------------------------------------------------
