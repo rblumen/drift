@@ -47,7 +47,9 @@ describe('fmtPrice (PositionsPanel price and cost-basis cells)', () => {
 });
 
 describe('fmtDriftPp (four drift labels)', () => {
-  const DRIFTS = [-0.25, -0.0123, -0.0021, -0.0005, 0, 0.0005, 0.0021, 0.0123, 0.25];
+  // Zero and values that round to 0.0 are covered in fmt.rounding.test.ts: they
+  // show "0.0" with no arrow or sign.
+  const DRIFTS = [-0.25, -0.0123, -0.0021, -0.0006, 0.0006, 0.0021, 0.0123, 0.25];
 
   // AllocationViews: neutral = |d| < 0.001, always a space after the arrow slot.
   it.each(DRIFTS)('AllocationViews table, drift %s', drift => {

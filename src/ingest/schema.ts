@@ -215,11 +215,12 @@ const fundDecompositionSchema = z.record(
 );
 
 // The full decompositions map stored in AppState: ticker → FundDecomposition.
-// Each fund's weights are normalized to sum to 1 on parse (#321); a fund with no
-// positive weight is dropped. Normalizing rather than rejecting keeps an older save
-// whose weights summed to 0.995 from failing to load as a whole.
+// Weights within rounding of 100% are normalized to sum to 1 on parse (#321), so an
+// older save whose weights summed to 0.995 loads cleanly; a fund with no positive
+// weight is dropped. A fund off by more than rounding is kept exactly as stored:
+// the Classify tab shows the error and offers the fix, and the engine flags it.
 const decompositionsSchema = z.record(z.string(), fundDecompositionSchema).transform(
-  d => normalizeDecompositions(d as Record<string, FundDecomposition>),
+  d => normalizeDecompositions(d as Record<string, FundDecomposition>, true),
 );
 
 // Next-rebalance reminder. All fields optional so old saves remain valid.

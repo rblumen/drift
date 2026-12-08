@@ -4,7 +4,7 @@ import { makeClassifier } from './classify';
 import { rollup } from './rollup';
 import { resolveTradeVehicles } from './resolve';
 import { nativeAllocationByAccount, projectedNativeAllocationByAccount } from './nativeAllocation';
-import { consolidateParentClasses, childrenOf, PARENT_CLASS, synthesizeImplicitDecompositions, normalizeDecompositions } from './hierarchy';
+import { consolidateParentClasses, childrenOf, PARENT_CLASS, synthesizeImplicitDecompositions, normalizeDecompositions, blendWeightsOff, blendWeightSum } from './hierarchy';
 import { greedyPlace, redirectTaxableSells } from './placement';
 import { isTaxableAccount } from './placementHierarchy';
 import { fillOrdered } from './cashfill';
@@ -44,6 +44,11 @@ export function rebalance(
   // decompositions win; leaf-classified funds get none. Blended-fund weights are
   // normalized to sum to 1 first (#321). Synthesis keys on ticker, not value, so
   // it reads the original (pre-tax-scaling) positions.
+  // A held blend that was off by more than rounding is still scaled, and flagged.
+  const heldTickers = new Set(positions.map(p => p.ticker));
+  const blendsOff: Flag[] = Object.entries(decompositions)
+    .filter(([ticker, d]) => heldTickers.has(ticker) && blendWeightsOff(d))
+    .map(([ticker, d]) => ({ kind: 'BLEND_WEIGHTS_OFF', ticker, weightSum: blendWeightSum(d) }));
   decompositions = synthesizeImplicitDecompositions(positions, normalizeDecompositions(decompositions), classify);
 
   // Normalize targets to a complete map over ALL_ASSET_CLASSES. A class omitted
@@ -59,7 +64,7 @@ export function rebalance(
     ) as ClassValues,
   };
 
-  const flags: Flag[] = [];
+  const flags: Flag[] = [...blendsOff];
 
   // Are we in drawdown mode? A planned withdrawal or any forced RMD turns the run
   // into a net cash-raising rebalance. This disables the within-tolerance skip

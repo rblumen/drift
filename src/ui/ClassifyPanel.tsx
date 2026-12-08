@@ -2,7 +2,7 @@ import { useState, Fragment } from 'react';
 import type { Account, AssetClass, FundDecomposition, PlacementBucket, Position } from '../engine/types';
 import { ALL_ASSET_CLASSES } from '../engine/types';
 import { BUILTIN_CLASS_MAP, makeClassifier } from '../engine/classify';
-import { isChildClass, isParentClass, childrenOf } from '../engine/hierarchy';
+import { isChildClass, isParentClass, childrenOf, blendWeightsOff, blendWeightSum, normalizeDecompositions } from '../engine/hierarchy';
 import { accountBucket } from '../engine/placement';
 import { nativeAllocationByAccount } from '../engine/nativeAllocation';
 import { AC_COLOR, AC_LABEL, ALLOCATION_FAMILIES, BUCKET_COLOR, BUCKET_LABEL, FAMILY_COLOR, FAMILY_OF, fmtPct, fmtPctValue, fmtUsd } from './fmt';
@@ -496,6 +496,28 @@ export function ClassifyPanel({
                                 .map(([ac, w]) => `${AC_LABEL[ac] ?? ac} ${fmtPct(w, 0)}`)
                                 .join(' · ')}
                             </span>
+                          </div>
+                        )}
+                        {!isEditing && blendWeightsOff(decomp) && (
+                          <div role="alert" className="mt-1.5 text-xs text-danger bg-danger-bg border border-danger-hover-border rounded px-2 py-1.5 space-y-1.5">
+                            <p className="m-0">
+                              These weights add up to {fmtPct(blendWeightSum(decomp))}, not 100%. A class may be missing
+                              from the mix. Until this is fixed, rebalancing scales them to 100%.
+                            </p>
+                            <div className="flex gap-2">
+                              <button
+                                onClick={() => setEditState({ ticker: row.ticker, draft: {} })}
+                                className="text-xs text-white bg-brand-600 rounded px-2 py-1 hover:bg-brand-700"
+                              >
+                                Edit the mix
+                              </button>
+                              <button
+                                onClick={() => applyDecomp(row.ticker, normalizeDecompositions({ [row.ticker]: decomp })[row.ticker])}
+                                className="text-xs text-gray-700 bg-white border border-gray-200 rounded px-2 py-1 hover:bg-gray-50"
+                              >
+                                Scale to 100%
+                              </button>
+                            </div>
                           </div>
                         )}
                         {isEditing && (

@@ -441,6 +441,7 @@ describe('exportReport buildHtml — flag coverage (issue #306)', () => {
     UNMAPPED_HOLDING: { kind: 'UNMAPPED_HOLDING', ticker: 'ZZZZ' },
     TAXABLE_REBALANCE_AVOIDABLE: { kind: 'TAXABLE_REBALANCE_AVOIDABLE', accountId: 'schwab', assetClass: 'US_LARGE_CAP', amountUsd: 1000 },
     TAXABLE_SALE: { kind: 'TAXABLE_SALE', accountId: 'schwab', assetClass: 'US_LARGE_CAP', amountUsd: 1000 },
+    BLEND_WEIGHTS_OFF: { kind: 'BLEND_WEIGHTS_OFF', ticker: 'FSKAX', weightSum: 0.8 },
     BLENDED_FUND_OVERSELL: { kind: 'BLENDED_FUND_OVERSELL', accountId: 'ira', ticker: 'FSKAX', assetClass: 'US_LARGE_CAP', amountUsd: 1000 },
     BLENDED_FUND_SOLD: { kind: 'BLENDED_FUND_SOLD', accountId: 'ira', ticker: 'FSKAX', amountUsd: 1000 },
     BLENDED_FUND_BOUGHT: { kind: 'BLENDED_FUND_BOUGHT', accountId: 'ira', ticker: 'FSKAX', amountUsd: 1000 },
