@@ -27,6 +27,11 @@ export function targetTolerance(ac: AssetClass, strategy: Strategy): number {
   return fraction * effectiveTolerance(ac, strategy);
 }
 
+/** Clamp to [0, 1]. NaN passes through unchanged. */
+export function clamp01(x: number): number {
+  return x < 0 ? 0 : x > 1 ? 1 : x;
+}
+
 /** A blended fund's decomposition by ticker, or undefined for a plain fund.
  *  Decomposition maps are keyed by upper-case ticker; this does the case-folding. */
 export function decompositionFor(

@@ -1,6 +1,7 @@
 import type { AssetClass, ClassValues } from './types';
 import { ALL_ASSET_CLASSES } from './types';
 import { CLASS_HIERARCHY } from './hierarchy';
+import { clamp01 } from './utils';
 
 // Defensive classes: FIXED_INCOME + all its hierarchy children + CASH.
 // Derived once at module load so the set stays in sync with the hierarchy
@@ -80,8 +81,4 @@ export function herfindahl(weights: ClassValues): number {
     hhi += w * w;
   }
   return hhi;
-}
-
-function clamp01(x: number): number {
-  return x < 0 ? 0 : x > 1 ? 1 : x;
 }

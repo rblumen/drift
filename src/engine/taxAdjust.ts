@@ -14,7 +14,7 @@
 
 import type { Account, AccountType, AssetClass, FundDecomposition, Position, Strategy, Trade, ValuesByAccount } from './types';
 import { ALL_ASSET_CLASSES } from './types';
-import { EPSILON, decompositionFor, zeroByClass } from './utils';
+import { EPSILON, clamp01, decompositionFor, zeroByClass } from './utils';
 import type { ClassifyFn } from './classify';
 import { isTaxableAccount } from './placementHierarchy';
 
@@ -43,16 +43,16 @@ export function positionTaxFactor(
       return 1.0;
     case 'TRADITIONAL_IRA':
     case 'FOUR_OH_ONE_K':
-      return clamp01(1 - taxAdjustment.effectiveRateAtRetirement);
+      return clampFactor(1 - taxAdjustment.effectiveRateAtRetirement);
     case 'TAXABLE': {
       const V = position.marketValue;
       if (V <= 0) return 1.0;
-      const B = position.costBasis;
+      const B = usableBasis(position);
       // Fallback to B = V (no haircut) when basis is missing or implausible.
-      if (B === undefined || !Number.isFinite(B) || B < 0 || B > V) return 1.0;
+      if (B === undefined || B > V) return 1.0;
       const gain = V - B;
       const tax = taxAdjustment.marginalRateLTCG * gain;
-      return clamp01(1 - tax / V);
+      return clampFactor(1 - tax / V);
     }
   }
 }
@@ -87,7 +87,7 @@ export function contributionTaxFactor(
       return 1.0;
     case 'TRADITIONAL_IRA':
     case 'FOUR_OH_ONE_K':
-      return clamp01(1 - taxAdjustment.effectiveRateAtRetirement);
+      return clampFactor(1 - taxAdjustment.effectiveRateAtRetirement);
   }
 }
 
@@ -105,10 +105,9 @@ export function findMissingCostBasis(
   for (const p of positions) {
     if (!taxableIds.has(p.accountId)) continue;
     if (p.marketValue <= 0) continue;
-    const B = p.costBasis;
     // A basis above market value is a position held at a loss, not a missing
     // basis (#330): its tax factor is simply 1.0, so it is not flagged.
-    if (B === undefined || !Number.isFinite(B) || B < 0) {
+    if (usableBasis(p) === undefined) {
       out.push({ accountId: p.accountId, ticker: p.ticker });
     }
   }
@@ -148,8 +147,8 @@ export function taxableClassSaleIsKnownGain(
     if (decompositionFor(decompositions, p.ticker)) continue;   // blended — per-class basis unknown
     if (classify(p.ticker) !== assetClass) continue;
     if (p.marketValue <= 0) continue;
-    const B = p.costBasis;
-    if (B === undefined || !Number.isFinite(B) || B < 0) return false;  // basis unknown
+    const B = usableBasis(p);
+    if (B === undefined) return false;  // basis unknown
     sawPosition = true;
     sumV += p.marketValue;
     sumB += B;
@@ -158,11 +157,21 @@ export function taxableClassSaleIsKnownGain(
   return sumV > sumB;
 }
 
-function clamp01(x: number): number {
-  if (!Number.isFinite(x)) return 1.0;
-  if (x < 0) return 0;
-  if (x > 1) return 1;
-  return x;
+/**
+ * A position's cost basis when it is usable (present, finite, non-negative), else
+ * undefined. The schema already requires a non-negative number, but this check
+ * stays: the engine also receives positions the schema never saw (linked holdings
+ * composed from stored rows, direct callers and tests).
+ */
+function usableBasis(p: Position): number | undefined {
+  const B = p.costBasis;
+  return B !== undefined && Number.isFinite(B) && B >= 0 ? B : undefined;
+}
+
+/** A tax factor clamped to [0, 1]; a non-finite factor (from an out-of-range
+ *  rate in an unvalidated strategy) falls back to 1.0, no haircut. */
+function clampFactor(x: number): number {
+  return Number.isFinite(x) ? clamp01(x) : 1.0;
 }
 
 // ── Tax-adjusted allocation (issue #7) ───────────────────────────────────────
