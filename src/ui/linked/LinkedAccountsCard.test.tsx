@@ -25,12 +25,12 @@ const setAutoSync = vi.fn();
 let root: Root;
 let box: HTMLElement;
 
-interface Opt { account?: Partial<OwnAccount>; mapped?: string | null; status?: LinkedState['status']; positions?: Position[]; synced?: string[]; conn?: 'ok' | 'needs_reauth'; alsoFeeding?: OwnAccount[] }
+interface Opt { account?: Partial<OwnAccount>; mapped?: string | null; status?: LinkedState['status']; positions?: Position[]; synced?: string[]; conn?: 'ok' | 'needs_reauth' | 'none'; alsoFeeding?: OwnAccount[] }
 async function render(o: Opt = {}) {
   const a = own(o.account);
   const linking: Linking = {
     available: true, busy: null, message: null, accounts: [a], ...fns,
-    connections: [{ id: 'c1', institution: 'Example', status: o.conn ?? 'ok', created_at: '', accounts: 1, last_synced_at: null }],
+    connections: o.conn === 'none' ? [] : [{ id: 'c1', institution: 'Example', status: o.conn ?? 'ok', created_at: '', accounts: 1, last_synced_at: null }],
   };
   const linked: LinkedState = {
     status: o.status ?? 'ready', holdings: [], times: new Map(), completeIds: new Set(), unloadedIds: new Set(), withheld: false, refresh: async () => {},
@@ -63,6 +63,13 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); box.remove(); });
 
 describe('LinkedAccountsCard', () => {
+  it("says linked data is stored on Drift's servers, before and after the first connection (#337)", async () => {
+    await render({ conn: 'none' });
+    expect(box.textContent).toMatch(/stored on Drift’s servers/);
+    await render();
+    expect(box.textContent).toMatch(/stored on Drift’s servers/);
+  });
+
   it('linking over manual rows says they will be replaced', async () => {
     await render({ positions: [{ accountId: 'roth', ticker: 'A', marketValue: 1 }] });
     await choose(/Account for/, 'roth');

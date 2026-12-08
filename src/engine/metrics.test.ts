@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { aggressiveness, diversification, LIVE_ASSET_CLASSES } from './metrics';
+import { aggressiveness, diversification, herfindahl, LIVE_ASSET_CLASSES } from './metrics';
 import type { AssetClass } from './types';
 import { ALL_ASSET_CLASSES } from './types';
 
@@ -8,6 +8,19 @@ function w(partial: Partial<Record<AssetClass, number>>): Record<AssetClass, num
     ALL_ASSET_CLASSES.map(ac => [ac, partial[ac] ?? 0]),
   ) as Record<AssetClass, number>;
 }
+
+describe('Metrics: Herfindahl index (#334)', () => {
+  it('is 1 for one class, 1/N for an even split, 0 for no weight', () => {
+    expect(herfindahl(w({ US_LARGE_CAP: 1 }))).toBeCloseTo(1, 10);
+    expect(herfindahl(w({ US_LARGE_CAP: 0.25, FIXED_INCOME: 0.25, CASH: 0.25, EMERGING_INTL: 0.25 }))).toBeCloseTo(0.25, 10);
+    expect(herfindahl(w({}))).toBe(0);
+  });
+
+  it('normalizes by the total, so unscaled weights give the same reading', () => {
+    expect(herfindahl(w({ US_LARGE_CAP: 60, FIXED_INCOME: 40 })))
+      .toBeCloseTo(herfindahl(w({ US_LARGE_CAP: 0.6, FIXED_INCOME: 0.4 })), 10);
+  });
+});
 
 describe('Metrics (non-goal display concern): portfolio aggressiveness score', () => {
   it('is 1 when all-equity', () => {

@@ -67,7 +67,7 @@ export function LinkedAccountsCard({
         {linking.connections.length === 0 && (
           <p className="m-0 text-muted-1">
             Connect a brokerage to read its positions (read-only, through SnapTrade). Drift never sees your brokerage
-            password and can&rsquo;t trade. What it reads is stored on Drift&rsquo;s servers.
+            password and can&rsquo;t trade.
           </p>
         )}
         {linking.connections.map(c => (
@@ -94,6 +94,10 @@ export function LinkedAccountsCard({
             Sync automatically when you open Drift. When off, Drift syncs only when you press Sync now or connect a brokerage.
           </label>
         )}
+        {/* Signed-in storage is stated plainly, connected or not (#337). */}
+        <p className="m-0 text-[12px] text-muted-1">
+          What linking reads (accounts, positions and balances) is stored on Drift&rsquo;s servers.
+        </p>
       </div>
     </Card>
   );

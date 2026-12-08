@@ -607,6 +607,22 @@ describe('parseEmpowerCsv', () => {
     expect(r.positions).toHaveLength(1);
     expect(r.positions[0].ticker).toBe('VTI');
   });
+
+  it('a blank ticker header cell does not shift later columns (#324)', () => {
+    const csv = ['Holding,AAA,,BBB', 'Shares,Fund A,Fund X,Fund B', ',$100,$5,$300'].join('\n');
+    const r = parseEmpowerCsv(csv, 'empower-401k');
+    expect(r.positions.map(p => [p.ticker, p.marketValue])).toEqual([['AAA', 100], ['BBB', 300]]);
+    expect(r.positions[1].description).toBe('Fund B');
+  });
+
+  it('finds the balance row when the first fund is $0 or "--" (#324)', () => {
+    for (const first of ['$0', '--']) {
+      const csv = ['Holding,AAA,BBB', 'Shares,Fund A,Fund B', `,${first},$300`].join('\n');
+      const r = parseEmpowerCsv(csv, 'empower-401k');
+      expect(r.errors).toHaveLength(0);
+      expect(r.positions.map(p => [p.ticker, p.marketValue])).toEqual([['BBB', 300]]);
+    }
+  });
 });
 
 // ─── Empower manual-entry adapter ────────────────────────────────────────────

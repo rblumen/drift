@@ -11,6 +11,7 @@ import { fillOrdered } from './cashfill';
 import { deriveAdvisoryFlags } from './advisoryFlags';
 import { EPSILON, effectiveTolerance, targetTolerance, zeroByClass } from './utils';
 import { checkAccountNets, checkDriftNotWorse } from './selfCheck';
+import { summarizeDrift } from './driftSummary';
 import {
   positionTaxFactor,
   contributionTaxFactor,
@@ -939,7 +940,12 @@ function buildResult(fields: {
   /** Tax-adjusted parallel view (issue #7). Supplied only by the main path when
    *  tax adjustment is enabled; omitted (undefined) leaves it off the result. */
   taxAdjusted?: RebalanceResult['taxAdjusted'];
+  /** Tolerance bands and minTradeUsd for the drift summary (#326). */
+  strategy: Strategy;
 }): RebalanceResult {
+  // Drift is measured in the space the targets are expressed in: after-tax when
+  // tax adjustment is on, nominal otherwise (#326).
+  const ta = fields.taxAdjusted;
   const result: RebalanceResult = {
     householdValue: fields.householdValue,
     currentWeights: fields.currentWeights,
@@ -953,6 +959,12 @@ function buildResult(fields: {
     trades: fields.trades,
     flags: fields.flags,
     contributionSummary: summarizeContributions(fields.trades),
+    driftSummary: summarizeDrift({
+      currentWeights: ta?.currentWeights ?? fields.currentWeights,
+      projectedWeights: ta?.projectedWeights ?? fields.projectedWeights,
+      householdValue: ta?.householdValue ?? fields.householdValue,
+      strategy: fields.strategy,
+    }),
   };
   if (fields.taxAdjusted) result.taxAdjusted = fields.taxAdjusted;
   return result;
@@ -1188,6 +1200,7 @@ export function rebalance(
     const zeros = zeroByClass();
     const nativeValueByAccount = nativeAllocationByAccount(originalAccounts, originalPositions, classify, decompositions);
     return buildResult({
+      strategy,
       householdValue: 0,
       currentWeights: zeros,
       targetWeights: strategy.targets,
@@ -1254,6 +1267,7 @@ export function rebalance(
       currentValueByAccount, [], currentWeights, householdValue,
     );
     return buildResult({
+      strategy,
       householdValue,
       currentWeights: adjustedWeights,
       targetWeights: strategy.targets,
@@ -1968,6 +1982,7 @@ export function rebalance(
   );
 
   return buildResult({
+    strategy,
     householdValue: resultHouseholdValue,
     currentWeights: nominalCurrentWeights,
     targetWeights: strategy.targets,

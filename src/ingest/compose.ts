@@ -163,6 +163,20 @@ export function composePositions(state: ComposeState, linked: LinkedHolding[], t
   return out;
 }
 
+/** Linked Drift accounts whose replaced manual rows may be removed without asking:
+ *  every source was read in full, and the synced set isn't empty. An empty set still
+ *  replaces the rows on screen, but a sync that came back empty by mistake must not
+ *  delete them (#335); the user is asked instead, as for an incomplete sync. */
+export function removableIds(
+  times: SyncTimes,
+  accounts: { accountId: string | null; holdingsComplete: boolean }[],
+  holdings: { account_id: string | null }[],
+): Set<string> {
+  const held = new Set(holdings.map(h => h.account_id));
+  return new Set([...times.keys()].filter(id =>
+    held.has(id) && accounts.every(a => a.accountId !== id || a.holdingsComplete)));
+}
+
 /** Manual rows that a newer synced set replaced, in the accounts whose rows may go. */
 export function replacedRows(state: ComposeState, times: SyncTimes, ids: ReadonlySet<string>): Position[] {
   const synced = syncedAccounts(state, times);
@@ -198,8 +212,10 @@ export function editedAccounts(before: Position[], after: Position[]): string[] 
  * Turn an edit of the composed positions (`before` → `after`) into stored decisions.
  *
  * Changing anything but locks in a linked account stores a manual set: a full copy of
- * what was shown, with the edit. All of its rows are dated now (and after anything
- * synced, if this device's clock is behind), so it wins until every source is newer.
+ * what was shown, with the edit. All of its rows are dated just after the synced set
+ * it replaces, and no later than just after the newest server time seen (sync times,
+ * synced rows), whatever this device's clock says (#327): it wins until every source
+ * is newer, and a sync after the edit replaces it even if the clock runs ahead.
  * Being a full copy, it needs no grouping of rows entered at different times.
  * Unchanged synced accounts store nothing. Locks carry over by ticker; an unlock is an
  * explicit `locked: false`.
@@ -214,6 +230,11 @@ export function editPositions(
   const reverts: string[] = [];
   const linked = new Set(state.accounts.map(a => a.id).filter(id => times.has(id)));
   const positions = after.filter(p => !linked.has(p.accountId));
+  // The newest server time this device has seen: sync times and synced rows'
+  // dates. With none, there is nothing to order against but this device's clock.
+  const seen = Math.max(0, ...[...times.values()].filter((t): t is number => t !== null),
+    ...before.filter(p => synced.has(p.accountId)).map(p => p.lastUpdatedAt ?? 0));
+  const cap = seen > 0 ? seen + 1 : now;
 
   for (const id of linked) {
     const old = before.filter(p => p.accountId === id);
@@ -244,7 +265,10 @@ export function editPositions(
       }
     } else {
       if (synced.has(id)) overwrites.push(id);
-      const at = Math.max(now, (times.get(id) ?? 0) + 1, ...old.map(p => (p.lastUpdatedAt ?? 0) + 1));
+      // After the synced set it replaces, and never after the newest server time
+      // seen: a device clock running ahead must not date it in the future (#327).
+      const floor = Math.max((times.get(id) ?? 0) + 1, ...(synced.has(id) ? old.map(p => (p.lastUpdatedAt ?? 0) + 1) : []));
+      const at = Math.max(floor, Math.min(now, cap));
       // Rows the edit left alone or changed in place keep their own lock; imported or
       // added ones take their ticker's.
       const kept = new Map<string, number>();

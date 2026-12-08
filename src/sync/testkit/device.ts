@@ -14,6 +14,8 @@ interface Device {
   /** A user edit: change state and run the autosave (schedule). */
   edit: (fn: (s: AppState) => AppState) => void;
   backups: AppState[];
+  /** Times another user's backups and linking keys were dropped. */
+  dropped: number;
   meta: () => SyncMeta | null;
   applied: number;
 }
@@ -48,6 +50,7 @@ export function makeDevice(
       else run();
     },
     backup: s => { backups.push(JSON.parse(JSON.stringify(s))); },
+    dropForeign: () => { device.dropped += 1; },
     meta: { read: () => meta, write: m => { meta = JSON.parse(JSON.stringify(m)); } },
     debounceMs: 60_000, // tests flush explicitly unless they test the debounce
     retryDelaysMs: [5],
@@ -61,6 +64,7 @@ export function makeDevice(
     backups,
     meta: () => meta,
     applied: 0,
+    dropped: 0,
   });
   return device;
 }

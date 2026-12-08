@@ -4,6 +4,7 @@ import { ALL_ASSET_CLASSES } from '../engine/types';
 import { BUILTIN_CLASS_MAP, makeClassifier } from '../engine/classify';
 import { isChildClass, isParentClass, childrenOf } from '../engine/hierarchy';
 import { accountBucket } from '../engine/placement';
+import { nativeAllocationByAccount } from '../engine/nativeAllocation';
 import { AC_COLOR, AC_LABEL, ALLOCATION_FAMILIES, BUCKET_COLOR, BUCKET_LABEL, FAMILY_COLOR, FAMILY_OF, fmtUsd } from './fmt';
 import { PieChart } from './PieChart';
 import { StackedBars } from './StackedBars';
@@ -248,31 +249,21 @@ export function ClassifyPanel({
   // (B) Placement bars — sum by (assetClass, bucket) for the stacked chart.
   const acBucketMap = new Map<AssetClass, Map<PlacementBucket, number>>();
 
-  for (const p of positions) {
-    const acct   = accountMap.get(p.accountId);
+  // Per-account, per-class values come from the engine's holdings lens (#334) —
+  // the same roll-up behind the Results per-account breakdowns (unmapped tickers
+  // skipped, blended funds split by their decomposition).
+  const byAccount = nativeAllocationByAccount(accounts, positions, classify, decompositions);
+  for (const [accountId, byClass] of Object.entries(byAccount)) {
+    const acct   = accountMap.get(accountId);
     const bucket = acct ? accountBucket(acct.type) : 'TAXABLE';
-
-    // Handle decomposed positions.
-    const decomp = decompositions[p.ticker.toUpperCase()];
-    if (decomp) {
-      for (const [ac, weight] of Object.entries(decomp) as [AssetClass, number][]) {
-        const portion = p.marketValue * weight;
-        acValueMap.set(ac, (acValueMap.get(ac) ?? 0) + portion);
-        if (!acBucketMap.has(ac)) acBucketMap.set(ac, new Map());
-        const bm = acBucketMap.get(ac)!;
-        bm.set(bucket, (bm.get(bucket) ?? 0) + portion);
-      }
-      continue;
+    for (const ac of ALL_ASSET_CLASSES) {
+      const value = byClass[ac];
+      if (!value) continue;
+      acValueMap.set(ac, (acValueMap.get(ac) ?? 0) + value);
+      if (!acBucketMap.has(ac)) acBucketMap.set(ac, new Map());
+      const bm = acBucketMap.get(ac)!;
+      bm.set(bucket, (bm.get(bucket) ?? 0) + value);
     }
-
-    const ac = classify(p.ticker);
-    if (!ac) continue; // skip unmapped
-
-    acValueMap.set(ac, (acValueMap.get(ac) ?? 0) + p.marketValue);
-
-    if (!acBucketMap.has(ac)) acBucketMap.set(ac, new Map());
-    const bm = acBucketMap.get(ac)!;
-    bm.set(bucket, (bm.get(bucket) ?? 0) + p.marketValue);
   }
 
   const acSlices = ALL_ASSET_CLASSES
