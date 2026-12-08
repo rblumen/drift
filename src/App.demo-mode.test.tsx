@@ -9,10 +9,10 @@
 // each test seeds storage first and then dynamically imports a fresh App module.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
 import { buildState, saveState } from './store';
 import { DEFAULT_STRATEGY } from './engine/strategy';
 import type { Account, Position } from './engine/types';
+import { mount } from './testkit/render';
 // Warm the App module graph at collect time (side-effect import, instance
 // unused). Without this, the first per-test `await import('./App')` pays the
 // transform + evaluation cost of the entire app graph inside that test's 5s
@@ -20,8 +20,6 @@ import type { Account, Position } from './engine/types';
 // (#175). vi.resetModules() clears the module registry but not the transform
 // cache, so the per-test re-imports below stay cheap.
 import './App';
-
-(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
 const STORAGE_KEY = 'rebalancer-v1';
 const BACKUP_KEY = 'rebalancer-v1-backups';
@@ -31,8 +29,6 @@ const REAL_ACCOUNT: Account = {
 };
 const REAL_POSITION: Position = { accountId: 'real1', ticker: 'VTI', marketValue: 1000 };
 
-let container: HTMLDivElement;
-let root: Root | null = null;
 
 function seedRealPortfolio(): string {
   saveState(buildState({ accounts: [REAL_ACCOUNT], positions: [REAL_POSITION], strategy: DEFAULT_STRATEGY, tickerOverrides: {} }));
@@ -43,10 +39,7 @@ function seedRealPortfolio(): string {
 
 async function renderApp(): Promise<void> {
   const { default: App } = await import('./App');
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
-  await act(async () => { root!.render(<App />); });
+  await mount(<App />);
 }
 
 function clickButton(matcher: (b: HTMLButtonElement) => boolean): Promise<void> {
@@ -74,9 +67,7 @@ beforeEach(() => {
   vi.resetModules();
 });
 
-afterEach(async () => {
-  if (root) { await act(async () => { root!.unmount(); }); root = null; }
-  container?.remove();
+afterEach(() => {
   vi.useRealTimers();
 });
 

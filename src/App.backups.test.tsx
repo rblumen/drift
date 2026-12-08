@@ -5,24 +5,18 @@
 // load. Synthetic data only.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
 import { buildState, saveState } from './store';
 import { DEFAULT_STRATEGY } from './engine/strategy';
+import { mount } from './testkit/render';
 import './App';
-
-(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
 const BACKUP_KEY = 'rebalancer-v1-backups';
 const ring = () => JSON.parse(localStorage.getItem(BACKUP_KEY) ?? '[]') as { ts: number; state: unknown }[];
 
-let container: HTMLDivElement;
-let root: Root | null = null;
 
 async function renderApp(): Promise<void> {
   const { default: App } = await import('./App');
-  container = document.body.appendChild(document.createElement('div'));
-  root = createRoot(container);
-  await act(async () => { root!.render(<App />); });
+  await mount(<App />);
 }
 
 beforeEach(() => {
@@ -30,9 +24,7 @@ beforeEach(() => {
   vi.resetModules();
 });
 
-afterEach(async () => {
-  if (root) { await act(async () => { root!.unmount(); }); root = null; }
-  container?.remove();
+afterEach(() => {
   vi.useRealTimers();
 });
 

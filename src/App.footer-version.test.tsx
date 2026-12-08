@@ -13,24 +13,19 @@
 // module. The test environment never sets VERCEL_GIT_COMMIT_REF=stable or
 // VITE_RELEASE_BUILD, so __IS_RELEASE__ is false here, matching real
 // dev/CI/preview builds — exactly the case this bug affected.
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { buildState, saveState } from './store';
 import { DEFAULT_STRATEGY } from './engine/strategy';
 import type { Account, Position } from './engine/types';
+import { mount } from './testkit/render';
 // Warm the App module graph at collect time (see App.demo-mode.test.tsx, #175).
 import './App';
-
-(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
 const REAL_ACCOUNT: Account = {
   id: 'real1', name: 'My Real Brokerage', institution: 'Schwab', type: 'TAXABLE',
 };
 const REAL_POSITION: Position = { accountId: 'real1', ticker: 'VTI', marketValue: 1000 };
 
-let container: HTMLDivElement;
-let root: Root | null = null;
 
 function seedRealPortfolio(): void {
   saveState(buildState({ accounts: [REAL_ACCOUNT], positions: [REAL_POSITION], strategy: DEFAULT_STRATEGY, tickerOverrides: {} }));
@@ -38,20 +33,12 @@ function seedRealPortfolio(): void {
 
 async function renderApp(): Promise<void> {
   const { default: App } = await import('./App');
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
-  await act(async () => { root!.render(<App />); });
+  await mount(<App />);
 }
 
 beforeEach(() => {
   localStorage.clear();
   vi.resetModules();
-});
-
-afterEach(async () => {
-  if (root) { await act(async () => { root!.unmount(); }); root = null; }
-  container?.remove();
 });
 
 describe('#200 — footer does not claim a release version on non-release builds', () => {

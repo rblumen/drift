@@ -2,14 +2,12 @@
 //
 // Owner labels and the owner filter on the Accounts tab (M2, spec-households
 // R3.3–R3.4, R9: guest mode keeps a local list of people).
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { act, useState } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
 import { AccountsPanel } from './AccountsPanel';
 import type { Account } from '../engine/types';
 import type { Person } from '../ingest/schema';
-
-(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+import { mount, container } from '../testkit/render';
 
 const START_ACCOUNTS: Account[] = [
   { id: 'a1', name: 'Joint Brokerage', institution: 'Schwab', type: 'TAXABLE', ownerPersonIds: ['p1', 'p2'] },
@@ -18,8 +16,6 @@ const START_ACCOUNTS: Account[] = [
 ];
 const START_PEOPLE: Person[] = [{ id: 'p1', name: 'Alex' }, { id: 'p2', name: 'Sam' }];
 
-let container: HTMLDivElement | null = null;
-let root: Root | null = null;
 let latest: { accounts: Account[]; people: Person[] } = { accounts: [], people: [] };
 
 function Harness({ accounts: a0, people: p0 }: { accounts: Account[]; people: Person[] }) {
@@ -39,18 +35,8 @@ function Harness({ accounts: a0, people: p0 }: { accounts: Account[]; people: Pe
 }
 
 async function render(accounts = START_ACCOUNTS, people = START_PEOPLE) {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
-  await act(async () => { root!.render(<Harness accounts={accounts} people={people} />); });
+  await mount(<Harness accounts={accounts} people={people} />);
 }
-
-afterEach(() => {
-  act(() => root?.unmount());
-  container?.remove();
-  container = null;
-  root = null;
-});
 
 const nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
 const nativeSelectValueSetter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')!.set!;

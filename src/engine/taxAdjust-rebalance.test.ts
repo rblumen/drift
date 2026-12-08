@@ -1,17 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import type { Account, Position, AssetClass, Strategy } from './types';
+import type { Account, Position, Strategy } from './types';
 import { DEFAULT_STRATEGY } from './strategy';
 import { rebalance } from './rebalance';
+import { tradeFor, NO_POSITIONS } from './testkit';
 
 // â”€â”€â”€ helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-function tradeFor(
-  trades: ReturnType<typeof rebalance>['trades'],
-  accountId: string,
-  assetClass: AssetClass,
-) {
-  return trades.find(t => t.accountId === accountId && t.assetClass === assetClass);
-}
 
 function accountSum(trades: ReturnType<typeof rebalance>['trades'], accountId: string) {
   return trades.filter(t => t.accountId === accountId).reduce((s, t) => s + t.deltaUsd, 0);
@@ -28,8 +21,6 @@ const BASE_ACCOUNTS: Account[] = [
   { id: 'ira',    name: 'Fidelity Trad IRA',   institution: 'Fidelity', type: 'TRADITIONAL_IRA', newCash: 300_000 },
   { id: 'k401',   name: 'Empower 401k',        institution: 'Empower',  type: 'FOUR_OH_ONE_K',   newCash: 500_000 },
 ];
-
-const NO_POSITIONS: Position[] = [];
 
 // Zero-tolerance strategy: disables the Â±5% suppression band so all asset classes
 // participate in placement. Needed for greenfield tests where small-target classes

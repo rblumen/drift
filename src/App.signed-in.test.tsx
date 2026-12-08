@@ -10,16 +10,12 @@
 // The sync hook is stubbed: these tests are about the shell, not sync.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
 import type { SessionState } from './sync/session';
+import { mount } from './testkit/render';
 // Warm the App module graph at collect time (see App.demo-mode.test.tsx, #175).
 import './App';
 
-(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
-
 let session: SessionState = { status: 'guest' };
-let container: HTMLDivElement;
-let root: Root | null = null;
 
 async function renderApp(state: SessionState): Promise<void> {
   session = state;
@@ -35,10 +31,7 @@ async function renderApp(state: SessionState): Promise<void> {
     }),
   }));
   const { default: App } = await import('./App');
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
-  await act(async () => { root!.render(<App />); });
+  await mount(<App />);
 }
 
 const rail = () => document.querySelector('[role="tablist"][aria-orientation="vertical"]');
@@ -49,9 +42,7 @@ beforeEach(() => {
   vi.resetModules();
 });
 
-afterEach(async () => {
-  if (root) { await act(async () => { root!.unmount(); }); root = null; }
-  container?.remove();
+afterEach(() => {
   vi.doUnmock('./sync/session');
   vi.doUnmock('./sync/usePortfolioSync');
 });

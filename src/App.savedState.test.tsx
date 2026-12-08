@@ -2,32 +2,20 @@
 //
 // #323 (an unreadable save is kept aside and the user is told) and #332 (a save from
 // another tab pauses this tab's autosave and asks). Synthetic data only.
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
 import { buildState, saveState } from './store';
 import { DEFAULT_STRATEGY } from './engine/strategy';
-
-(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
-
-let container: HTMLDivElement;
-let root: Root | null = null;
+import { mount, container } from './testkit/render';
 
 async function renderApp(): Promise<void> {
   const { default: App } = await import('./App');
-  container = document.body.appendChild(document.createElement('div'));
-  root = createRoot(container);
-  await act(async () => { root!.render(<App />); });
+  await mount(<App />);
 }
 
 beforeEach(() => {
   localStorage.clear();
   vi.resetModules();
-});
-
-afterEach(async () => {
-  if (root) { await act(async () => { root!.unmount(); }); root = null; }
-  container?.remove();
 });
 
 describe('#323: unreadable saved state', () => {
