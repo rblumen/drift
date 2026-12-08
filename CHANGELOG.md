@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A drift of zero shows no arrow** — in the allocation table, bullet bars and radar chart, a drift that rounds to 0.0 now reads "0.0" with no arrow or sign, as it already did on Overview.
 - **Importing two accounts from one file into the same account asks first** — in the "Map accounts" step, as soon as two accounts in the file point at the same account, a warning says their holdings will be combined and holdings with the same ticker added together. The import stays disabled until you tick "Yes, combine them"; mapping each to its own account removes the warning ([#234](https://github.com/rblumen/drift/issues/234)).
 - **Target-date fund suggestions are all labelled "estimated"** — on the Classify tab, a suggested mix for a named target-date fund used to say "known blend". Those mixes are fixed numbers while the funds grow more conservative each year, so they now carry the same "estimated" label and "verify on the fund's fact sheet" note as every other suggestion. The suggested numbers are unchanged ([#331](https://github.com/rblumen/drift/issues/331)).
 - **Rebalancing engine reorganised** — the engine's code is split into smaller modules; no change to any recommendation ([#328](https://github.com/rblumen/drift/issues/328)).

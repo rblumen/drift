@@ -58,17 +58,18 @@ export function fmtPrice(n: number): string {
 /**
  * Signed drift label in percentage points, one decimal: "▲ +1.2", "▼−0.4".
  * `drift` is a fraction (current − target). The caller decides `neutral`
- * (its own dead-band) — a neutral drift gets no arrow. `gap` puts a space
+ * (its own dead-band) — a neutral drift gets no arrow. A drift that rounds to
+ * 0.0 has no direction, so it gets neither arrow nor sign: "0.0". `gap` puts a space
  * between the arrow and the sign: 'always' (even with no arrow), 'arrow'
  * (only when there is an arrow) or 'none'.
  */
 export function fmtDriftPp(drift: number, neutral: boolean, gap: 'always' | 'arrow' | 'none'): string {
   const shown = Math.abs(drift * 100).toFixed(1);
-  // A drift that rounds to 0.0 reads as "+0.0" (and ▲), never "−0.0".
-  const up = drift >= 0 || Number(shown) === 0;
-  const arrow = neutral ? '' : up ? '▲' : '▼';
+  const zero = Number(shown) === 0;
+  const up = drift >= 0;
+  const arrow = neutral || zero ? '' : up ? '▲' : '▼';
   const space = gap === 'always' || (gap === 'arrow' && arrow) ? ' ' : '';
-  return `${arrow}${space}${up ? '+' : '−'}${shown}`;
+  return `${arrow}${space}${zero ? '' : up ? '+' : '−'}${shown}`;
 }
 
 export function fmtDelta(n: number): string {
