@@ -14,11 +14,13 @@
 //   "Account Number" + "Current Value" → fidelity
 //   first cell "Holding"           → empower  (transposed layout)
 
+import { normalizeNewlines } from './csv';
+
 type DetectedFormat =
   | 'schwab' | 'fidelity' | 'vanguard' | 'etrade' | 'merrill' | 'empower';
 
 export function detectFormat(csvText: string): DetectedFormat | null {
-  const text = csvText.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const text = normalizeNewlines(csvText);
   const firstLine = (text.split('\n', 1)[0] ?? '').trim();
 
   // E*TRADE: the positions header `Symbol,Last Price $,…` sits below a
