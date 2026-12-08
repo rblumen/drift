@@ -5,6 +5,8 @@ import {
   positionAfterTaxValue,
   contributionTaxFactor,
   findMissingCostBasis,
+  convertTradeToNominal,
+  type TaxAdjustContext,
 } from './taxAdjust';
 
 const TA: NonNullable<Strategy['taxAdjustment']> = {
@@ -139,5 +141,37 @@ describe('Tax adjustment (supports Goal 4, issue #7): findMissingCostBasis', () 
       { accountId: 'tax', ticker: 'A', marketValue: 0 },
     ]);
     expect(missing).toEqual([]);
+  });
+});
+
+// #349: a 100% rate is allowed. It values the account at zero after tax, so there
+// is no factor to divide by when converting a trade back to nominal dollars.
+describe('Tax adjustment at a 100% rate (#349)', () => {
+  const FULL: NonNullable<Strategy['taxAdjustment']> = {
+    enabled: true,
+    effectiveRateAtRetirement: 1,
+    marginalRateLTCG: 1,
+  };
+
+  it('values pre-tax accounts at zero', () => {
+    expect(contributionTaxFactor('TRADITIONAL_IRA', FULL)).toBe(0);
+    expect(positionTaxFactor(pos(), acct('FOUR_OH_ONE_K'), FULL)).toBe(0);
+  });
+
+  it('values a zero-basis taxable holding at zero when the gains rate is 100%', () => {
+    expect(positionTaxFactor(pos({ costBasis: 0 }), acct('TAXABLE'), FULL)).toBe(0);
+  });
+
+  it('leaves a trade unconverted when its factor is zero, never dividing by it', () => {
+    const ctx: TaxAdjustContext = {
+      scaledAccounts: [],
+      scaledPositions: [],
+      slotTaf: { a1: { US_TOTAL_MARKET: 0 } } as unknown as TaxAdjustContext['slotTaf'],
+      contribTaf: { a1: 0 },
+    };
+    const buy = { accountId: 'a1', assetClass: 'US_TOTAL_MARKET' as const, deltaUsd: 500, inTaxableAccount: false };
+    const sell = { ...buy, deltaUsd: -500 };
+    expect(convertTradeToNominal(buy, ctx)).toBe(buy);
+    expect(convertTradeToNominal(sell, ctx)).toBe(sell);
   });
 });

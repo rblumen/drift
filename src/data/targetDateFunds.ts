@@ -72,8 +72,9 @@ const GENERIC_GLIDE: GlidePoint[] = [
   { yearsOut: -10, comp: { US_TOTAL_MARKET: 0.17, DEVELOPED_INTL: 0.12, FIXED_INCOME: 0.68, CASH: 0.03 } },
 ];
 
-// Known tickers with exact compositions (high confidence).
-// Only include tickers verified against fund fact sheets.
+// Mixes for named tickers. These are fixed numbers and each fund grows more
+// conservative every year, so they are estimates like the glide paths, and the UI
+// labels them that way (#331).
 interface KnownEntry { label: string; year: number | null; composition: FundDecomposition; }
 
 const KNOWN_TARGET_DATE_TICKERS: Record<string, KnownEntry> = {
@@ -98,8 +99,6 @@ interface DetectResult {
   composition: FundDecomposition;
   /** Human-readable source description shown in the UI. */
   label: string;
-  /** Whether this came from the exact-ticker table (high) or glide-path estimate (estimated). */
-  confidence: 'high' | 'estimated';
 }
 
 /**
@@ -117,10 +116,10 @@ export function detectTargetDateFund(
 ): DetectResult | null {
   const upper = ticker.toUpperCase();
 
-  // 1. Exact ticker match (highest confidence).
+  // 1. Exact ticker match.
   const known = KNOWN_TARGET_DATE_TICKERS[upper];
   if (known) {
-    return { composition: known.composition, label: known.label, confidence: 'high' };
+    return { composition: known.composition, label: known.label };
   }
 
   // 2. Description-based detection.
@@ -153,6 +152,5 @@ export function detectTargetDateFund(
   return {
     composition: lookupGlidePath(glide, yearsOut),
     label: `${year} Target Date Fund (${family} glide path estimate)`,
-    confidence: 'estimated',
   };
 }

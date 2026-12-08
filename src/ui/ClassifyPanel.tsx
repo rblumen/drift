@@ -393,11 +393,11 @@ export function ClassifyPanel({
                       {row.description ?? <span className="text-faint">—</span>}
                     </span>
                     <div className="flex items-center gap-2 ml-auto">
-                      {/* Confidence survives on the chip: "estimated" vs "known blend"
-                          (was the old pill's "Known blend (estimated)" distinction). */}
+                      {/* Every detected mix is an estimate, named tickers included: their
+                          table is fixed while the funds shift each year (#331). */}
                       {tdfDetect && (
                         <StatusChip tone="info">
-                          Target-date fund · {tdfDetect.confidence === 'estimated' ? 'estimated' : 'known blend'}
+                          Target-date fund · estimated
                         </StatusChip>
                       )}
                       {!isEditing && (
@@ -409,7 +409,7 @@ export function ClassifyPanel({
                               onClick={() => setEditState({ ticker: row.ticker, draft: {} })}
                               className="text-[12px] font-semibold text-brand-600 underline underline-offset-2 hover:text-brand-ink"
                             >
-                              {tdfDetect.confidence === 'estimated' ? 'Use estimated decomposition' : 'Use known decomposition'}
+                              Use estimated decomposition
                             </button>
                             <select
                               value=""
@@ -448,7 +448,7 @@ export function ClassifyPanel({
                       initial={tdfDetect?.composition ?? {}}
                       onApply={d => applyDecomp(row.ticker, d)}
                       onCancel={() => setEditState(null)}
-                      isEstimated={tdfDetect?.confidence === 'estimated'}
+                      isEstimated={tdfDetect !== null}
                     />
                   )}
                   {tdfDetect && !isEditing && (

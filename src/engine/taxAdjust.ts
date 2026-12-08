@@ -272,7 +272,10 @@ export function convertTradeToNominal(trade: Trade, ctx: TaxAdjustContext): Trad
   const factor = trade.deltaUsd >= 0
     ? ctx.contribTaf[trade.accountId]
     : ctx.slotTaf[trade.accountId][trade.assetClass];
-  if (factor <= EPSILON) return trade; // defensive — shouldn't happen
+  // A zero factor is reachable: a 100% retirement rate, or a 100% gains rate on a
+  // zero-basis holding, values the slot at nothing after tax (#349). There is no
+  // nominal equivalent to convert to, so the trade is left as it is.
+  if (factor <= EPSILON) return trade;
   return { ...trade, deltaUsd: trade.deltaUsd / factor };
 }
 
