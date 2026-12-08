@@ -45,8 +45,9 @@ export function parseEmpowerCsv(csvText: string, accountId: string): CsvParseRes
 
   // Row 0: ["Holding", "TICKER_A", "TICKER_B", ...]
   const headerRow = data[0] as string[];
-  const tickers = headerRow.slice(1).map(t => t.trim()).filter(Boolean);
-  if (!tickers.length) {
+  // Keep original column positions: a blank header cell must not shift later columns (#324).
+  const tickers = headerRow.slice(1).map(t => t.trim());
+  if (!tickers.some(Boolean)) {
     return { positions: [], errors: [...errors, 'No tickers found in Empower CSV header row'] };
   }
 
@@ -59,7 +60,8 @@ export function parseEmpowerCsv(csvText: string, accountId: string): CsvParseRes
   let balanceRow: string[] | undefined;
   for (let i = data.length - 1; i >= 2; i--) {
     const row = data[i] as string[];
-    if (!row[0]?.trim() && parseMoney(row[1]) > 0) {
+    // Any positive value qualifies: the first fund may hold $0 or "--" (#324).
+    if (!row[0]?.trim() && row.slice(1).some(v => parseMoney(v) > 0)) {
       balanceRow = row;
       break;
     }

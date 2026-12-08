@@ -84,11 +84,21 @@ const targetShape = Object.fromEntries(
   }),
 ) as unknown as Record<AssetClass, z.ZodType<number, z.ZodTypeDef, number | undefined>>;
 
+/**
+ * The one tolerance on the target-weight sum (a fraction: 0.001 = 0.1 percentage
+ * points). The Strategy screen and this schema both use it, so a total the screen
+ * accepts can never be rejected on reload (#325).
+ */
+export const TARGET_SUM_TOLERANCE = 0.001;
+
+/** True when a fractional weight total is within TARGET_SUM_TOLERANCE of 1. The
+ *  epsilon absorbs floating point: |0.999 - 1| is a hair over 0.001. */
+export function targetSumOk(total: number): boolean {
+  return Math.abs(total - 1.0) <= TARGET_SUM_TOLERANCE + 1e-9;
+}
+
 const targetsSchema = z.object(targetShape).refine(
-  t => {
-    const sum = ALL_ASSET_CLASSES.reduce((s, ac) => s + ((t as Record<AssetClass, number>)[ac] ?? 0), 0);
-    return Math.abs(sum - 1.0) <= 0.001;
-  },
+  t => targetSumOk(ALL_ASSET_CLASSES.reduce((s, ac) => s + ((t as Record<AssetClass, number>)[ac] ?? 0), 0)),
   { message: 'Target weights must sum to 1.0 (±0.001)' },
 );
 

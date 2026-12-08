@@ -28,6 +28,8 @@ import { IconX, IconInfo, IconDownload, IconUpload } from './ui/icons';
 import {
   buildState, clearState, DEFAULT_APP_STATE, saveJson, loadJson,
   loadState, saveState, saveIntervalBackup, savePinnedBackup, type AppState,
+  acknowledgeRevision, isStateStale, isForeignSaveEvent, stateMatchesStored,
+  hasUnreadableState, downloadUnreadableState, discardUnreadableState,
 } from './store';
 import { appStateSchema, type LinkedPositionOverride, type Person, type Reminder } from './ingest/schema';
 import SAMPLE_PORTFOLIO from './data/sample-portfolio.json';
@@ -72,6 +74,8 @@ const _linkedReturn = new URLSearchParams(window.location.search).has('linked');
 if (_linkedReturn) window.history.replaceState({}, '', window.location.pathname);
 
 const loadResult = _isDemoInit ? null : loadState();
+// The version this tab starts from: a save by another tab after this point is a conflict (#332).
+acknowledgeRevision();
 // The bundled sample portfolio is schema-valid, so the AppState cast holds
 // (see the AppState type note in ingest/schema.ts).
 const saved: AppState = (_isDemoInit && _demoParsed?.success)
@@ -104,11 +108,16 @@ export default function App() {
   // users (or a stored session still loading) on a browser with nothing saved:
   // their portfolio comes from the account, not the guest landing (#272).
   const [showLanding,      setShowLanding]       = useState(
-    !_isDemoInit && loadResult === null && getSessionState().status === 'guest',
+    // A kept-aside unreadable save also skips it, so its banner is seen (#323).
+    !_isDemoInit && loadResult === null && !hasUnreadableState() && getSessionState().status === 'guest',
   );
   const [restoredFromBackup, setRestoredFromBackup] = useState<number | null>(
     loadResult?.source === 'backup' ? (loadResult.backupTs ?? Date.now()) : null,
   );
+  // Another tab saved after this one loaded; this tab's autosave is paused until the user chooses (#332).
+  const [staleTab, setStaleTab] = useState(false);
+  // The saved state could not be read; a copy of it is kept aside (#323).
+  const [unreadableKept, setUnreadableKept] = useState<boolean>(() => hasUnreadableState());
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(
     loadResult !== null ? new Date() : null,
   );
@@ -280,10 +289,16 @@ export default function App() {
     // Reset replace it explicitly).
     if (isDemoMode) return;
     const next = buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking);
-    saveState(next);
+    // Paused until the user picks Reload or Keep this tab's (#332), unless this tab
+    // has since arrived at the same state (e.g. both tabs received the same sync).
+    if (staleTab) {
+      if (stateMatchesStored(next)) { acknowledgeRevision(); setStaleTab(false); }
+      return;
+    }
+    if (saveState(next) === 'conflict') { setStaleTab(true); return; }
     sync.schedule(next);
     setLastSavedAt(new Date());
-  }, [accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking, isDemoMode]);
+  }, [accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking, isDemoMode, staleTab]);
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -291,11 +306,34 @@ export default function App() {
       // Same guard as the primary autosave: demo state must not rotate the
       // real portfolio out of the 3-slot backup ring (#112). Unchanged or default
       // state is skipped too, so idle time can't fill the ring with copies (#313).
-      if (s.isDemoMode) return;
+      if (s.isDemoMode || isStateStale()) return;
       saveIntervalBackup(buildState(s.accounts, s.positions, s.strategy, s.tickerOverrides, s.decompositions, s.freeCash, s.plannedWithdrawal, s.reminder, s.people, s.linkedPositionOverrides, s.linking));
     }, 5 * 60 * 1000);
     return () => clearInterval(id);
   }, []);
+
+  // Another tab saved: pause this tab's autosave and ask, rather than overwrite it (#332).
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (!isForeignSaveEvent(e)) return;
+      const s = stateRef.current;
+      // The other tab saved what this tab already has: nothing to resolve.
+      if (stateMatchesStored(buildState(s.accounts, s.positions, s.strategy, s.tickerOverrides, s.decompositions, s.freeCash, s.plannedWithdrawal, s.reminder, s.people, s.linkedPositionOverrides, s.linking))) {
+        acknowledgeRevision();
+        return;
+      }
+      setStaleTab(true);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  function keepThisTabsVersion() {
+    acknowledgeRevision();
+    setStaleTab(false);
+    const s = stateRef.current;
+    if (!s.isDemoMode) saveState(buildState(s.accounts, s.positions, s.strategy, s.tickerOverrides, s.decompositions, s.freeCash, s.plannedWithdrawal, s.reminder, s.people, s.linkedPositionOverrides, s.linking));
+  }
 
   const result = useMemo(
     () => rebalance(accounts, enginePositions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal),
@@ -395,6 +433,8 @@ export default function App() {
    *  demo session, so the save slot still holds it (#112). */
   function handleExitDemo() {
     const restored = loadState();
+    acknowledgeRevision();
+    setStaleTab(false);
     applyState(restored?.state ?? DEFAULT_APP_STATE);
     setIsDemoMode(false);
   }
@@ -427,6 +467,8 @@ export default function App() {
   function confirmReset() {
     setResetConfirmOpen(false);
     clearState();
+    setStaleTab(false);
+    setUnreadableKept(false);
     setAccounts([]);
     setPositions([]);
     setStrategy(DEFAULT_STRATEGY);
@@ -538,6 +580,40 @@ export default function App() {
           >
             <IconX size={11} />
           </button>
+        </div>
+      )}
+
+      {/* Another tab saved — this tab's autosave is paused (#332). */}
+      {staleTab && !isDemoMode && (
+        <div className="flex items-center justify-between gap-3 px-6 py-1.5 border-b border-line-2 bg-paper font-mono text-[11px] text-muted-1">
+          <span className="flex items-center gap-2.5 min-w-0">
+            <span className="font-semibold tracking-[0.1em] text-warn shrink-0">OUT OF DATE</span>
+            <span>
+              Drift was changed in another tab, so this tab has stopped saving to avoid overwriting it.
+              Reload to pick up the newer version, or keep this tab's version to replace it.
+            </span>
+          </span>
+          <span className="flex items-center gap-3 shrink-0">
+            <button onClick={() => window.location.reload()} className="text-ink underline">Reload</button>
+            <button onClick={keepThisTabsVersion} className="text-muted-1 underline">Keep this tab's</button>
+          </span>
+        </div>
+      )}
+
+      {/* Unreadable save kept aside (#323). */}
+      {unreadableKept && (
+        <div className="flex items-center justify-between gap-3 px-6 py-1.5 border-b border-line-2 bg-paper font-mono text-[11px] text-muted-1">
+          <span className="flex items-center gap-2.5 min-w-0">
+            <span className="font-semibold tracking-[0.1em] text-warn shrink-0">UNREADABLE SAVE</span>
+            <span>
+              Your last save couldn't be read (it may be from a newer version of Drift). A copy is kept in this browser
+              so it isn't lost when new changes save. Download it to keep it.
+            </span>
+          </span>
+          <span className="flex items-center gap-3 shrink-0">
+            <button onClick={downloadUnreadableState} className="text-ink underline">Download copy</button>
+            <button onClick={() => { discardUnreadableState(); setUnreadableKept(false); }} className="text-muted-1 underline">Discard</button>
+          </span>
         </div>
       )}
 

@@ -11,6 +11,7 @@ import type { WeightSlice } from './WeightPie';
 import { HelpBox, HelpDef, HelpSection, HelpTip } from './HelpBox';
 import { Card } from './card';
 import { parsePct, parseUsd } from './parseInput';
+import { targetSumOk } from '../ingest/schema';
 import { IconChevronDown, IconChevronRight, IconCheck, IconLockSplit, IconLockSplitOpen } from './icons';
 
 // One selectable placement option: a value plus its display label and nesting depth.
@@ -144,6 +145,12 @@ export function buildTargets(w: Record<AssetClass, string>, exp: Record<string, 
     }
     return [ac, v];
   })) as Record<AssetClass, number>;
+}
+
+/** Rescale fractional targets so they sum to exactly 1; returned as-is when already there. */
+export function normalizeTargets(t: Record<AssetClass, number>, total: number): Record<AssetClass, number> {
+  if (total <= 0 || Math.abs(total - 1) < 1e-12) return t;
+  return Object.fromEntries(Object.entries(t).map(([k, v]) => [k, v / total])) as Record<AssetClass, number>;
 }
 
 /**
@@ -457,14 +464,17 @@ export function StrategyPanel({ strategy, setStrategy, accounts, currentWeights,
     isParentClass(ac) && expanded[ac] ? [...childrenOf(ac)] : [ac]);
 
   const sum = effectiveLeaves.reduce((s, ac) => s + (parsePct(weights[ac], 0)), 0);
-  const sumOk = Math.abs(sum - 100) < 0.11;
+  const sumOk = targetSumOk(sum / 100);
 
   // Commit from explicit maps (used by expand/collapse handlers, which mutate weights
-  // and expansion together). Skips the write when the result is out of the ±0.1% band.
+  // and expansion together). Skips the write when the total is outside the shared
+  // tolerance (targetSumOk, the same one the schema uses) and rescales an in-tolerance
+  // total to exactly 1, so what is stored is what the schema accepts on reload (#325).
   function commitFrom(w: Record<AssetClass, string>, exp: Record<string, boolean>) {
-    const targets = buildTargets(w, exp);
-    const total = Object.values(targets).reduce((s, v) => s + v, 0);
-    if (Math.abs(total - 1) > 0.0011) return;
+    const raw = buildTargets(w, exp);
+    const total = Object.values(raw).reduce((s, v) => s + v, 0);
+    if (!targetSumOk(total)) return;
+    const targets = normalizeTargets(raw, total);
     setStrategy({
       ...strategy,
       targets,
