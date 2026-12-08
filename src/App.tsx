@@ -83,6 +83,10 @@ export default function App() {
     reminder, people, linkedPositionOverrides, linking,
   } = state;
   const [activeTab,         setActiveTab]         = useState<Tab>(_linkedReturn ? 'accounts' : 'overview');
+  // Back from the connection portal: the Accounts screen opens on linking, once.
+  // Leaving the screen ends it, so a later visit doesn't reopen Add holdings.
+  const [linkReturn, setLinkReturn] = useState(_linkedReturn);
+  if (linkReturn && activeTab !== 'accounts') setLinkReturn(false);
   const [howItWorksOpen,    setHowItWorksOpen]    = useState(false);
   const [resetConfirmOpen,  setResetConfirmOpen]  = useState(false);
   const [loadError,         setLoadError]         = useState<string | null>(null);
@@ -585,7 +589,7 @@ export default function App() {
               setPositions={handleEditPositions}
               addAccounts={created => setAccounts(prev => [...prev, ...created])}
               linkedSource={linkedSource}
-              startOnLink={_linkedReturn}
+              startOnLink={linkReturn}
               linkSource={link.available ? (
                 <LinkedAccountsCard
                   view="add"

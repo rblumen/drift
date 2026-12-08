@@ -23,10 +23,15 @@ export function accountLabel(a: AccountLabel): string {
 
 /** Suggested only when SnapTrade's data says so; the user always confirms (§5.5). */
 export function suggestedType(a: { accountType: string | null; name: string | null }): AccountType | null {
-  // From SnapTrade's account type, else from the name by the rule imports use
-  // (#378). A plan account with "Roth" in its name gets no guess either way.
-  if (/^401\(?k\)?$/i.test(a.accountType?.trim() ?? '') && !/\broth\b/i.test(a.name ?? '')) return 'FOUR_OH_ONE_K';
-  return suggestAccountType(a.name);
+  // SnapTrade's account type is read by the rule imports use for names (#378),
+  // and outranks the name: an "IRA" the owner named "Individual" is an IRA. Many
+  // institutions send a generic type ("investmentAccount"), which says nothing,
+  // and then the name is read instead.
+  const fromType = suggestAccountType(a.accountType);
+  // A plan account with "Roth" in its name gets no guess either way: the 401(k)
+  // type is treated as tax-deferred.
+  if (fromType === 'FOUR_OH_ONE_K' && /\broth\b/i.test(a.name ?? '')) return null;
+  return fromType ?? suggestAccountType(a.name);
 }
 
 export function ageDays(iso: string | null, now: number): number | null {

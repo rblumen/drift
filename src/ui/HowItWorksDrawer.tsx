@@ -75,6 +75,7 @@ const FLAGS: { name: string; color: string; meaning: string }[] = [
   { name: 'TAXABLE_SALE', color: 'text-warn', meaning: 'A recommended sell is in a taxable account. May trigger a capital gain — review before executing.' },
   { name: 'PLACEMENT_SPILLOVER', color: 'text-info', meaning: 'An asset class filled its preferred bucket and spilled into a secondary one. Informational only.' },
   { name: 'NO_ELIGIBLE_ACCOUNT', color: 'text-danger', meaning: 'No account has capacity for a given asset class. Check account restrictions in the Accounts tab.' },
+  { name: 'BLEND_WEIGHTS_OFF', color: 'text-danger', meaning: "A blended fund's weights don't add up to 100%. Fix the mix in the Classify tab." },
   { name: 'UNMAPPED_HOLDING', color: 'text-warn', meaning: 'A ticker has no asset class assigned. Go to the Classify tab.' },
 ];
 

@@ -121,6 +121,12 @@ function mergePositions(existing: Position[], incoming: Position[], accountId: s
 
 const plural = (n: number, word: string) => `${n} ${word}${n !== 1 ? 's' : ''}`;
 
+/** The file's name for an account points at a different account type than `account` has. */
+function typeDisagrees(label: string, account: Account): boolean {
+  const guess = suggestAccountType(label);
+  return guess !== null && guess !== account.type;
+}
+
 // What confirming an import does to one account: an import replaces every row
 // the account has (#304), so say so before the user confirms.
 function replaceSummary(existing: number, incoming: number, accountName: string): string {
@@ -233,8 +239,19 @@ interface AddHoldingsProps extends Props {
 
 export function AddHoldings({ accounts, positions, setPositions, addAccounts, linkSource, startOnLink }: AddHoldingsProps) {
   const firstAccountId = accounts[0]?.id ?? '';
-  const [accountId,     setAccountId]     = useState(firstAccountId);
+  const [pickedAccountId, setAccountId]   = useState(firstAccountId);
+  // Accounts are removed on this same screen (#355), so the remembered choice can
+  // name an account that is gone: fall back to the first one rather than save
+  // rows under an id nothing owns.
+  const accountId = accounts.some(a => a.id === pickedAccountId) ? pickedAccountId : firstAccountId;
   const [method,        setMethod]        = useState<InputMethod>(linkSource && startOnLink ? 'link' : 'file');
+  // Linking loads after the first render, so on the way back from the connection
+  // portal the link source can arrive late: open it once, when it does.
+  const [linkOpened, setLinkOpened] = useState(method === 'link');
+  if (startOnLink && linkSource !== undefined && !linkOpened) {
+    setLinkOpened(true);
+    setMethod('link');
+  }
   const [fileFormat,    setFileFormat]    = useState<FileFormat>(() => defaultFormat(accounts[0]?.institution ?? ''));
   // Whether the current fileFormat was set by content detection (vs. a guess or
   // a manual pick) — drives the "Auto-detected" badge.
@@ -249,7 +266,10 @@ export function AddHoldings({ accounts, positions, setPositions, addAccounts, li
   // Review step (issue #354): the accounts found in the loaded file, where each
   // one goes (an account id, NEW, or '' to skip), and the new-account drafts.
   const [groups,  setGroups]  = useState<ImportGroup[] | null>(null);
-  const [mapping, setMapping] = useState<Record<string, string>>({});
+  const [chosenMapping, setMapping] = useState<Record<string, string>>({});
+  // A file account mapped to an account that has since been removed is back to "skip".
+  const mapping = Object.fromEntries(Object.entries(chosenMapping).map(([key, id]) =>
+    [key, id === '' || id === NEW || accounts.some(a => a.id === id) ? id : '']));
   const [drafts,  setDrafts]  = useState<Record<string, NewAccountDraft>>({});
   const canCreate = addAccounts !== undefined;
   // The combination the user has agreed to, as a signature of the mapping (#234).
@@ -275,10 +295,9 @@ export function AddHoldings({ accounts, positions, setPositions, addAccounts, li
     // eslint-disable-next-line react-hooks/exhaustive-deps -- must re-seed only when the selected account changes, not when the accounts list is edited or a file loads
   }, [accountId]);
 
-  // Keep accountId in sync if accounts list changes (e.g. first account added).
+  // Seed the format guess when the first account appears.
   useEffect(() => {
-    if (!accountId && accounts.length > 0) {
-      setAccountId(accounts[0].id);
+    if (!pickedAccountId && accounts.length > 0) {
       setFileFormat(defaultFormat(accounts[0].institution));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only picks a default when the accounts list changes; reacting to accountId would re-select after the user clears it
@@ -340,13 +359,17 @@ export function AddHoldings({ accounts, positions, setPositions, addAccounts, li
         initMapping[g.key] = matches[0].id;
       } else if (matches.length > 1) {
         initMapping[g.key] = '';
-      } else if (found.length === 1 && sameInstitution.length === 1) {
+      } else if (found.length === 1 && sameInstitution.length === 1 && !typeDisagrees(g.label, sameInstitution[0])) {
         // A lone account in the file and a lone account at that institution:
-        // almost certainly a re-import of the same account.
+        // almost certainly a re-import of the same account, unless the file's
+        // name says it is another kind of account.
         initMapping[g.key] = sameInstitution[0].id;
       } else {
-        // No account like it yet: offer to create one (#354).
-        initMapping[g.key] = canCreate ? NEW : '';
+        // Offer to create one (#354) only when there is no account at this
+        // institution yet. Where there is, this may be one of them under the
+        // broker's name for it, and a default of "new" would duplicate it in
+        // one click: the user chooses.
+        initMapping[g.key] = canCreate && sameInstitution.length === 0 ? NEW : '';
       }
     }
     // Two file accounts may feed one app account (they are combined, #234),
@@ -456,7 +479,17 @@ export function AddHoldings({ accounts, positions, setPositions, addAccounts, li
   // A new account needs a name and a type the user has seen (#354).
   const draftsIncomplete = mappedGroups.some(g =>
     mapping[g.key] === NEW && !draftReady(drafts[g.key]));
-  const importBlocked = mappedGroups.length === 0 || emptyMapped.size > 0 || combineUnconfirmed || draftsIncomplete;
+  // A new account may not take the name of an account that exists, or of another
+  // new one: two accounts with one name can't be told apart anywhere else.
+  const nameKey = (name: string | undefined) => (name ?? '').trim().toLowerCase();
+  const newNames = mappedGroups.filter(g => mapping[g.key] === NEW).map(g => nameKey(drafts[g.key]?.name));
+  const nameTaken = new Set(mappedGroups.filter(g => {
+    const n = nameKey(drafts[g.key]?.name);
+    return mapping[g.key] === NEW && n !== ''
+      && (accounts.some(a => nameKey(a.name) === n) || newNames.indexOf(n) !== newNames.lastIndexOf(n));
+  }).map(g => g.key));
+  const importBlocked = mappedGroups.length === 0 || emptyMapped.size > 0 || combineUnconfirmed
+    || draftsIncomplete || nameTaken.size > 0;
 
   function confirmImport() {
     if (!groups || importBlocked) return;
@@ -468,8 +501,6 @@ export function AddHoldings({ accounts, positions, setPositions, addAccounts, li
     const created: Account[] = [];
     for (const g of mappedGroups) {
       const d = drafts[g.key];
-      // The id is fixed per draft, so confirming again (after a question was
-      // declined, say) reuses the account instead of adding a second one.
       if (mapping[g.key] !== NEW || !d || !d.type || accounts.some(a => a.id === d.id)) continue;
       created.push(buildNewAccount({
         id: d.id, name: d.name, institution: institutionForFormat(fileFormat), type: d.type,
@@ -479,8 +510,13 @@ export function AddHoldings({ accounts, positions, setPositions, addAccounts, li
     for (const [appId, { rows }] of importTargets) {
       updated = mergePositions(updated, rows.map(p => ({ ...p, lastUpdatedAt: stampedAt })), appId);
     }
-    if (created.length > 0) addAccounts?.(created);
-    save(updated, resetImport);
+    // The accounts are created only once the positions are accepted. If the save
+    // stops to ask a question and the answer is no, nothing is left behind, and a
+    // later confirm builds the accounts from the drafts as they are then.
+    save(updated, () => {
+      if (created.length > 0) addAccounts?.(created);
+      resetImport();
+    });
   }
 
   function addManualRow() {
@@ -661,6 +697,12 @@ export function AddHoldings({ accounts, positions, setPositions, addAccounts, li
                       hideDraft={emptyMapped.has(g.key)}
                       alignEnd
                     />
+                    {nameTaken.has(g.key) && !emptyMapped.has(g.key) && (
+                      <p role="alert" className="basis-full m-0 text-right text-xs text-warn">
+                        Another account is already called {draft?.name.trim()}. If this is that
+                        account, choose it in the list instead; otherwise give this one a different name.
+                      </p>
+                    )}
                     {emptyMapped.has(g.key) && (
                       <p role="alert" className="basis-full text-xs text-danger">
                         {target === NEW
@@ -704,7 +746,9 @@ export function AddHoldings({ accounts, positions, setPositions, addAccounts, li
               <ul className="text-xs text-muted-1 space-y-0.5">
                 {[...importTargets].map(([id, { rows }]) => (
                   <li key={id}>
-                    {replaceSummary(countIn(id), rows.length, targetName(id))}
+                    {accounts.some(a => a.id === id)
+                      ? replaceSummary(countIn(id), rows.length, targetName(id))
+                      : `Creates new account ${targetName(id)} with ${plural(rows.length, 'position')}.`}
                   </li>
                 ))}
               </ul>
@@ -917,7 +961,7 @@ export function AccountHoldings({ account, positions, setPositions }: AccountHol
     <div>
       {rows.length === 0 && !adding && (
         <p className="m-0 py-2 pl-8 text-xs text-muted-2">
-          No positions yet. Add them one at a time here, or use Add holdings above to import or link.
+          No positions yet. Add them one at a time here, or bring them in with Add holdings.
         </p>
       )}
                   <div className="overflow-x-auto"><table className="w-full text-[12.5px]">

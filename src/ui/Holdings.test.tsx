@@ -249,7 +249,8 @@ async function renderImport(positions: Position[] = EXISTING) {
   root = createRoot(container);
   await act(async () => {
     root!.render(
-      <PositionsPanel accounts={IMPORT_ACCOUNTS} positions={positions} setPositions={p => { calls.push(p); }} />,
+      // addAccounts as the app passes it, so the review step can offer a new account.
+      <PositionsPanel accounts={IMPORT_ACCOUNTS} positions={positions} setPositions={p => { calls.push(p); }} addAccounts={() => {}} />,
     );
   });
   return calls;
@@ -516,20 +517,67 @@ describe('PositionsPanel import review step (issue #354)', () => {
     expect(saved.some(p => p.ticker === 'OLD')).toBe(false);
   });
 
-  it('confirming twice after a deferred save does not create the account twice', async () => {
-    const createdIds: string[] = [];
-    let accounts: Account[] = [];
-    const props = () => ({
-      accounts,
-      addAccounts: (a: Account[]) => { createdIds.push(...a.map(x => x.id)); accounts = [...accounts, ...a]; },
-      setPositions: () => false as const,   // a question is open; nothing applied yet
+  it('creates the accounts only when the save is accepted, from the drafts as they are then', async () => {
+    const created: Account[] = [];
+    let accept: (() => void) | undefined;
+    await mount({
+      addAccounts: (a: Account[]) => { created.push(...a); },
+      // A question is open: nothing is applied until `onApplied` is called.
+      setPositions: (_p: Position[], onApplied?: () => void) => { accept = onApplied; return false; },
     });
-    await mount(props());
     await loadFile('etrade-sample.csv');
     await act(async () => { choose(selects('New account type')[0], 'TAXABLE'); });
     await act(async () => { confirmBtn().click(); });
-    await act(async () => { root!.render(<PositionsPanel positions={[]} {...props()} />); });
+    // Declined (never accepted): no account was left behind.
+    expect(created).toEqual([]);
+
+    // The user changes the type and confirms again; this time it is accepted.
+    await act(async () => { choose(selects('New account type')[0], 'ROTH_IRA'); });
     await act(async () => { confirmBtn().click(); });
-    expect(createdIds.length).toBe(1);
+    await act(async () => { accept!(); });
+    expect(created.map(a => a.type)).toEqual(['ROTH_IRA']);
+    expect(container!.textContent).not.toContain('Review import');
+  });
+
+  // PR 381 review: defaults that could duplicate or overwrite an account in one click.
+  it('does not default to a new account when the institution already has accounts', async () => {
+    await mount({ accounts: IMPORT_ACCOUNTS, addAccounts: () => {} });
+    await upload(fidCsv(fidRow('Z1', 'ROTH IRA', 'VTI', '$100.00'), fidRow('Z2', 'Individual - TOD', 'BND', '$50.00')));
+    // "ROTH IRA" contains the existing "Roth"; "Individual - TOD" matches nothing
+    // and may be the existing Brokerage under the broker's name: the user chooses.
+    expect(selects('Account for ').map(s => s.value)).toEqual(['a2', '']);
+    expect(container!.textContent).not.toContain('Creates new account');
+  });
+
+  it('says so in the summary when confirming will create an account', async () => {
+    await mount({ accounts: IMPORT_ACCOUNTS, addAccounts: () => {} });
+    await upload(fidCsv(fidRow('Z1', 'ROTH IRA', 'VTI', '$100.00'), fidRow('Z2', 'Individual - TOD', 'BND', '$50.00')));
+    await act(async () => { choose(selects('Account for ')[1], '__new__'); });
+    expect(container!.textContent).toContain('Creates new account Individual - TOD with 1 position.');
+  });
+
+  it('does not pre-select the only account at the institution when the file names another kind of account', async () => {
+    const roth: Account[] = [{ id: 'r1', name: 'My Roth', institution: 'Fidelity', type: 'ROTH_IRA' }];
+    await mount({ accounts: roth, addAccounts: () => {} });
+    await upload(fidCsv(fidRow('Z1', 'Individual Brokerage', 'VTI', '$100.00')));
+    expect(selects('Account for ').map(s => s.value)).toEqual(['']);
+    expect(confirmBtn().disabled).toBe(true);
+  });
+
+  it('blocks a new account that takes the name of an existing or another new account', async () => {
+    await mount({ accounts: [{ id: 's1', name: 'Joint', institution: 'Schwab', type: 'TAXABLE' }], addAccounts: () => {} });
+    await upload(fidCsv(fidRow('Z1', 'JOINT', 'VTI', '$100.00'), fidRow('Z2', 'Old 401k', 'BND', '$50.00')));
+    // "JOINT" name-matches the Schwab account; make it a new Fidelity account instead.
+    await act(async () => { choose(selects('Account for ')[0], '__new__'); });
+    expect(container!.textContent).toContain('Another account is already called JOINT');
+    expect(confirmBtn().disabled).toBe(true);
+
+    const name = container!.querySelector('input[aria-label="New account name for JOINT"]') as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(name, 'Fidelity Joint');
+      name.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(container!.textContent).not.toContain('Another account is already called');
+    expect(confirmBtn().disabled).toBe(false);
   });
 });

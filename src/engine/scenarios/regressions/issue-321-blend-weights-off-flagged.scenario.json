@@ -1,0 +1,31 @@
+{
+  "name": "issue-321-blend-weights-off-flagged",
+  "description": "Regression #321 follow-up: a held blended fund whose weights sum to 0.8 is still scaled to 1 so the arithmetic holds, but the plan carries BLEND_WEIGHTS_OFF, because the missing 20% may be a class left out of the mix rather than rounding",
+  "principle": 4,
+  "accounts": [
+    { "id": "roth", "name": "Roth IRA", "institution": "Fidelity", "type": "ROTH_IRA" }
+  ],
+  "holdings": [
+    { "accountId": "roth", "ticker": "BLEND", "marketValue": 500000 }
+  ],
+  "decompositions": {
+    "BLEND": { "US_LARGE_CAP": 0.48, "FIXED_INCOME": 0.32 },
+    "UNHELD": { "US_LARGE_CAP": 0.5, "FIXED_INCOME": 0.2 }
+  },
+  "strategy": {
+    "targets": {
+      "US_TOTAL_MARKET": 0.0, "US_LARGE_CAP": 0.6, "DEVELOPED_INTL": 0.0, "EMERGING_INTL": 0.0,
+      "FIXED_INCOME": 0.4, "ALTERNATIVES": 0.0, "CASH": 0.0
+    },
+    "placement": {},
+    "toleranceAbs": 0.05,
+    "toleranceRel": 0.25,
+    "minTradeUsd": 250
+  },
+  "expected": {
+    "trades": [],
+    "currentWeights": { "US_LARGE_CAP": 0.6, "FIXED_INCOME": 0.4, "CASH": 0.0 },
+    "flags": [{ "kind": "BLEND_WEIGHTS_OFF", "ticker": "BLEND" }],
+    "absentFlags": [{ "kind": "BLEND_WEIGHTS_OFF", "ticker": "UNHELD" }, { "kind": "ENGINE_CHECK_FAILED" }]
+  }
+}

@@ -644,10 +644,10 @@ export function AccountsPanel({
         </HelpSection>
 
         <HelpSection title="Advanced options">
-          <HelpDef term="Planned deposits">Household free cash not yet assigned to an account. Deployed into the deposit-eligible account with the most capacity first (spilling only when a contribution cap forces it). Enter it in the green bar above.</HelpDef>
+          <HelpDef term="Planned deposits">Household free cash not yet assigned to an account. Deployed into the deposit-eligible account with the most capacity first (spilling only when a contribution cap forces it). Enter it under Household cash, below the accounts.</HelpDef>
           <HelpDef term="New cash">Uninvested cash already sitting in a specific account (e.g. a dividend that landed). Counted in that account's value and deployed toward underweight classes.</HelpDef>
           <HelpDef term="Deposits: Open / Closed">Whether an account can receive a share of household free cash. When Open, you can set an optional remaining-contribution cap in the Edit form. Closed accounts still rebalance their existing holdings.</HelpDef>
-          <HelpDef term="Additional withdrawal">Discretionary cash to raise by selling, on top of RMDs. Total withdrawals = Σ RMD (rolled up from accounts) + this amount. Enter it in the amber bar above.</HelpDef>
+          <HelpDef term="Additional withdrawal">Discretionary cash to raise by selling, on top of RMDs. Total withdrawals = Σ RMD (rolled up from accounts) + this amount. Enter it under Household cash, below the accounts.</HelpDef>
           <HelpDef term="Withdrawals: Restricted / Eligible / Required">How much of a withdrawal an account funds by selling. <em>Eligible</em> funds any share; <em>Restricted</em> funds none (default for tax-advantaged accounts). <em>Required</em> means the account has an RMD — taken first, and it can also fund additional withdrawals.</HelpDef>
           <HelpDef term="Drain priority">The order a withdrawal pulls from eligible accounts — lower drains first. Seeded from account type (taxable → traditional → Roth) and editable per account.</HelpDef>
           <HelpDef term="Locked account">Counted in totals and weights but excluded from trade generation. Use when you're not actively managing the account right now (e.g. a 401k at a former employer).</HelpDef>

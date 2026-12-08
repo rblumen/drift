@@ -6,6 +6,8 @@ import { describe, it, expect } from 'vitest';
 import { act, useState, type ReactNode } from 'react';
 import { AccountsPanel } from './AccountsPanel';
 import type { Account, Position } from '../engine/types';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { mount, container } from '../testkit/render';
 
 const ACCOUNTS: Account[] = [
@@ -136,5 +138,79 @@ describe('one menu for every way to add holdings (#378)', () => {
     expect(text()).toContain('Synced');
     expect(text()).toContain('Yours until next sync');
     expect(text()).toContain('connections-card');
+  });
+});
+
+// PR 386 review: accounts are removed on the screen that adds holdings.
+describe('removing an account while Add holdings is open', () => {
+  const setInput = (el: HTMLInputElement, value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const dialogButton = (label: string) =>
+    [...document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button')].find(b => b.textContent?.trim() === label);
+
+  it('manual entry never saves a row under the removed account', async () => {
+    await render();
+    await click(button('Add holdings'));
+    await click(sourceTabs().find(t => t.textContent === 'Manual entry'));
+    // The first account is the target; remove it.
+    await click(byLabel('Remove Joint Brokerage'));
+    await click(dialogButton('Remove'));
+    expect(latest.accounts.map(a => a.id)).toEqual(['a2']);
+
+    await setInput(container!.querySelector('input[placeholder="VTI"]') as HTMLInputElement, 'BND');
+    await setInput(container!.querySelector('input[placeholder="10000"]') as HTMLInputElement, '300');
+    await click(button('Add'));
+    const added = latest.positions.find(p => p.ticker === 'BND');
+    expect(added?.accountId).toBe('a2');
+    expect(latest.positions.every(p => latest.accounts.some(a => a.id === p.accountId))).toBe(true);
+  });
+});
+
+describe('importing from an empty Accounts screen', () => {
+  it('creates the accounts and shows their positions in their rows', async () => {
+    await render([], []);
+    const csv = readFileSync(resolve(__dirname, '../data/fixtures/fidelity-multi-sample.csv'), 'utf8');
+    const input = container!.querySelector('input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(input, 'files', { configurable: true, value: [new File([csv], 'f.csv', { type: 'text/csv' })] });
+    await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+    for (let i = 0; i < 50 && !text().includes('Review import'); i++) {
+      await act(async () => { await new Promise(r => setTimeout(r, 10)); });
+    }
+    expect(text()).toContain('Creates new account Fidelity Roth IRA');
+    await click(button('Confirm import'));
+    expect(latest.accounts.map(a => a.type)).toEqual(['TRADITIONAL_IRA', 'ROTH_IRA']);
+    expect(latest.positions.length).toBeGreaterThan(0);
+    expect(byLabel('Hide details for Fidelity Roth IRA')).not.toBeNull();
+    expect(byLabel(`Remove ${latest.positions[0].ticker}`)).not.toBeNull();
+  });
+});
+
+describe('returning from the connection portal (PR 386 review)', () => {
+  it('opens on linking even when linking becomes available after the first render', async () => {
+    function Late() {
+      const [ready, setReady] = useState(false);
+      return (
+        <>
+          <button onClick={() => setReady(true)}>make-ready</button>
+          <AccountsPanel
+            accounts={ACCOUNTS} setAccounts={() => {}} people={[]} setPeople={() => {}}
+            onDeleteAccount={() => {}} freeCash={0} setFreeCash={() => {}}
+            plannedWithdrawal={0} setPlannedWithdrawal={() => {}} onLoadSample={() => {}}
+            positions={POSITIONS} setPositions={() => {}} startOnLink
+            linkSource={ready ? <p>link-source-body</p> : undefined}
+          />
+        </>
+      );
+    }
+    await mount(<Late />);
+    expect(text()).not.toContain('link-source-body');
+    await click(button('make-ready'));
+    expect(sourceTabs()[0].getAttribute('aria-selected')).toBe('true');
+    expect(text()).toContain('link-source-body');
+    // Choosing another source afterwards sticks.
+    await click(sourceTabs()[1]);
+    expect(text()).not.toContain('link-source-body');
   });
 });

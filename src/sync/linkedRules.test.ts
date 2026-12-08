@@ -34,6 +34,9 @@ describe('labels and suggestions', () => {
     ['401K', null, 'FOUR_OH_ONE_K'], ['401(k)', null, 'FOUR_OH_ONE_K'], ['x', 'My Roth IRA', 'ROTH_IRA'],
     ['investmentAccount', 'Individual', 'TAXABLE'], [null, null, null], ['x', 'Roth 401(k)', null],
     ['401K', 'Roth 401(k)', null], ['investmentAccount', 'Rollover IRA', 'TRADITIONAL_IRA'], ['x', 'Account 7', null],
+    // The aggregator's type outranks the name the owner gave the account (PR 386 review).
+    ['IRA', 'Individual', 'TRADITIONAL_IRA'], ['ROTH', 'Joint', 'ROTH_IRA'], ['HSA', 'Brokerage', 'HSA'],
+    ['ROTH_401K', 'Savings', null], ['401K', 'Roth savings', null],
   ])('%s / %s suggests %s', (accountType, name, want) => {
     expect(suggestedType({ accountType, name })).toBe(want);
   });

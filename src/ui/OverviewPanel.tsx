@@ -71,7 +71,7 @@ export function OverviewPanel({
   let nextDesc: string;
   if (!hasAccounts) {
     nextTab = 'accounts'; nextLabel = 'Get started';
-    nextDesc = 'Import a broker file, link a brokerage or type your holdings in. Drift sets up the accounts as you go.';
+    nextDesc = 'Import a broker file or type your holdings in. Drift sets up the accounts as you go.';
   } else if (!hasPositions) {
     nextTab = 'accounts'; nextLabel = 'Add holdings';
     nextDesc = 'Upload a broker CSV or enter your holdings so Drift can see your portfolio.';
