@@ -1,12 +1,10 @@
-// Schwab positions-CSV adapter — two ingest paths:
+// Schwab positions-CSV adapter (parseSchwabMultiCsv).
 //
-// 1. parseSchwabCsv      — a single-account "Positions" export.
-//    How to export: Accounts → Positions tab → Export (top-right link).
-//    The file has one metadata row (the "Positions for account …" timestamp
-//    line) followed by an empty line, then the column header. skipRows=1 drops
-//    the metadata line; papaparse's skipEmptyLines handles the blank gap.
+// A single-account "Positions" export (Accounts → Positions tab → Export) has
+// one metadata row (the "Positions for account …" timestamp line) then an empty
+// line, then the column header; it parses as one discovered account.
 //
-// 2. parseSchwabMultiCsv — an "All-Accounts" export covering several accounts.
+// An "All-Accounts" export covers several accounts.
 //    How to export: same Export link while viewing All-Accounts. The file is a
 //    series of section blocks: an account-label line, the column header, the
 //    account's position rows, then a "Positions Total" row, separated by blank
@@ -15,8 +13,8 @@
 //    Fidelity multi-account flow).
 //
 // Column names confirmed against the 2026-05/06 Schwab export format.
-// If Schwab changes their export, adjust SCHWAB_COLUMNS and SCHWAB_SKIP_ROWS.
-import { parseCsv, type CsvParseResult, type MultiAccountResult } from '../csv';
+// If Schwab changes their export, adjust SCHWAB_COLUMNS.
+import { normalizeNewlines, parseCsv, type CsvParseResult, type MultiAccountResult } from '../csv';
 
 const SCHWAB_COLUMNS = {
   ticker:      'Symbol',
@@ -26,20 +24,11 @@ const SCHWAB_COLUMNS = {
   costBasis:   'Cost Basis',
 } as const;
 
-const SCHWAB_SKIP_ROWS = 1;
-
 // Schwab reports swept free cash on a "Cash & Cash Investments" row whose Symbol
 // column is that label rather than a tradable ticker. Re-label it to SCHWAB_CASH
 // (mapped to the CASH asset class in assetclass-map.json) so the balance is
 // captured instead of dropped (#54).
 const SCHWAB_CASH = { label: 'Cash & Cash Investments', ticker: 'SCHWAB_CASH' } as const;
-
-export function parseSchwabCsv(csvText: string, accountId: string): CsvParseResult {
-  return parseCsv(csvText, accountId, SCHWAB_COLUMNS, {
-    skipRows: SCHWAB_SKIP_ROWS,
-    cashRow:  SCHWAB_CASH,
-  });
-}
 
 // ── Multi-account adapter ─────────────────────────────────────────────────────
 
@@ -75,7 +64,7 @@ function parseSchwabLabel(label: string): { accountName: string; accountNumber: 
  * discovered account, so this function also handles the single-account file.
  */
 export function parseSchwabMultiCsv(csvText: string): MultiAccountResult {
-  const lines = csvText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  const lines = normalizeNewlines(csvText).split('\n');
 
   const headerIdxs = lines
     .map((l, i) => (l.trim().startsWith(HEADER_PREFIX) ? i : -1))
@@ -106,7 +95,6 @@ export function parseSchwabMultiCsv(csvText: string): MultiAccountResult {
     const end = h + 1 < headerIdxs.length ? headerIdxs[h + 1] : lines.length;
     const block = lines.slice(headerIdx, end).join('\n');
 
-    // skipRows defaults to 0 — the block already starts at the header.
     const { positions, errors: blockErrors } =
       parseSchwabSection(block, accountNumber);
 
@@ -118,8 +106,7 @@ export function parseSchwabMultiCsv(csvText: string): MultiAccountResult {
   return { discovered, positionsByNumber, errors };
 }
 
-// A single section block already begins at the column header, so no metadata
-// rows are skipped (unlike the full single-account export).
+// A single section block already begins at the column header.
 function parseSchwabSection(block: string, accountId: string): CsvParseResult {
   return parseCsv(block, accountId, SCHWAB_COLUMNS, { cashRow: SCHWAB_CASH });
 }

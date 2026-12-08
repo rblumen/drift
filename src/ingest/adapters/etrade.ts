@@ -18,7 +18,7 @@
 // The trailing "Generated at … ET" line is dropped by the space-in-ticker rule.
 //
 // Column names confirmed against 2023–2026 PortfolioDownload samples.
-import { parseCsv, type CsvParseResult } from '../csv';
+import { normalizeNewlines, parseCsv, type CsvParseResult } from '../csv';
 
 const ETRADE_COLUMNS = {
   ticker:      'Symbol',
@@ -33,7 +33,7 @@ const HEADER_PREFIX = 'Symbol,Last Price';
 const ETRADE_CASH = { label: 'CASH', ticker: 'ETRADE_CASH' } as const;
 
 export function parseEtradeCsv(csvText: string, accountId: string): CsvParseResult {
-  const lines = csvText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  const lines = normalizeNewlines(csvText).split('\n');
   const headerIdx = lines.findIndex(l => l.trim().startsWith(HEADER_PREFIX));
 
   if (headerIdx < 0) {

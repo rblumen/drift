@@ -17,7 +17,7 @@
 // symbol (CSV path) or the EMPOWER_* synthetic tickers (manual path).
 
 import Papa from 'papaparse';
-import { parseMoney, type CsvParseResult } from '../csv';
+import { normalizeNewlines, parseMoney, type CsvParseResult } from '../csv';
 import type { AssetClass, Position } from '../../engine/types';
 import { ALL_ASSET_CLASSES } from '../../engine/types';
 
@@ -30,7 +30,7 @@ import { ALL_ASSET_CLASSES } from '../../engine/types';
 //   Row 1:  "Shares"   | Fund Name | Fund Name | …   ← used as description
 //   Row N:  (empty)    | $value_A  | $value_B  | …   ← balance row (last match)
 export function parseEmpowerCsv(csvText: string, accountId: string): CsvParseResult {
-  const normalised = csvText.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const normalised = normalizeNewlines(csvText);
 
   const { data, errors: parseErrors } = Papa.parse<string[]>(
     normalised,

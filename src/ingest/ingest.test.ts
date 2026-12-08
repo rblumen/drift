@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { parsePosition, parseStrategy, safeParseStrategy, parsePortfolio, parseAccount } from './schema';
-import { parseCsv, parseMoney } from './csv';
-import { parseSchwabCsv, parseSchwabMultiCsv } from './adapters/schwab';
-import { parseFidelityCsv, parseFidelityMultiCsv } from './adapters/fidelity';
+import { normalizeNewlines, parseCsv, parseMoney } from './csv';
+import { parseSchwabMultiCsv } from './adapters/schwab';
+import { parseFidelityMultiCsv } from './adapters/fidelity';
 import { parseEmpowerCsv, parseEmpowerTotals, EMPOWER_TICKER, SUPPORTED_EMPOWER_CLASSES } from './adapters/empower';
 import { ALL_ASSET_CLASSES, type AssetClass } from '../engine/types';
-import { parseVanguardCsv, parseVanguardMultiCsv } from './adapters/vanguard';
+import { parseVanguardMultiCsv } from './adapters/vanguard';
 import { parseEtradeCsv } from './adapters/etrade';
-import { parseMerrillCsv, parseMerrillMultiCsv } from './adapters/merrill';
+import { parseMerrillMultiCsv } from './adapters/merrill';
 import { detectFormat } from './detect';
 import { DEFAULT_STRATEGY } from '../engine/strategy';
 
@@ -288,61 +288,6 @@ describe('parseCsv — generic', () => {
 
 // ─── Schwab adapter ───────────────────────────────────────────────────────────
 
-describe('parseSchwabCsv', () => {
-  it('returns at least one position from the sample fixture', () => {
-    const r = parseSchwabCsv(schwabCsv, 'schwab-taxable');
-    expect(r.positions.length).toBeGreaterThan(0);
-    expect(r.errors).toHaveLength(0);
-  });
-
-  it('parses MUNY with correct market value', () => {
-    const r = parseSchwabCsv(schwabCsv, 'schwab-taxable');
-    const muny = r.positions.find(p => p.ticker === 'MUNY');
-    expect(muny).toBeDefined();
-    expect(muny!.marketValue).toBeCloseTo(200_012.90, 0);
-  });
-
-  it('captures the Cash & Cash Investments row as a SCHWAB_CASH position (#54)', () => {
-    const r = parseSchwabCsv(schwabCsv, 'schwab-taxable');
-    const cash = r.positions.find(p => p.ticker === 'SCHWAB_CASH');
-    expect(cash).toBeDefined();
-    expect(cash!.marketValue).toBeCloseTo(12_750, 0);
-  });
-
-  it('SCHWAB_CASH classifies as CASH', async () => {
-    const { classifyTicker } = await import('../engine/classify');
-    expect(classifyTicker('SCHWAB_CASH')).toBe('CASH');
-  });
-
-  it('does not emit a position with a placeholder "--" ticker', () => {
-    const r = parseSchwabCsv(schwabCsv, 'schwab-taxable');
-    expect(r.positions.every(p => p.ticker !== '--')).toBe(true);
-  });
-
-  it('omits the cash row when its balance is $0', () => {
-    const zeroCash = schwabCsv.replace('"$12,750.00"', '"$0.00"');
-    const r = parseSchwabCsv(zeroCash, 'schwab-taxable');
-    expect(r.positions.some(p => p.ticker === 'SCHWAB_CASH')).toBe(false);
-  });
-
-  it('skips the Positions Total footer row', () => {
-    const r = parseSchwabCsv(schwabCsv, 'schwab-taxable');
-    expect(r.positions.every(p => p.ticker !== 'Positions Total')).toBe(true);
-  });
-
-  it('parses price when present', () => {
-    const r = parseSchwabCsv(schwabCsv, 'schwab-taxable');
-    const muny = r.positions.find(p => p.ticker === 'MUNY');
-    expect(muny?.price).toBeCloseTo(52.10, 2);
-  });
-
-  it('parses cost basis when present (issue #7)', () => {
-    const r = parseSchwabCsv(schwabCsv, 'schwab-taxable');
-    const muny = r.positions.find(p => p.ticker === 'MUNY');
-    expect(muny?.costBasis).toBeCloseTo(198_000, 0);
-  });
-});
-
 // ─── Schwab multi-account (all-accounts) adapter ──────────────────────────────
 
 describe('parseSchwabMultiCsv', () => {
@@ -404,6 +349,51 @@ describe('parseSchwabMultiCsv', () => {
     expect(tickers).toContain('MUNY');
     expect(tickers).toContain('SCHWAB_CASH');
   });
+  // Ported from the removed single-account parseSchwabCsv tests (#338): they
+  // exercise the single-account sample through the surviving multi path.
+  describe('single-account sample (ported from parseSchwabCsv)', () => {
+    const sample = () => {
+      const r = parseSchwabMultiCsv(schwabCsv);
+      return { r, positions: r.positionsByNumber[r.discovered[0].accountNumber] };
+    };
+
+    it('returns positions with no errors', () => {
+      const { r, positions } = sample();
+      expect(positions.length).toBeGreaterThan(0);
+      expect(r.errors).toHaveLength(0);
+    });
+
+    it('parses MUNY with correct market value, price and cost basis (issue #7)', () => {
+      const muny = sample().positions.find(p => p.ticker === 'MUNY');
+      expect(muny).toBeDefined();
+      expect(muny!.marketValue).toBeCloseTo(200_012.90, 0);
+      expect(muny!.price).toBeCloseTo(52.10, 2);
+      expect(muny!.costBasis).toBeCloseTo(198_000, 0);
+    });
+
+    it('captures the Cash & Cash Investments row as a SCHWAB_CASH position (#54)', () => {
+      const cash = sample().positions.find(p => p.ticker === 'SCHWAB_CASH');
+      expect(cash).toBeDefined();
+      expect(cash!.marketValue).toBeCloseTo(12_750, 0);
+    });
+
+    it('SCHWAB_CASH classifies as CASH', async () => {
+      const { classifyTicker } = await import('../engine/classify');
+      expect(classifyTicker('SCHWAB_CASH')).toBe('CASH');
+    });
+
+    it('does not emit placeholder "--" or "Positions Total" tickers', () => {
+      const { positions } = sample();
+      expect(positions.every(p => p.ticker !== '--' && p.ticker !== 'Positions Total')).toBe(true);
+    });
+
+    it('omits the cash row when its balance is $0', () => {
+      const zeroCash = schwabCsv.replace('"$12,750.00"', '"$0.00"');
+      const r = parseSchwabMultiCsv(zeroCash);
+      const positions = r.positionsByNumber[r.discovered[0].accountNumber];
+      expect(positions.some(p => p.ticker === 'SCHWAB_CASH')).toBe(false);
+    });
+  });
 });
 
 // ─── Fidelity adapter ─────────────────────────────────────────────────────────
@@ -422,58 +412,6 @@ const FIDELITY_BLANK_LINE_CSV = [
   '',
   '"Date downloaded Jan-01-2026 9:00 a.m ET"',
 ].join('\r\n');
-
-describe('parseFidelityCsv', () => {
-  // Regression for issue #305 (single-account path).
-  it('keeps rows after a blank line inside the data (#305)', () => {
-    const r = parseFidelityCsv(FIDELITY_BLANK_LINE_CSV, 'acct');
-    expect(r.positions.map(p => p.ticker)).toEqual(['FZROX', 'FXNAX', 'FZILX']);
-    expect(r.errors).toHaveLength(0);
-  });
-
-  it('returns four positions from the sample fixture', () => {
-    const r = parseFidelityCsv(fidelityCsv, 'fidelity-ira');
-    expect(r.positions).toHaveLength(4);
-    expect(r.errors).toHaveLength(0);
-  });
-
-  it('parses FZROX with correct market value', () => {
-    const r = parseFidelityCsv(fidelityCsv, 'fidelity-ira');
-    const fzrox = r.positions.find(p => p.ticker === 'FZROX');
-    expect(fzrox).toBeDefined();
-    expect(fzrox!.marketValue).toBeCloseTo(215_495, 0);
-  });
-
-  it('skips the empty-symbol Pending Activity row', () => {
-    const r = parseFidelityCsv(fidelityCsv, 'fidelity-ira');
-    expect(r.positions.every(p => p.ticker !== '')).toBe(true);
-  });
-
-  // Regression for issue #129: the fixture's "Pending Activity - Debit" row
-  // carries a parenthesized Current Value ("($45.00)"). Before the fix,
-  // parseMoney returned NaN for it and the row was dropped via the NaN
-  // branch; now it's correctly parsed to -45 and dropped via the existing
-  // "marketValue <= 0" filter — same visible outcome, no error surfaced,
-  // confirming parenthesized negatives round-trip through the CSV adapter
-  // instead of silently failing to parse.
-  it('parses the parenthesized pending-debit row as negative and filters it out cleanly', () => {
-    const r = parseFidelityCsv(fidelityCsv, 'fidelity-ira');
-    expect(r.errors).toHaveLength(0);
-    expect(r.positions).toHaveLength(4);
-    expect(r.positions.some(p => p.description === 'Pending Activity - Debit')).toBe(false);
-  });
-
-  it('attaches the supplied accountId', () => {
-    const r = parseFidelityCsv(fidelityCsv, 'fidelity-ira');
-    expect(r.positions.every(p => p.accountId === 'fidelity-ira')).toBe(true);
-  });
-
-  it('parses cost basis when present (issue #7)', () => {
-    const r = parseFidelityCsv(fidelityCsv, 'fidelity-ira');
-    const fzrox = r.positions.find(p => p.ticker === 'FZROX');
-    expect(fzrox?.costBasis).toBeCloseTo(200_495, 0);
-  });
-});
 
 // ─── Fidelity multi-account adapter ──────────────────────────────────────────
 
@@ -554,6 +492,39 @@ describe('parseFidelityMultiCsv', () => {
     expect(r.positionsByNumber['Z91'].map(p => p.ticker)).toEqual(['FZROX', 'FXNAX']);
     expect(r.positionsByNumber['Z92'].map(p => p.ticker)).toEqual(['FZILX']);
     expect(r.errors).toHaveLength(0);
+  });
+  // Ported from the removed single-account parseFidelityCsv tests (#338).
+  describe('single-account sample (ported from parseFidelityCsv)', () => {
+    const sample = () => {
+      const r = parseFidelityMultiCsv(fidelityCsv);
+      return { r, positions: r.positionsByNumber[r.discovered[0].accountNumber] };
+    };
+
+    it('returns four positions from the sample fixture with no errors', () => {
+      const { r, positions } = sample();
+      expect(positions).toHaveLength(4);
+      expect(r.errors).toHaveLength(0);
+    });
+
+    it('parses FZROX market value and cost basis (issue #7)', () => {
+      const fzrox = sample().positions.find(p => p.ticker === 'FZROX');
+      expect(fzrox).toBeDefined();
+      expect(fzrox!.marketValue).toBeCloseTo(215_495, 0);
+      expect(fzrox!.costBasis).toBeCloseTo(200_495, 0);
+    });
+
+    it('skips the empty-symbol Pending Activity row', () => {
+      expect(sample().positions.every(p => p.ticker !== '')).toBe(true);
+    });
+
+    // Issue #129: the fixture's "Pending Activity - Debit" row carries a
+    // parenthesized Current Value ("($45.00)"); it parses to -45 and is dropped
+    // by the marketValue <= 0 filter with no error surfaced.
+    it('filters the parenthesized pending-debit row out cleanly (#129)', () => {
+      const { r, positions } = sample();
+      expect(r.errors).toHaveLength(0);
+      expect(positions.some(p => p.description === 'Pending Activity - Debit')).toBe(false);
+    });
   });
 });
 
@@ -704,46 +675,6 @@ describe('parseEmpowerTotals', () => {
 
 // ─── Vanguard adapter ─────────────────────────────────────────────────────────
 
-describe('parseVanguardCsv', () => {
-  it('returns four positions from the sample fixture', () => {
-    const r = parseVanguardCsv(vanguardCsv, 'vanguard-brokerage');
-    expect(r.positions).toHaveLength(4);
-    expect(r.errors).toHaveLength(0);
-  });
-
-  it('parses VTI market value, price, and description', () => {
-    const r = parseVanguardCsv(vanguardCsv, 'vanguard-brokerage');
-    const vti = r.positions.find(p => p.ticker === 'VTI');
-    expect(vti).toBeDefined();
-    expect(vti!.marketValue).toBeCloseTo(19_830.50, 2);
-    expect(vti!.price).toBeCloseTo(198.305, 3);
-    expect(vti!.description).toBe('VANGUARD TOTAL STOCK MARKET ETF');
-  });
-
-  it('captures the VMFXX money-market line (classifies as CASH)', async () => {
-    const r = parseVanguardCsv(vanguardCsv, 'vanguard-brokerage');
-    const cash = r.positions.find(p => p.ticker === 'VMFXX');
-    expect(cash?.marketValue).toBeCloseTo(1_500, 2);
-    const { classifyTicker } = await import('../engine/classify');
-    expect(classifyTicker('VMFXX')).toBe('CASH');
-  });
-
-  it('attaches the supplied accountId (trailing comma column ignored)', () => {
-    const r = parseVanguardCsv(vanguardCsv, 'vanguard-brokerage');
-    expect(r.positions.every(p => p.accountId === 'vanguard-brokerage')).toBe(true);
-  });
-
-  it('rejects the legacy mutual-fund export (no Symbol column)', () => {
-    const legacy = [
-      'Fund Account Number,Fund Name,Price,Shares,Total Value,',
-      '0584-12345678,Vanguard Total Bond Market Index Fund Admiral Shares,9.49,10,94.90,',
-    ].join('\n');
-    const r = parseVanguardCsv(legacy, 'vanguard-brokerage');
-    expect(r.positions).toHaveLength(0);
-    expect(r.errors[0]).toMatch(/legacy Vanguard mutual-fund/i);
-  });
-});
-
 describe('parseVanguardMultiCsv', () => {
   it('discovers two accounts separated by a blank line', () => {
     const r = parseVanguardMultiCsv(vanguardMultiCsv);
@@ -776,6 +707,40 @@ describe('parseVanguardMultiCsv', () => {
     const r = parseVanguardMultiCsv(vanguardCsv);
     expect(r.discovered).toHaveLength(1);
     expect(r.discovered[0].accountNumber).toBe('12345678');
+  });
+  // Ported from the removed single-account parseVanguardCsv tests (#338).
+  it('single-account sample: four positions, no errors', () => {
+    const r = parseVanguardMultiCsv(vanguardCsv);
+    expect(r.positionsByNumber['12345678']).toHaveLength(4);
+    expect(r.errors).toHaveLength(0);
+  });
+
+  it('parses VTI market value, price, and description', () => {
+    const r = parseVanguardMultiCsv(vanguardCsv);
+    const vti = r.positionsByNumber['12345678'].find(p => p.ticker === 'VTI');
+    expect(vti).toBeDefined();
+    expect(vti!.marketValue).toBeCloseTo(19_830.50, 2);
+    expect(vti!.price).toBeCloseTo(198.305, 3);
+    expect(vti!.description).toBe('VANGUARD TOTAL STOCK MARKET ETF');
+  });
+
+  it('captures the VMFXX money-market line (classifies as CASH)', async () => {
+    const r = parseVanguardMultiCsv(vanguardCsv);
+    const cash = r.positionsByNumber['12345678'].find(p => p.ticker === 'VMFXX');
+    expect(cash?.marketValue).toBeCloseTo(1_500, 2);
+    const { classifyTicker } = await import('../engine/classify');
+    expect(classifyTicker('VMFXX')).toBe('CASH');
+  });
+
+  it('rejects the legacy mutual-fund export (no Symbol column)', () => {
+    const legacy = [
+      'Fund Account Number,Fund Name,Price,Shares,Total Value,',
+      '0584-12345678,Vanguard Total Bond Market Index Fund Admiral Shares,9.49,10,94.90,',
+    ].join('\n');
+    const r = parseVanguardMultiCsv(legacy);
+    expect(r.discovered).toHaveLength(0);
+    expect(r.positionsByNumber).toEqual({});
+    expect(r.errors[0]).toMatch(/legacy Vanguard mutual-fund/i);
   });
 });
 
@@ -823,27 +788,6 @@ describe('parseEtradeCsv', () => {
 
 // ─── Merrill Edge adapter ─────────────────────────────────────────────────────
 
-describe('parseMerrillCsv', () => {
-  it('returns three positions from the sample fixture', () => {
-    const r = parseMerrillCsv(merrillCsv, 'merrill-brokerage');
-    expect(r.positions).toHaveLength(3);
-    expect(r.errors).toHaveLength(0);
-  });
-
-  it('parses value (commas stripped), price, and description', () => {
-    const r = parseMerrillCsv(merrillCsv, 'merrill-brokerage');
-    const vti = r.positions.find(p => p.ticker === 'VTI');
-    expect(vti?.marketValue).toBeCloseTo(19_830, 0);
-    expect(vti?.price).toBeCloseTo(198.30, 2);
-    expect(vti?.description).toBe('VANGUARD TOTAL STOCK MARKET ETF');
-  });
-
-  it('attaches the supplied accountId', () => {
-    const r = parseMerrillCsv(merrillCsv, 'merrill-brokerage');
-    expect(r.positions.every(p => p.accountId === 'merrill-brokerage')).toBe(true);
-  });
-});
-
 describe('parseMerrillMultiCsv', () => {
   it('discovers two accounts by Account #', () => {
     const r = parseMerrillMultiCsv(merrillMultiCsv);
@@ -867,6 +811,20 @@ describe('parseMerrillMultiCsv', () => {
     const r = parseMerrillMultiCsv(merrillCsv);
     expect(r.discovered).toHaveLength(1);
     expect(r.discovered[0].accountNumber).toBe('99X-12345');
+  });
+  // Ported from the removed single-account parseMerrillCsv tests (#338).
+  it('single-account sample: three positions, no errors', () => {
+    const r = parseMerrillMultiCsv(merrillCsv);
+    expect(r.positionsByNumber['99X-12345']).toHaveLength(3);
+    expect(r.errors).toHaveLength(0);
+  });
+
+  it('parses value (commas stripped), price, and description', () => {
+    const r = parseMerrillMultiCsv(merrillCsv);
+    const vti = r.positionsByNumber['99X-12345'].find(p => p.ticker === 'VTI');
+    expect(vti?.marketValue).toBeCloseTo(19_830, 0);
+    expect(vti?.price).toBeCloseTo(198.30, 2);
+    expect(vti?.description).toBe('VANGUARD TOTAL STOCK MARKET ETF');
   });
 });
 
@@ -910,5 +868,14 @@ describe('detectFormat', () => {
     // Vanguard uses "Investment Name"/"Total Value"; Fidelity "Description"/"Current Value".
     expect(detectFormat(vanguardCsv)).not.toBe('fidelity');
     expect(detectFormat(fidelityCsv)).not.toBe('vanguard');
+  });
+});
+
+// ─── normalizeNewlines (#346) ────────────────────────────────────────────────
+
+describe('normalizeNewlines', () => {
+  it('converts CRLF and lone CR to LF and leaves LF alone', () => {
+    expect(normalizeNewlines('a\r\nb\rc\nd')).toBe('a\nb\nc\nd');
+    expect(normalizeNewlines('')).toBe('');
   });
 });

@@ -51,7 +51,8 @@ import {
   type SnapTradeAccountData,
   type SnapTradeConnection,
 } from '../../../src/ingest/adapters/snaptrade.js';
-import { HttpError } from '../../_lib/errors.js';
+import { readOptionalJsonObject } from '../../_lib/body.js';
+import { badRequest, HttpError } from '../../_lib/errors.js';
 import { handler, json, type RequestContext } from '../../_lib/handler.js';
 import { dbError } from '../../_lib/dbError.js';
 import { defaultLinkingDeps, LINKING_RATE_RULES, linkingContext, type LinkingDeps } from '../../_lib/linking.js';
@@ -100,23 +101,14 @@ export interface SyncDeps extends LinkingDeps {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_BODY = 1024;
-const bad = () => new HttpError(400, 'invalid_request');
 
 export async function parseSyncBody(request: Request): Promise<{ trigger: SyncTrigger; portfolioId: string | null }> {
-  const text = await request.text();
-  if (text.trim() === '') return { trigger: 'manual', portfolioId: null };
-  if (text.length > MAX_BODY) throw bad();
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    throw bad();
-  }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw bad();
-  const { trigger, portfolioId } = raw as Record<string, unknown>;
-  if (trigger !== undefined && trigger !== 'manual' && trigger !== 'auto_on_open') throw bad();
+  const raw = await readOptionalJsonObject(request, MAX_BODY);
+  if (raw === null) return { trigger: 'manual', portfolioId: null };
+  const { trigger, portfolioId } = raw;
+  if (trigger !== undefined && trigger !== 'manual' && trigger !== 'auto_on_open') throw badRequest();
   if (portfolioId !== undefined && portfolioId !== null && (typeof portfolioId !== 'string' || !UUID.test(portfolioId))) {
-    throw bad();
+    throw badRequest();
   }
   return {
     trigger: (trigger as SyncTrigger | undefined) ?? 'manual',
