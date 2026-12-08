@@ -5,7 +5,8 @@ import { rollup } from './rollup';
 import { resolveTradeVehicles } from './resolve';
 import { nativeAllocationByAccount, projectedNativeAllocationByAccount } from './nativeAllocation';
 import { consolidateParentClasses, childrenOf, PARENT_CLASS, synthesizeImplicitDecompositions, normalizeDecompositions } from './hierarchy';
-import { accountBucket, greedyPlace, redirectTaxableSells } from './placement';
+import { greedyPlace, redirectTaxableSells } from './placement';
+import { isTaxableAccount } from './placementHierarchy';
 import { fillOrdered } from './cashfill';
 import { deriveAdvisoryFlags } from './advisoryFlags';
 import { EPSILON, effectiveTolerance, zeroByClass } from './utils';
@@ -640,7 +641,7 @@ export function rebalance(
       nonLockedAccounts, unlockedCurrent, clone, effectiveAllowed, strategy,
     );
     for (const acct of nonLockedAccounts) {
-      if (accountBucket(acct.type) !== 'TAXABLE') continue;
+      if (!isTaxableAccount(acct)) continue;
       for (const ac of ALL_ASSET_CLASSES) {
         const sellNow   = unlockedCurrent[acct.id][ac] - targetLocation[acct.id][ac];
         const sellAfter = unlockedCurrent[acct.id][ac] - clone[acct.id][ac];
@@ -664,7 +665,7 @@ export function rebalance(
 
   const rawTrades = [];
   for (const acct of nonLockedAccounts) {
-    const inTaxable = accountBucket(acct.type) === 'TAXABLE';
+    const inTaxable = isTaxableAccount(acct);
     for (const ac of ALL_ASSET_CLASSES) {
       // In-band classes trade only as #252 buy-only top-ups (unlockedCurrent is 0
       // for them, so the delta below can only be a buy).

@@ -1,6 +1,6 @@
-import type { Account, AccountType, AssetClass, PlacementBucket, PlacementTarget, Strategy, Flag, SpilloverOccupant } from './types';
+import type { Account, AssetClass, PlacementBucket, PlacementTarget, Strategy, Flag, SpilloverOccupant } from './types';
 import { ALL_ASSET_CLASSES } from './types';
-import { accountSatisfiesPlacement, accountSatisfiesTarget, targetTaxTreatment } from './placementHierarchy';
+import { accountBucket, accountSatisfiesPlacement, accountSatisfiesTarget, isTaxableAccount, targetTaxTreatment } from './placementHierarchy';
 import { PARENT_CLASS } from './hierarchy';
 import { EPSILON, zeroByClass } from './utils';
 
@@ -21,13 +21,8 @@ const PLACEMENT_TIEBREAK_ORDER: AssetClass[] = [
 const isFixedIncome = (ac: AssetClass): boolean =>
   ac === 'FIXED_INCOME' || PARENT_CLASS[ac] === 'FIXED_INCOME';
 
-export function accountBucket(type: AccountType): PlacementBucket {
-  switch (type) {
-    case 'TAXABLE':       return 'TAXABLE';
-    case 'FIVE_TWENTY_NINE': return 'EDUCATION';
-    default:              return 'TAX_ADVANTAGED';
-  }
-}
+// UI code imports accountBucket from here.
+export { accountBucket };
 
 interface PlacementResult {
   // targetLocation[accountId][assetClass] = target dollar amount
@@ -378,7 +373,7 @@ export function redirectTaxableSells(
   effectiveAllowed: Record<string, Set<AssetClass>>,
   strategy: Strategy,
 ): void {
-  const taxableAccounts = accounts.filter(a => accountBucket(a.type) === 'TAXABLE');
+  const taxableAccounts = accounts.filter(isTaxableAccount);
   const taAccounts      = accounts.filter(a => accountBucket(a.type) === 'TAX_ADVANTAGED');
 
   for (const T of taxableAccounts) {

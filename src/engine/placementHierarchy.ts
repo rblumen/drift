@@ -143,10 +143,24 @@ export function targetTaxTreatment(
   return accountTypeTreatment(target);
 }
 
-// Shared coarse mapping for a target that is a bucket/tier/account-type string. Account
-// types and their like-named bucket strings (TAXABLE, FIVE_TWENTY_NINE) resolve here too.
+/** The coarse tax-treatment bucket an account type lives under. */
+export function accountBucket(type: AccountType): PlacementBucket {
+  switch (type) {
+    case 'TAXABLE':       return 'TAXABLE';
+    case 'FIVE_TWENTY_NINE': return 'EDUCATION';
+    default:              return 'TAX_ADVANTAGED';
+  }
+}
+
+/** True for an account whose sales are taxable events (a TAXABLE-bucket account). */
+export function isTaxableAccount(account: Pick<Account, 'type'>): boolean {
+  return accountBucket(account.type) === 'TAXABLE';
+}
+
+// Coarse mapping for a target that is a bucket/tier/account-type string: the
+// EDUCATION bucket, else the account-type mapping (every other bucket or tier
+// string falls through to TAX_ADVANTAGED there, as TAXABLE maps to itself).
 function accountTypeTreatment(target: PlacementTarget): PlacementBucket {
-  if (target === 'TAXABLE') return 'TAXABLE';
-  if (target === 'EDUCATION' || target === 'FIVE_TWENTY_NINE') return 'EDUCATION';
-  return 'TAX_ADVANTAGED';
+  if (target === 'EDUCATION') return 'EDUCATION';
+  return accountBucket(target as AccountType);
 }

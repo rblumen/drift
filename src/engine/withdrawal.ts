@@ -1,5 +1,5 @@
 import type { Account, AccountType, Flag } from './types';
-import { accountBucket } from './placement';
+import { isTaxableAccount } from './placementHierarchy';
 import { fillOrdered } from './cashfill';
 import { EPSILON } from './utils';
 
@@ -37,7 +37,7 @@ export function withdrawalPriorityOf(a: Account): number {
 export function isWithdrawalEligible(a: Account): boolean {
   if (a.locked) return false;
   if (a.acceptsWithdrawals !== undefined) return a.acceptsWithdrawals;
-  return accountBucket(a.type) === 'TAXABLE';
+  return isTaxableAccount(a);
 }
 
 /**

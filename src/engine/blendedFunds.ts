@@ -5,7 +5,7 @@
 import type { Account, Position, Strategy, AssetClass, Flag, FundDecomposition, Trade } from './types';
 import { ALL_ASSET_CLASSES } from './types';
 import { childrenOf, CLASS_HIERARCHY, PARENT_CLASS } from './hierarchy';
-import { accountBucket } from './placement';
+import { isTaxableAccount } from './placementHierarchy';
 import { EPSILON, targetTolerance, zeroByClass } from './utils';
 import { correctAccountNets } from './taxAdjust';
 
@@ -99,7 +99,7 @@ export function synthesizeBlendedFundSells(
     });
     if (blendedFunds.length === 0) continue;
 
-    const inTaxable = accountBucket(A.type) === 'TAXABLE';
+    const inTaxable = isTaxableAccount(A);
     const canRebuy = (ac: AssetClass) => effectiveAllowed[A.id]?.has(ac) ?? false;
     let capped = false; // #301: some fund's sale rate was capped in this account
 
@@ -357,7 +357,7 @@ export function synthesizeCompositeBuys(
 
   for (const A of accounts) {
     if (A.locked) continue;
-    const inTaxable = accountBucket(A.type) === 'TAXABLE';
+    const inTaxable = isTaxableAccount(A);
 
     // Funds Step 8.7 force-sold in this account this run are not buy candidates.
     const soldHere = new Set(

@@ -16,6 +16,7 @@ import type { Account, AccountType, AssetClass, FundDecomposition, Position, Str
 import { ALL_ASSET_CLASSES } from './types';
 import { EPSILON, zeroByClass } from './utils';
 import type { ClassifyFn } from './classify';
+import { isTaxableAccount } from './placementHierarchy';
 
 /**
  * Per-position tax-adjustment factor (0..1]. Multiply marketValue by this to get
@@ -99,7 +100,7 @@ export function findMissingCostBasis(
   accounts: Account[],
   positions: Position[],
 ): Array<{ accountId: string; ticker: string }> {
-  const taxableIds = new Set(accounts.filter(a => a.type === 'TAXABLE').map(a => a.id));
+  const taxableIds = new Set(accounts.filter(isTaxableAccount).map(a => a.id));
   const out: Array<{ accountId: string; ticker: string }> = [];
   for (const p of positions) {
     if (!taxableIds.has(p.accountId)) continue;
