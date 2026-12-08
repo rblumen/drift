@@ -33,7 +33,7 @@ let root: Root | null = null;
 // A saved portfolio on the device skips the marketing landing page and goes
 // straight to the app shell (#147), where the beta banner lives.
 function seedRealPortfolio(): void {
-  saveState(buildState([REAL_ACCOUNT], [REAL_POSITION], DEFAULT_STRATEGY, {}));
+  saveState(buildState({ accounts: [REAL_ACCOUNT], positions: [REAL_POSITION], strategy: DEFAULT_STRATEGY, tickerOverrides: {} }));
 }
 
 async function renderApp(): Promise<void> {

@@ -34,7 +34,7 @@ let container: HTMLDivElement;
 let root: Root | null = null;
 
 function seed(): void {
-  saveState(buildState(ACCOUNTS, POSITIONS, DEFAULT_STRATEGY, {}));
+  saveState(buildState({ accounts: ACCOUNTS, positions: POSITIONS, strategy: DEFAULT_STRATEGY, tickerOverrides: {} }));
 }
 
 async function renderApp(): Promise<void> {

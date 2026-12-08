@@ -402,7 +402,7 @@ export class RemoteStore {
   /** Local owner labels become household_people (spec §5.3). Matching names
    *  reuse the existing person; account owner IDs are rewritten to match. */
   private async mapPeople(state: AppState): Promise<AppState> {
-    const local = state.people ?? [];
+    const local = state.people;
     if (local.length === 0) return state;
     const householdId = this.householdId!;
     const existing = await api.listPeople(this.d.client, householdId);

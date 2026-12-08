@@ -174,16 +174,18 @@ export const strategySchema = z.preprocess(migrateStrategyTargets, z.object({
     z.array(z.union([z.enum(PLACEMENT_TARGETS), z.string().startsWith('account:')])),
   ),
   toleranceAbs: z.number().min(0).max(1),
-  toleranceRel: z.number().min(0).max(1).optional(),
-  // Target band as a fraction of the trigger tolerance (issue #42). (0, 1]; the
-  // engine defaults a missing value to 0.5. 0 is excluded — it would demand exact
-  // targets, defeating trade-count minimization.
-  rebalanceTargetFraction: z.number().gt(0).max(1).optional(),
+  // The next four may be missing from older saves. Each default is the value a
+  // missing field has always meant (the engine's and the Strategy screen's fallbacks,
+  // and DEFAULT_STRATEGY), so a parsed strategy is always complete (#341). Changing
+  // one changes what every old save loads as.
+  toleranceRel: z.number().min(0).max(1).optional().default(0.25),
+  // Target band as a fraction of the trigger tolerance (issue #42). (0, 1]. 0 is
+  // excluded — it would demand exact targets, defeating trade-count minimization.
+  rebalanceTargetFraction: z.number().gt(0).max(1).optional().default(0.5),
   minTradeUsd:  z.number().nonnegative(),
-  preferTaxAdvantagedRebalance: z.boolean().optional(),
-  // Composite buys of held blended funds (issue #49). Optional; the engine
-  // defaults a missing value to true.
-  preferCompositeBuys: z.boolean().optional(),
+  preferTaxAdvantagedRebalance: z.boolean().optional().default(true),
+  // Composite buys of held blended funds (issue #49).
+  preferCompositeBuys: z.boolean().optional().default(true),
   taxAdjustment: z.object({
     enabled: z.boolean(),
     effectiveRateAtRetirement: z.number().min(0).max(1),

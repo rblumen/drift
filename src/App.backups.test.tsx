@@ -38,7 +38,7 @@ afterEach(async () => {
 
 describe('issue #313: the 5-minute backup', () => {
   it('15 idle minutes write one backup, not three copies', async () => {
-    saveState(buildState([{ id: 'a1', name: 'Sample', institution: 'X', type: 'TAXABLE' }], [{ accountId: 'a1', ticker: 'VTI', marketValue: 100 }], DEFAULT_STRATEGY, {}));
+    saveState(buildState({ accounts: [{ id: 'a1', name: 'Sample', institution: 'X', type: 'TAXABLE' }], positions: [{ accountId: 'a1', ticker: 'VTI', marketValue: 100 }], strategy: DEFAULT_STRATEGY, tickerOverrides: {} }));
     vi.useFakeTimers();
     await renderApp();
     await act(async () => { vi.advanceTimersByTime(15 * 60 * 1000 + 1_000); });
