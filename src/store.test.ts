@@ -259,6 +259,31 @@ describe('two-tab save guard (#332)', () => {
     expect(a.isStateStale()).toBe(true);
   });
 
+  it('opening a second tab and re-saving unchanged state does not mark the first out of date', async () => {
+    const a = await openTab();
+    const state = a.buildState(
+      [{ id: 'a1', name: 'Acct', institution: 'Schwab', type: 'TAXABLE' }], [], DEFAULT_STRATEGY, {},
+    );
+    a.saveState(state);
+    const b = await openTab();
+    // The app saves once on mount with what it just loaded.
+    const l = b.loadState()!.state;
+    expect(b.saveState(b.buildState(l.accounts, l.positions, l.strategy, l.tickerOverrides))).toBe('ok');
+    expect(a.isStateStale()).toBe(false);
+    expect(a.saveState(a.buildState(state.accounts, [], DEFAULT_STRATEGY, {}, {}, 7))).toBe('ok');
+  });
+
+  it('a stale tab holding the same state as storage is not in conflict', async () => {
+    const a = await openTab();
+    const b = await openTab();
+    const same = a.buildState([], [], DEFAULT_STRATEGY, {}, {}, 9);
+    a.saveState(same);
+    expect(b.isStateStale()).toBe(true);
+    expect(b.stateMatchesStored(same)).toBe(true);
+    expect(b.saveState(same)).toBe('ok');
+    expect(b.isStateStale()).toBe(false);
+  });
+
   it('flags only storage events for the primary slot, the revision, or a clear', async () => {
     const { isForeignSaveEvent } = await import('./store');
     expect(isForeignSaveEvent({ key: 'rebalancer-v1' })).toBe(true);

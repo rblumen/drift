@@ -30,7 +30,7 @@ import { IconX, IconInfo, IconDownload, IconUpload } from './ui/icons';
 import {
   buildState, clearState, DEFAULT_APP_STATE, saveJson, loadJson,
   loadState, saveState, saveIntervalBackup, savePinnedBackup, type AppState,
-  acknowledgeRevision, isStateStale, isForeignSaveEvent,
+  acknowledgeRevision, isStateStale, isForeignSaveEvent, stateMatchesStored,
   hasUnreadableState, downloadUnreadableState, discardUnreadableState,
 } from './store';
 import { appStateSchema, type LinkedPositionOverride, type Person, type Reminder } from './ingest/schema';
@@ -290,9 +290,13 @@ export default function App() {
     // exits demo mode (the banner dismiss restores the saved portfolio; Load /
     // Reset replace it explicitly).
     if (isDemoMode) return;
-    // Paused until the user picks Reload or Keep this tab's (#332).
-    if (staleTab) return;
     const next = buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking);
+    // Paused until the user picks Reload or Keep this tab's (#332), unless this tab
+    // has since arrived at the same state (e.g. both tabs received the same sync).
+    if (staleTab) {
+      if (stateMatchesStored(next)) { acknowledgeRevision(); setStaleTab(false); }
+      return;
+    }
     if (saveState(next) === 'conflict') { setStaleTab(true); return; }
     sync.schedule(next);
     setLastSavedAt(new Date());
@@ -312,7 +316,16 @@ export default function App() {
 
   // Another tab saved: pause this tab's autosave and ask, rather than overwrite it (#332).
   useEffect(() => {
-    const onStorage = (e: StorageEvent) => { if (isForeignSaveEvent(e)) setStaleTab(true); };
+    const onStorage = (e: StorageEvent) => {
+      if (!isForeignSaveEvent(e)) return;
+      const s = stateRef.current;
+      // The other tab saved what this tab already has: nothing to resolve.
+      if (stateMatchesStored(buildState(s.accounts, s.positions, s.strategy, s.tickerOverrides, s.decompositions, s.freeCash, s.plannedWithdrawal, s.reminder, s.people, s.linkedPositionOverrides, s.linking))) {
+        acknowledgeRevision();
+        return;
+      }
+      setStaleTab(true);
+    };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);

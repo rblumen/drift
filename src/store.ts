@@ -100,16 +100,30 @@ export function isStateStale(): boolean {
   return current !== null && current !== knownRevision;
 }
 
+function matchesStored(json: string): boolean {
+  try { return localStorage.getItem(STORAGE_KEY) === json; } catch { return false; }
+}
+
+/** True when storage already holds exactly this state (another tab's save changed nothing for us). */
+export function stateMatchesStored(state: AppState): boolean {
+  return matchesStored(JSON.stringify(state));
+}
+
 /**
  * Persist the full app state immediately. Returns 'conflict' without writing when
  * another tab saved since this tab last loaded or wrote (#332); otherwise 'ok'.
  * Silently no-ops if storage is unavailable.
  */
 export function saveState(state: AppState): 'ok' | 'conflict' {
+  const json = JSON.stringify(state);
+  // Nothing to write: storage already holds exactly this. Not a conflict either, and
+  // no new revision, so a tab that merely opened (or received the same synced state)
+  // never marks the others out of date.
+  if (matchesStored(json)) { knownRevision = readRevision(); return 'ok'; }
   if (isStateStale()) return 'conflict';
   try {
     const rev = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(STORAGE_KEY, json);
     localStorage.setItem(REVISION_KEY, rev);
     knownRevision = rev;
   } catch {
