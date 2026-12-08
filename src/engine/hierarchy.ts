@@ -134,6 +134,36 @@ export function synthesizeImplicitDecompositions(
 }
 
 /**
+ * Normalize every blended-fund decomposition so its weights sum to exactly 1
+ * (#321). rollup adds the fund's full market value to the account but only
+ * Σ(weight × value) to the classes, so weights summing to 0.995 understated every
+ * class weight and left the household short of 1. Non-finite and non-positive
+ * weights are dropped first; a decomposition with nothing left is dropped, so the
+ * ticker falls back to its classification.
+ *
+ * Returns the SAME map reference when every decomposition already sums to 1, so
+ * well-formed inputs keep their identity.
+ */
+export function normalizeDecompositions(
+  decompositions: Record<string, FundDecomposition>,
+): Record<string, FundDecomposition> {
+  let out: Record<string, FundDecomposition> | null = null;
+  for (const [ticker, decomp] of Object.entries(decompositions)) {
+    const entries = Object.entries(decomp) as [AssetClass, number][];
+    const kept = entries.filter(([, w]) => Number.isFinite(w) && w > 0);
+    const sum = kept.reduce((s, [, w]) => s + w, 0);
+    if (kept.length === entries.length && Math.abs(sum - 1) < 1e-9) continue;
+    out ??= { ...decompositions };
+    if (sum <= 0) {
+      delete out[ticker];
+      continue;
+    }
+    out[ticker] = Object.fromEntries(kept.map(([ac, w]) => [ac, w / sum])) as FundDecomposition;
+  }
+  return out ?? decompositions;
+}
+
+/**
  * Resolve targets set on BOTH a parent and one or more of its children (#320).
  *
  * The engine targets each family at one level: the parent (all children 0, and

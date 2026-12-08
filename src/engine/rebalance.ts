@@ -4,7 +4,7 @@ import { makeClassifier } from './classify';
 import { rollup } from './rollup';
 import { resolveTradeVehicles } from './resolve';
 import { nativeAllocationByAccount, projectedNativeAllocationByAccount } from './nativeAllocation';
-import { consolidateParentClasses, childrenOf, CLASS_HIERARCHY, PARENT_CLASS, synthesizeImplicitDecompositions } from './hierarchy';
+import { consolidateParentClasses, childrenOf, CLASS_HIERARCHY, PARENT_CLASS, synthesizeImplicitDecompositions, normalizeDecompositions } from './hierarchy';
 import { accountBucket, greedyPlace } from './placement';
 import { targetTaxTreatment } from './placementHierarchy';
 import { fillOrdered } from './cashfill';
@@ -976,7 +976,8 @@ export function rebalance(
   // classifications get nothing. No-ops (same reference) for portfolios that hold no
   // parent-classified funds, so simple portfolios are unchanged. Uses the original
   // (pre-tax-scaling) positions — synthesis keys on ticker, not value.
-  decompositions = synthesizeImplicitDecompositions(positions, decompositions, classify);
+  // Blended-fund weights are normalized to sum to 1 first (#321).
+  decompositions = synthesizeImplicitDecompositions(positions, normalizeDecompositions(decompositions), classify);
 
   // Normalize targets to a complete map over ALL_ASSET_CLASSES. A class omitted
   // from strategy.targets means a 0% allocation; without this, reading an absent

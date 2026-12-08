@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import type { AssetClass, Position, Account, Strategy } from '../engine/types';
+import type { AssetClass, Position, Account, Strategy, FundDecomposition } from '../engine/types';
 import { ALL_ASSET_CLASSES } from '../engine/types.js';
-import { CLASS_HIERARCHY, splitMixedParentTargets } from '../engine/hierarchy.js';
+import { CLASS_HIERARCHY, splitMixedParentTargets, normalizeDecompositions } from '../engine/hierarchy.js';
 import { DEFAULT_PLACEMENT as ENGINE_DEFAULT_PLACEMENT } from '../engine/strategy.js';
 
 const ACCOUNT_TYPES = [
@@ -207,8 +207,13 @@ const fundDecompositionSchema = z.record(
   z.number().min(0).max(1),
 );
 
-// The full decompositions map stored in AppState: ticker → FundDecomposition
-const decompositionsSchema = z.record(z.string(), fundDecompositionSchema);
+// The full decompositions map stored in AppState: ticker → FundDecomposition.
+// Each fund's weights are normalized to sum to 1 on parse (#321); a fund with no
+// positive weight is dropped. Normalizing rather than rejecting keeps an older save
+// whose weights summed to 0.995 from failing to load as a whole.
+const decompositionsSchema = z.record(z.string(), fundDecompositionSchema).transform(
+  d => normalizeDecompositions(d as Record<string, FundDecomposition>),
+);
 
 // Next-rebalance reminder. All fields optional so old saves remain valid.
 //   - nextDueAt: unix ms — the date the user picked for their next rebalance.

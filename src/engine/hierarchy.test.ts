@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { synthesizeImplicitDecompositions, splitMixedParentTargets } from './hierarchy';
+import { synthesizeImplicitDecompositions, splitMixedParentTargets, normalizeDecompositions } from './hierarchy';
 import { makeClassifier } from './classify';
 import type { Position, FundDecomposition } from './types';
 
@@ -64,6 +64,28 @@ describe('synthesizeImplicitDecompositions (issue #215)', () => {
     const positions: Position[] = [{ accountId: 'a', ticker: 'swtsx', marketValue: 100_000 }];
     const out = synthesizeImplicitDecompositions(positions, {}, classify);
     expect(out.SWTSX).toEqual({ US_TOTAL_MARKET: 1 });
+  });
+});
+
+describe('normalizeDecompositions (issue #321)', () => {
+  it('rescales weights to sum to 1 and drops non-positive slices', () => {
+    const out = normalizeDecompositions({
+      A: { US_LARGE_CAP: 0.597, FIXED_INCOME: 0.398 },
+      B: { US_LARGE_CAP: 1.05, FIXED_INCOME: -0.05 },
+    });
+    expect(out.A.US_LARGE_CAP).toBeCloseTo(0.6, 12);
+    expect(out.A.FIXED_INCOME).toBeCloseTo(0.4, 12);
+    expect(out.B).toEqual({ US_LARGE_CAP: 1 });
+  });
+
+  it('drops a decomposition with no positive weight', () => {
+    const out = normalizeDecompositions({ Z: { US_LARGE_CAP: 0 } });
+    expect(out.Z).toBeUndefined();
+  });
+
+  it('returns the same map when every decomposition already sums to 1', () => {
+    const d: Record<string, FundDecomposition> = { A: { US_LARGE_CAP: 0.6, FIXED_INCOME: 0.4 } };
+    expect(normalizeDecompositions(d)).toBe(d);
   });
 });
 

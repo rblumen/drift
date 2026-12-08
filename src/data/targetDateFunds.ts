@@ -7,17 +7,20 @@ import type { FundDecomposition } from '../engine/types';
 
 interface GlidePoint { yearsOut: number; comp: FundDecomposition; }
 
-// Helper: linear interpolation between two glide path points.
+// Helper: linear interpolation between two glide path points. Weights are not
+// rounded (round only at display time) and are rescaled to sum to exactly 1 after
+// dropping negligible slices (#321).
 function interp(a: FundDecomposition, b: FundDecomposition, t: number): FundDecomposition {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-  const result: FundDecomposition = {};
+  const kept: [string, number][] = [];
   for (const k of keys) {
     const av = (a as Record<string, number>)[k] ?? 0;
     const bv = (b as Record<string, number>)[k] ?? 0;
     const v = av * (1 - t) + bv * t;
-    if (v > 0.001) (result as Record<string, number>)[k] = Math.round(v * 1000) / 1000;
+    if (v > 0.001) kept.push([k, v]);
   }
-  return result;
+  const sum = kept.reduce((s, [, v]) => s + v, 0);
+  return Object.fromEntries(kept.map(([k, v]) => [k, v / sum])) as FundDecomposition;
 }
 
 function lookupGlidePath(path: GlidePoint[], yearsOut: number): FundDecomposition {
