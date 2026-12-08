@@ -377,6 +377,11 @@ export type Flag =
    *  eligible destination existed for the over-sold portion, so the household
    *  allocation drifts. amountUsd is the uncompensated over-sell. */
   | { kind: 'BLENDED_FUND_OVERSELL'; accountId: string; ticker: string; assetClass: AssetClass; amountUsd: number }
+  /** Blended funds (#321): a held blend's weights are off 100% by more than
+   *  rounding. The engine scaled them to 100% to keep its arithmetic sound, but a
+   *  class may be missing from the blend, so the plan may rest on the wrong mix.
+   *  weightSum is the sum as stored (1 = 100%). */
+  | { kind: 'BLEND_WEIGHTS_OFF'; ticker: string; weightSum: number }
   /** Blended funds (#40): informational disclosure that the engine sold part of
    *  a blended fund this run. Composite buys (#49, Step 8.8) provide the symmetric
    *  buy mechanism, so a fund the household's buy direction still fits will be

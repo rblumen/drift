@@ -110,6 +110,7 @@ export const FLAG_META: Record<Flag['kind'], { tag: string; severity: FlagSeveri
   BLENDED_FUND_SOLD:               { tag: 'BLEND SOLD',  severity: 'info'   },
   BLENDED_FUND_BOUGHT:             { tag: 'BLEND BUY',   severity: 'info'   },
   BLENDED_FUND_OVERSELL:           { tag: 'OVERSELL',    severity: 'danger' },
+  BLEND_WEIGHTS_OFF:               { tag: 'BLEND MIX',   severity: 'danger' },
   MISSING_COST_BASIS:              { tag: 'COST BASIS',  severity: 'warn'   },
   FIVE_TWENTY_NINE_REBALANCE_LIMIT:{ tag: '529',         severity: 'warn'   },
   WASH_SALE_RISK:                  { tag: 'WASH SALE',   severity: 'danger' },
@@ -259,6 +260,15 @@ function FlagBanner({ flag, accounts }: { flag: Flag; accounts: Account[] }) {
         {fmtUsd(flag.amountUsd)} of <code className="font-mono">{flag.ticker}</code> in{' '}
         <em>{acctName(flag.accountId)}</em> — one composite purchase covering several
         asset-class buys that match the fund's composition.
+      </div>
+    );
+  }
+  if (flag.kind === 'BLEND_WEIGHTS_OFF') {
+    return (
+      <div className="bg-danger-bg border border-danger-hover-border rounded-lg px-4 py-3 text-[11px] text-danger">
+        <strong>Blended fund mix doesn&rsquo;t add up:</strong>{' '}
+        the weights for <code className="font-mono">{flag.ticker}</code> add up to {fmtPct(flag.weightSum)}, not 100%.
+        This plan scales them to 100%, but a class may be missing from the mix. Fix it in the Classify tab.
       </div>
     );
   }

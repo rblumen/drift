@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { synthesizeImplicitDecompositions, splitMixedParentTargets, normalizeDecompositions } from './hierarchy';
+import { synthesizeImplicitDecompositions, splitMixedParentTargets, normalizeDecompositions, blendWeightsOff, blendWeightSum } from './hierarchy';
 import { makeClassifier } from './classify';
 import type { Position, FundDecomposition } from './types';
 
@@ -86,6 +86,28 @@ describe('normalizeDecompositions (issue #321)', () => {
   it('returns the same map when every decomposition already sums to 1', () => {
     const d: Record<string, FundDecomposition> = { A: { US_LARGE_CAP: 0.6, FIXED_INCOME: 0.4 } };
     expect(normalizeDecompositions(d)).toBe(d);
+  });
+});
+
+describe('blendWeightsOff: off by more than rounding (issue #321)', () => {
+  it('is false within half a point of 100% and true beyond it', () => {
+    expect(blendWeightsOff({ US_LARGE_CAP: 0.6, FIXED_INCOME: 0.4 })).toBe(false);
+    expect(blendWeightsOff({ US_LARGE_CAP: 0.597, FIXED_INCOME: 0.398 })).toBe(false); // 99.5%
+    expect(blendWeightsOff({ US_LARGE_CAP: 0.6, FIXED_INCOME: 0.2 })).toBe(true);     // 80%
+    expect(blendWeightsOff({ US_LARGE_CAP: 0.7, FIXED_INCOME: 0.4 })).toBe(true);     // 110%
+    expect(blendWeightSum({ US_LARGE_CAP: 0.6, FIXED_INCOME: 0.2 })).toBeCloseTo(0.8, 12);
+  });
+
+  it('roundingOnly rescales rounding error and leaves a larger gap as stored', () => {
+    const d: Record<string, FundDecomposition> = {
+      ROUND: { US_LARGE_CAP: 0.597, FIXED_INCOME: 0.398 },
+      GAP: { US_LARGE_CAP: 0.6, FIXED_INCOME: 0.2 },
+    };
+    const out = normalizeDecompositions(d, true);
+    expect(out.ROUND.US_LARGE_CAP).toBeCloseTo(0.6, 12);
+    expect(out.GAP).toEqual({ US_LARGE_CAP: 0.6, FIXED_INCOME: 0.2 });
+    // Without the option (the engine), both are scaled.
+    expect(normalizeDecompositions(d).GAP.US_LARGE_CAP).toBeCloseTo(0.75, 12);
   });
 });
 
