@@ -1,4 +1,4 @@
-import type { Account, AssetClass, FundDecomposition, Position, ResolvedTrade } from './types';
+import type { Account, AssetClass, FundDecomposition, Position, ResolvedTrade, ClassValues, ValuesByAccount } from './types';
 import type { ClassifyFn } from './classify';
 import { decompositionFor, zeroByClass } from './utils';
 
@@ -29,7 +29,7 @@ import { decompositionFor, zeroByClass } from './utils';
  * classify → null), so callers can decide on a fallback.
  */
 function applyHolding(
-  bucket: Record<AssetClass, number>,
+  bucket: ClassValues,
   ticker: string,
   value: number,
   classify: ClassifyFn,
@@ -65,8 +65,8 @@ export function nativeAllocationByAccount(
   positions: Position[],
   classify: ClassifyFn,
   decompositions: Record<string, FundDecomposition> = {},
-): Record<string, Record<AssetClass, number>> {
-  const byAccount: Record<string, Record<AssetClass, number>> = {};
+): ValuesByAccount {
+  const byAccount: ValuesByAccount = {};
   for (const acct of accounts) byAccount[acct.id] = zeroByClass();
 
   for (const pos of positions) {
@@ -92,12 +92,12 @@ export function nativeAllocationByAccount(
  * (greenfield buys, ambiguous slots) fall back to the trade's assetClass.
  */
 export function projectedNativeAllocationByAccount(
-  before: Record<string, Record<AssetClass, number>>,
+  before: ValuesByAccount,
   resolvedTrades: ResolvedTrade[],
   classify: ClassifyFn,
   decompositions: Record<string, FundDecomposition> = {},
-): Record<string, Record<AssetClass, number>> {
-  const after: Record<string, Record<AssetClass, number>> = {};
+): ValuesByAccount {
+  const after: ValuesByAccount = {};
   for (const [id, byClass] of Object.entries(before)) after[id] = { ...byClass };
 
   for (const t of resolvedTrades) {

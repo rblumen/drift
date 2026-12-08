@@ -19,6 +19,11 @@ export type AssetClass =
   | 'PRECIOUS_METALS'
   | 'CASH';
 
+/** One number per asset class: dollar values or weights. */
+export type ClassValues = Record<AssetClass, number>;
+/** ClassValues per account, keyed by account id. */
+export type ValuesByAccount = Record<string, ClassValues>;
+
 export type FundDecomposition = Partial<Record<AssetClass, number>>;
 
 export type AccountType =
@@ -153,7 +158,7 @@ export interface Position {
 }
 
 export interface Strategy {
-  targets: Record<AssetClass, number>;           // weights summing to 1.0
+  targets: ClassValues; // weights summing to 1.0
   // Preferred placement targets, in order (issue #89). A target may be a broad
   // tax-treatment bucket (TAX_ADVANTAGED), an intermediate bucket (TAX_DEFERRED /
   // TAX_FREE), or a specific account type. An empty array means "no preference" — the
@@ -240,36 +245,36 @@ export interface ResolvedTrade extends Trade {
 
 export interface RebalanceResult {
   householdValue: number;
-  currentWeights: Record<AssetClass, number>;
-  targetWeights: Record<AssetClass, number>;
-  projectedWeights: Record<AssetClass, number>;
+  currentWeights: ClassValues;
+  targetWeights: ClassValues;
+  projectedWeights: ClassValues;
   /** Tax-adjusted parallel view (issue #7). Populated when
    *  strategy.taxAdjustment.enabled. Undefined otherwise so callers that don't
    *  care about the feature can ignore it entirely. All weights and values are
    *  expressed in after-tax dollars; trades themselves remain nominal. */
   taxAdjusted?: {
     householdValue: number;
-    currentWeights: Record<AssetClass, number>;
-    projectedWeights: Record<AssetClass, number>;
+    currentWeights: ClassValues;
+    projectedWeights: ClassValues;
   };
   /** Per-account current value by asset class (before trades). Excludes unmapped positions.
    *  This is the engine's *allocation* lens: rollup redistributes parent holdings into
    *  children and consolidateParentClasses folds them back per target granularity. Correct
    *  for drift/trade math; use the native maps below for per-account display (issue #78). */
-  currentValueByAccount: Record<string, Record<AssetClass, number>>;
+  currentValueByAccount: ValuesByAccount;
   /** Per-account current value in the *holdings* lens — each position pinned to its
    *  classified class, no parent→child redistribution (issue #78). Granularity matches
    *  what the user holds (a parent-level blended fund stays at the parent level), so this drives
    *  the per-account "Before" display. Per-account totals match currentValueByAccount.
    *  Each account's idle/free cash (newCash + its share of distributed freeCash) is
    *  included under CASH so the breakdown reconciles with household value (issue #83). */
-  nativeValueByAccount: Record<string, Record<AssetClass, number>>;
+  nativeValueByAccount: ValuesByAccount;
   /** The holdings-lens allocation after the recommended trades execute (issue #78) —
    *  `nativeValueByAccount` with each resolved trade applied at its holding's pinned
    *  class. Drives the per-account "After trades" display. Idle/free cash that the
    *  trades deploy is consumed from CASH so "Before" and "After" totals match;
    *  undeployed cash remains under CASH (issue #83). */
-  projectedNativeValueByAccount: Record<string, Record<AssetClass, number>>;
+  projectedNativeValueByAccount: ValuesByAccount;
   /** Per-account dollars withdrawn to fund a planned withdrawal / RMD (issue #14).
    *  This is the cash that leaves each account — RMD plus discretionary draw — which
    *  may be met by selling or from idle cash, so it is not the same as net sells.

@@ -1,7 +1,7 @@
 // Result assembly: the display-facing pieces of a RebalanceResult that are
 // derived from the final trade list (funding breakdown, idle cash, drift summary).
 
-import type { Account, Strategy, RebalanceResult, AssetClass, Flag, Trade } from './types';
+import type { Account, Strategy, RebalanceResult, Flag, Trade, ClassValues, ValuesByAccount } from './types';
 import { EPSILON, zeroByClass } from './utils';
 import { summarizeDrift } from './driftSummary';
 
@@ -71,13 +71,13 @@ export function surfaceIdleCash(
   accountsForCash: Account[],
   idleByAccount: Record<string, number>,
   depositByAccount: Record<string, number>,
-  nativeValueByAccount: Record<string, Record<AssetClass, number>>,
-  projectedNativeValueByAccount: Record<string, Record<AssetClass, number>>,
-  currentValueByAccount: Record<string, Record<AssetClass, number>>,
+  nativeValueByAccount: ValuesByAccount,
+  projectedNativeValueByAccount: ValuesByAccount,
+  currentValueByAccount: ValuesByAccount,
   resolvedTrades: { accountId: string; deltaUsd: number }[],
-  currentWeights: Record<AssetClass, number>,
+  currentWeights: ClassValues,
   householdValue: number,
-): Record<AssetClass, number> {
+): ClassValues {
   let totalCash = 0;
   for (const acct of accountsForCash) {
     const idle = Math.max(0, idleByAccount[acct.id] ?? 0);
@@ -118,12 +118,12 @@ export function surfaceIdleCash(
  */
 export function buildResult(fields: {
   householdValue: number;
-  currentWeights: Record<AssetClass, number>;
-  targetWeights: Record<AssetClass, number>;
-  projectedWeights: Record<AssetClass, number>;
-  currentValueByAccount: Record<string, Record<AssetClass, number>>;
-  nativeValueByAccount: Record<string, Record<AssetClass, number>>;
-  projectedNativeValueByAccount: Record<string, Record<AssetClass, number>>;
+  currentWeights: ClassValues;
+  targetWeights: ClassValues;
+  projectedWeights: ClassValues;
+  currentValueByAccount: ValuesByAccount;
+  nativeValueByAccount: ValuesByAccount;
+  projectedNativeValueByAccount: ValuesByAccount;
   withdrawalByAccount: Record<string, number>;
   depositByAccount: Record<string, number>;
   trades: Trade[];

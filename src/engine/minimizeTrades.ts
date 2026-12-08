@@ -1,4 +1,4 @@
-import type { AssetClass, Strategy, Trade } from './types';
+import type { Strategy, Trade, ClassValues } from './types';
 import { ALL_ASSET_CLASSES } from './types';
 import { EPSILON, targetTolerance } from './utils';
 
@@ -28,13 +28,13 @@ import { EPSILON, targetTolerance } from './utils';
  */
 export function minimizeTrades(
   trades: Trade[],
-  currentValue: Record<AssetClass, number>,
+  currentValue: ClassValues,
   householdValue: number,
   strategy: Strategy,
 ): void {
   if (strategy.toleranceAbs > 0 && trades.length > 0) {
     // Build projected-value map: currentValue + sum of all kept trade deltas.
-    const projVal: Record<AssetClass, number> = {} as Record<AssetClass, number>;
+    const projVal: ClassValues = {} as ClassValues;
     for (const ac of ALL_ASSET_CLASSES) projVal[ac] = currentValue[ac];
     for (const t of trades) projVal[t.assetClass] += t.deltaUsd;
 

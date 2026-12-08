@@ -1,4 +1,4 @@
-import type { Account, Position, Strategy, RebalanceResult, AssetClass, Flag, FundDecomposition, Trade, SpilloverOccupant } from './types';
+import type { Account, Position, Strategy, RebalanceResult, AssetClass, Flag, FundDecomposition, Trade, SpilloverOccupant, ClassValues, ValuesByAccount } from './types';
 import { ALL_ASSET_CLASSES } from './types';
 import { makeClassifier } from './classify';
 import { rollup } from './rollup';
@@ -56,7 +56,7 @@ export function rebalance(
     ...strategy,
     targets: Object.fromEntries(
       ALL_ASSET_CLASSES.map(ac => [ac, strategy.targets[ac] ?? 0]),
-    ) as Record<AssetClass, number>,
+    ) as ClassValues,
   };
 
   const flags: Flag[] = [];
@@ -187,9 +187,9 @@ export function rebalance(
   let taCtx: TaxAdjustContext | null = null;
   const originalAccounts: Account[] = accounts;
   const originalPositions: Position[] = positions;
-  let nominalCurrentValue: Record<AssetClass, number> | null = null;
+  let nominalCurrentValue: ClassValues | null = null;
   let nominalHouseholdValue: number | null = null;
-  let nominalValueByAccount: Record<string, Record<AssetClass, number>> | null = null;
+  let nominalValueByAccount: ValuesByAccount | null = null;
   const originalNewCash: Record<string, number> = {};
   if (taEnabled) {
     for (const a of accounts) originalNewCash[a.id] = a.newCash ?? 0;
@@ -236,7 +236,7 @@ export function rebalance(
   // first attribution in Step 8.7 prevent gratuitous liquidation when the drift
   // doesn't actually demand it. pos.locked = true is the per-position escape
   // hatch for "don't touch this specific holding."
-  const effectiveLocked: Record<string, Record<AssetClass, number>> = {};
+  const effectiveLocked: ValuesByAccount = {};
   for (const acct of accounts) {
     effectiveLocked[acct.id] = zeroByClass();
     for (const ac of ALL_ASSET_CLASSES) {
@@ -258,9 +258,9 @@ export function rebalance(
   // and projected weights default to those cash-adjusted current weights.
   const finish = (r: {
     householdValue: number;
-    currentWeights: Record<AssetClass, number>;
-    projectedWeights?: Record<AssetClass, number>;
-    currentValueByAccount: Record<string, Record<AssetClass, number>>;
+    currentWeights: ClassValues;
+    projectedWeights?: ClassValues;
+    currentValueByAccount: ValuesByAccount;
     trades: Trade[];
     flags: Flag[];
     surfaceCash: boolean;
@@ -313,7 +313,7 @@ export function rebalance(
   // Step 1 — Current weights (locked positions/accounts still count in weights).
   const currentWeights = Object.fromEntries(
     ALL_ASSET_CLASSES.map(ac => [ac, currentValue[ac] / householdValue]),
-  ) as Record<AssetClass, number>;
+  ) as ClassValues;
 
   // Step 2 — Tolerance check (Bogleheads 5/25 rule).
   // A class is within tolerance when drift is within the *tighter* of the two bands:
@@ -364,7 +364,7 @@ export function rebalance(
   // Step 3 — Target dollar values (based on full household value including locked).
   const targetValue = Object.fromEntries(
     ALL_ASSET_CLASSES.map(ac => [ac, strategy.targets[ac] * householdValue]),
-  ) as Record<AssetClass, number>;
+  ) as ClassValues;
 
   // Step 4 — Compute free (tradeable) capacity per account.
   //
@@ -380,7 +380,7 @@ export function rebalance(
 
   const freeCapacity: Record<string, number> = {};
   // Per-slot unlocked current: the portion of currentValueByAccount that can be traded.
-  const unlockedCurrent: Record<string, Record<AssetClass, number>> = {};
+  const unlockedCurrent: ValuesByAccount = {};
 
   for (const acct of accounts) {
     unlockedCurrent[acct.id] = zeroByClass();
@@ -503,7 +503,7 @@ export function rebalance(
   // With no OOT target at all (every class in band, or only a 0%-target class out of
   // band) the whole free capacity is idle/new cash, and it goes to the in-band
   // top-ups (#299); tier 3 then has nothing to scale across.
-  const classScale = Object.fromEntries(ALL_ASSET_CLASSES.map(ac => [ac, scale])) as Record<AssetClass, number>;
+  const classScale = Object.fromEntries(ALL_ASSET_CLASSES.map(ac => [ac, scale])) as ClassValues;
   const inBandBuys = zeroByClass();
   const surplus = totalFreeCapacity - totalOOTTarget;
   if (surplus > EPSILON) {
@@ -513,7 +513,7 @@ export function rebalance(
     const shortfall = Object.fromEntries(ALL_ASSET_CLASSES.map(ac => [
       ac,
       withinTolerance.has(ac) ? Math.max(0, targetValue[ac] - currentValue[ac]) : 0,
-    ])) as Record<AssetClass, number>;
+    ])) as ClassValues;
     const shortfallTotal = Object.values(shortfall).reduce((a, b) => a + b, 0);
     if (shortfallTotal > EPSILON) {
       const fill = Math.min(remaining, shortfallTotal);
@@ -530,7 +530,7 @@ export function rebalance(
       ac,
       withinTolerance.has(ac) ? inBandBuys[ac] : desiredOOT(ac) * classScale[ac],
     ]),
-  ) as Record<AssetClass, number>;
+  ) as ClassValues;
 
   // Step 6 — Derive per-account effective allowed classes.
   //           Priority: allowedAssetClasses (explicit) > availableTickers (derived) > unrestricted.
@@ -635,7 +635,7 @@ export function rebalance(
       nonLockedAccounts, unlockedCurrent, targetLocation, effectiveAllowed, strategy,
     );
   } else {
-    const clone: Record<string, Record<AssetClass, number>> = {};
+    const clone: ValuesByAccount = {};
     for (const id of Object.keys(targetLocation)) clone[id] = { ...targetLocation[id] };
     redirectTaxableSells(
       nonLockedAccounts, unlockedCurrent, clone, effectiveAllowed, strategy,
@@ -712,18 +712,18 @@ export function rebalance(
   // from the user's real newCash because high-gain taxable sells produce more
   // nominal cash than their TA-target value would suggest. Re-run the balance
   // correction in nominal terms to absorb the residual, mirroring Step 8.5.
-  let taProjectedWeights: Record<AssetClass, number> | null = null;
+  let taProjectedWeights: ClassValues | null = null;
   // TA-space trades, kept for the #297 drift self-check (targets are TA weights).
   let taTrades: Trade[] | null = null;
   if (taEnabled && taCtx) {
     taTrades = trades.map(t => ({ ...t }));
     // Capture TA projected weights BEFORE conversion (the engine's own currentValue
     // is in TA space; trades are still in TA at this point).
-    const taProjVal: Record<AssetClass, number> = { ...currentValue };
+    const taProjVal: ClassValues = { ...currentValue };
     for (const t of trades) taProjVal[t.assetClass] += t.deltaUsd;
     taProjectedWeights = Object.fromEntries(
       ALL_ASSET_CLASSES.map(ac => [ac, householdValue > 0 ? taProjVal[ac] / householdValue : 0]),
-    ) as Record<AssetClass, number>;
+    ) as ClassValues;
 
     // Convert TA→nominal in place.
     for (let i = 0; i < trades.length; i++) trades[i] = convertTradeToNominal(trades[i], taCtx);
@@ -759,13 +759,13 @@ export function rebalance(
   // dollars and taProjectedWeights was captured BEFORE trade conversion. The
   // result's nominal projectedWeights are computed from the nominal snapshot
   // (taken upstream from original positions) plus the converted nominal trades.
-  let nominalProjectedWeights: Record<AssetClass, number>;
-  let taCurrentWeights: Record<AssetClass, number> | null = null;
+  let nominalProjectedWeights: ClassValues;
+  let taCurrentWeights: ClassValues | null = null;
   if (taEnabled && nominalCurrentValue && nominalHouseholdValue !== null) {
     const projVal = { ...nominalCurrentValue };
     for (const t of trades) projVal[t.assetClass] += t.deltaUsd;
     nominalProjectedWeights = nominalHouseholdValue > 0
-      ? Object.fromEntries(ALL_ASSET_CLASSES.map(ac => [ac, projVal[ac] / nominalHouseholdValue])) as Record<AssetClass, number>
+      ? Object.fromEntries(ALL_ASSET_CLASSES.map(ac => [ac, projVal[ac] / nominalHouseholdValue])) as ClassValues
       : zeroByClass();
     taCurrentWeights = currentWeights; // engine ran in TA → these are TA weights
   } else {
@@ -773,7 +773,7 @@ export function rebalance(
     for (const t of trades) projVal[t.assetClass] += t.deltaUsd;
     nominalProjectedWeights = Object.fromEntries(
       ALL_ASSET_CLASSES.map(ac => [ac, projVal[ac] / householdValue]),
-    ) as Record<AssetClass, number>;
+    ) as ClassValues;
   }
 
   // Step 11 — Post-trade accuracy validation (5/25 rule, per-class).
@@ -904,7 +904,7 @@ export function rebalance(
   let resultHouseholdValue = householdValue;
   if (taEnabled && nominalCurrentValue && nominalHouseholdValue !== null) {
     nominalCurrentWeights = nominalHouseholdValue > 0
-      ? Object.fromEntries(ALL_ASSET_CLASSES.map(ac => [ac, nominalCurrentValue[ac] / nominalHouseholdValue])) as Record<AssetClass, number>
+      ? Object.fromEntries(ALL_ASSET_CLASSES.map(ac => [ac, nominalCurrentValue[ac] / nominalHouseholdValue])) as ClassValues
       : zeroByClass();
     resultHouseholdValue = nominalHouseholdValue;
     // Re-roll currentValueByAccount from original (unscaled) positions so the

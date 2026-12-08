@@ -1,4 +1,4 @@
-import type { Account, AssetClass, PlacementBucket, PlacementTarget, Strategy, Flag, SpilloverOccupant } from './types';
+import type { Account, AssetClass, PlacementBucket, PlacementTarget, Strategy, Flag, SpilloverOccupant, ClassValues, ValuesByAccount } from './types';
 import { ALL_ASSET_CLASSES } from './types';
 import { accountBucket, accountSatisfiesPlacement, accountSatisfiesTarget, isTaxableAccount, targetTaxTreatment } from './placementHierarchy';
 import { PARENT_CLASS } from './hierarchy';
@@ -26,7 +26,7 @@ export { accountBucket };
 
 interface PlacementResult {
   // targetLocation[accountId][assetClass] = target dollar amount
-  targetLocation: Record<string, Record<AssetClass, number>>;
+  targetLocation: ValuesByAccount;
   placementFlags: Flag[];
 }
 
@@ -58,7 +58,7 @@ function distributeConcentrate(
   toPlace: number,
   assetClass: AssetClass,
   remainingCapacity: Record<string, number>,
-  targetLocation: Record<string, Record<AssetClass, number>>,
+  targetLocation: ValuesByAccount,
 ): void {
   // Sort largest-capacity first so the single-account path is taken whenever
   // one account can absorb the entire need.
@@ -84,7 +84,7 @@ function distributeAnywhere(
   toPlace: number,
   assetClass: AssetClass,
   remainingCapacity: Record<string, number>,
-  targetLocation: Record<string, Record<AssetClass, number>>,
+  targetLocation: ValuesByAccount,
   preferFirst?: (a: Account) => boolean,
 ): Map<PlacementBucket, number> {
   const placedByBucket = new Map<PlacementBucket, number>();
@@ -111,14 +111,14 @@ function distributeAnywhere(
 export function greedyPlace(
   accounts: Account[],
   accountCapacities: Record<string, number>,
-  targetValue: Record<AssetClass, number>,
+  targetValue: ClassValues,
   effectiveAllowed: Record<string, Set<AssetClass>>,
   strategy: Strategy,
   spilloverContext?: SpilloverContext,
 ): PlacementResult {
-  const remainingNeed: Record<AssetClass, number> = { ...targetValue };
+  const remainingNeed: ClassValues = { ...targetValue };
   const remainingCapacity: Record<string, number> = { ...accountCapacities };
-  const targetLocation: Record<string, Record<AssetClass, number>> = {};
+  const targetLocation: ValuesByAccount = {};
   const flags: Flag[] = [];
 
   for (const acct of accounts) {
@@ -188,7 +188,7 @@ export function greedyPlace(
   // bucket-preference order below is unchanged.
   const eligibleCapacity = (ac: AssetClass): number =>
     accounts.reduce((s, a) => s + (effectiveAllowed[a.id]?.has(ac) ? (accountCapacities[a.id] ?? 0) : 0), 0);
-  const eligibleCap = Object.fromEntries(ALL_ASSET_CLASSES.map(ac => [ac, eligibleCapacity(ac)])) as Record<AssetClass, number>;
+  const eligibleCap = Object.fromEntries(ALL_ASSET_CLASSES.map(ac => [ac, eligibleCapacity(ac)])) as ClassValues;
 
   // Sort most-constrained classes first, over EVERY asset class — not just the
   // tiebreak list. PLACEMENT_TIEBREAK_ORDER only resolves ties for equal constraint
@@ -368,8 +368,8 @@ export function greedyPlace(
  */
 export function redirectTaxableSells(
   accounts: Account[],
-  unlockedCurrent: Record<string, Record<AssetClass, number>>,
-  targetLocation: Record<string, Record<AssetClass, number>>,
+  unlockedCurrent: ValuesByAccount,
+  targetLocation: ValuesByAccount,
   effectiveAllowed: Record<string, Set<AssetClass>>,
   strategy: Strategy,
 ): void {

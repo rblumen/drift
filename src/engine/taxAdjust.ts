@@ -12,7 +12,7 @@
 // glue (context, TA→nominal conversion, per-account net correction) is at the
 // end of this file. correctAccountNets mutates the trade list it is given.
 
-import type { Account, AccountType, AssetClass, FundDecomposition, Position, Strategy, Trade } from './types';
+import type { Account, AccountType, AssetClass, FundDecomposition, Position, Strategy, Trade, ValuesByAccount } from './types';
 import { ALL_ASSET_CLASSES } from './types';
 import { EPSILON, decompositionFor, zeroByClass } from './utils';
 import type { ClassifyFn } from './classify';
@@ -192,7 +192,7 @@ export interface TaxAdjustContext {
    *  post-consolidation class (see buildSlotTaf, #322). Used to convert
    *  engine-emitted TA sell deltas back to nominal. Slots with no positions fall
    *  back to contribTaf for the account type. */
-  slotTaf:         Record<string, Record<AssetClass, number>>;
+  slotTaf:         ValuesByAccount;
   /** Contribution taf per account, keyed by id. Used for buy conversions and
    *  for scaling newCash (a fungible cash flow into/out of the account). */
   contribTaf:      Record<string, number>;
@@ -241,11 +241,11 @@ export function buildTaxAdjustContext(
  */
 export function buildSlotTaf(
   accounts: Account[],
-  nominalByAccount: Record<string, Record<AssetClass, number>>,
-  taByAccount: Record<string, Record<AssetClass, number>>,
+  nominalByAccount: ValuesByAccount,
+  taByAccount: ValuesByAccount,
   contribTaf: Record<string, number>,
-): Record<string, Record<AssetClass, number>> {
-  const slotTaf: Record<string, Record<AssetClass, number>> = {};
+): ValuesByAccount {
+  const slotTaf: ValuesByAccount = {};
   for (const a of accounts) {
     slotTaf[a.id] = zeroByClass();
     for (const ac of ALL_ASSET_CLASSES) {

@@ -1,4 +1,4 @@
-import type { AssetClass, Flag, Trade } from './types';
+import type { Flag, Trade, ClassValues } from './types';
 import { ALL_ASSET_CLASSES } from './types';
 
 /**
@@ -60,9 +60,9 @@ export function checkAccountNets(
  * cash, or a withdrawal still to leave) is counted as CASH.
  */
 export function householdDrift(
-  valueByClass: Record<AssetClass, number>,
+  valueByClass: ClassValues,
   householdValue: number,
-  targets: Record<AssetClass, number>,
+  targets: ClassValues,
 ): number {
   if (householdValue <= 0) return 0;
   const held = ALL_ASSET_CLASSES.reduce((s, ac) => s + valueByClass[ac], 0);
@@ -81,10 +81,10 @@ export function householdDrift(
  * difference is dust the user has opted out of trading.
  */
 export function checkDriftNotWorse(
-  currentValue: Record<AssetClass, number>,
+  currentValue: ClassValues,
   trades: Trade[],
   householdValue: number,
-  targets: Record<AssetClass, number>,
+  targets: ClassValues,
   minTradeUsd: number,
 ): Flag[] {
   if (householdValue <= 0) return [];

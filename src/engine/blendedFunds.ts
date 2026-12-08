@@ -2,7 +2,7 @@
 // with a fixed composition, so its per-class trades must move together: Step 8.7
 // sells it proportionally, Step 8.8 buys it in place of several per-class buys.
 
-import type { Account, Position, Strategy, AssetClass, Flag, FundDecomposition, Trade } from './types';
+import type { Account, Position, Strategy, AssetClass, Flag, FundDecomposition, Trade, ClassValues, ValuesByAccount } from './types';
 import { ALL_ASSET_CLASSES } from './types';
 import { childrenOf, CLASS_HIERARCHY, PARENT_CLASS } from './hierarchy';
 import { isTaxableAccount } from './placementHierarchy';
@@ -65,7 +65,7 @@ export function synthesizeBlendedFundSells(
   positions: Position[],
   decompositions: Record<string, FundDecomposition>,
   trades: Trade[],
-  unlockedCurrent: Record<string, Record<AssetClass, number>>,
+  unlockedCurrent: ValuesByAccount,
   effectiveAllowed: Record<string, Set<AssetClass>>,
   strategy: Strategy,
 ): Flag[] {
@@ -130,7 +130,7 @@ export function synthesizeBlendedFundSells(
       const subClasses = (Object.keys(decomp) as AssetClass[]).filter(ac => (decomp[ac] ?? 0) > 0);
 
       // Demand that lands on B for each sub-class.
-      const residual: Record<AssetClass, number> = zeroByClass();
+      const residual: ClassValues = zeroByClass();
       for (const ac of subClasses) {
         const w = decomp[ac] ?? 0;
         if (w <= 0) continue;
@@ -339,7 +339,7 @@ export function synthesizeCompositeBuys(
   positions: Position[],
   decompositions: Record<string, FundDecomposition>,
   trades: Trade[],
-  currentValue: Record<AssetClass, number>,
+  currentValue: ClassValues,
   householdValue: number,
   strategy: Strategy,
 ): Flag[] {
@@ -351,8 +351,8 @@ export function synthesizeCompositeBuys(
     s: number;                                     // composite spend (fund dollars)
     collapsed: number;                             // individual buy legs removed
     w: Partial<Record<AssetClass, number>>;        // normalized effective weights
-    keptByClass: Record<AssetClass, number>;       // residual demand kept per class
-    bByClass: Record<AssetClass, number>;          // eligible demand per class
+    keptByClass: ClassValues;       // residual demand kept per class
+    bByClass: ClassValues;          // eligible demand per class
   }
 
   for (const A of accounts) {
