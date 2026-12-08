@@ -487,8 +487,10 @@ export function composePositions(
   open, and not when the synced set is incomplete (the UI asks, §5.5).
 - **Changing a synced account** (edit, add, delete, CSV import) asks first, then
   stores a full copy of what is shown, with the change, as the manual set, every row
-  dated at the change (or just after the synced data, if this device's clock is
-  behind). It wins until every source is newer; the account stays linked. The plan is
+  dated just after the synced data it replaces, and never later than just after the
+  newest server time this device has seen (sync times and synced rows' dates), so a
+  device clock that is behind or ahead can't misorder it (#327). It wins until every
+  source is newer; the account stays linked. The plan is
   worked out again on confirm, for the changed accounts only; if their rows changed
   meanwhile, nothing is applied. A full copy needs no grouping of
   rows entered at different times. Locking doesn't ask. Clearing a synced account

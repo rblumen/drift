@@ -295,6 +295,19 @@ describe('newest set wins per account', () => {
         expect(tickers(st)).toEqual(['BND']);
       });
 
+      it('a device clock ahead of the server: a later sync still replaces the edit (#327)', () => {
+        const DAY = 86_400_000;
+        let st = step(s, ps => ps.filter(p => p.ticker !== 'VTI'), T + 30 * DAY);
+        expect(tickers(st)).toEqual(['BND']);
+        // Dated just after what the server had, not a month ahead.
+        expect(Math.max(...st.positions.filter(p => p.accountId === 'roth').map(p => p.lastUpdatedAt!))).toBeLessThanOrEqual(T + 1);
+        expect(tickers(st, new Map([['roth', T + 60]]))).toEqual(['VTI', 'BND']);
+        // Editing again keeps it current, still not in the future.
+        st = step(st, ps => bnd(ps, { marketValue: 5 }), T + 31 * DAY);
+        expect(tickers(st)).toEqual(['BND']);
+        expect(tickers(st, new Map([['roth', T + 60]]))).toEqual(['VTI', 'BND']);
+      });
+
       it('the last lock choice wins across manual and synced sets', () => {
         const newer: SyncTimes = new Map([['roth', T + 1000]]);
         const all = new Set(['roth']);
