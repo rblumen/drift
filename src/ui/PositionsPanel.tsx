@@ -201,6 +201,8 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
   // Multi-account flow (Fidelity / Schwab / Vanguard / Merrill exports).
   const [multiAccount,  setMultiAccount]  = useState<MultiAccountResult | null>(null);
   const [accountMapping, setAccountMapping] = useState<Record<string, string>>({});
+  // The combination the user has agreed to, as a signature of the mapping (#234).
+  const [combineAgreed, setCombineAgreed] = useState('');
   // Set of account IDs whose position rows are collapsed.
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   // Row keys follow a holding by ticker, and a row through a ticker edit, so neither a
@@ -231,7 +233,7 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
     setPreview(null);
     setParseErrors([]);
     setMultiAccount(null);
-    setAccountMapping({});
+    setAccountMapping({}); setCombineAgreed('');
     setFileText(null);
     setFileName(null);
     setDetected(false);
@@ -352,7 +354,7 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
       setPreview(null);
       setParseErrors([]);
       setMultiAccount(null);
-      setAccountMapping({});
+      setAccountMapping({}); setCombineAgreed('');
     }
   }
 
@@ -383,6 +385,9 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
     });
   }
 
+  const listNames = (names: string[]) =>
+    names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+
   // ── Multi-account confirm guards ──────────────────────────────────────────
   const countIn = (id: string) => positions.filter(p => p.accountId === id).length;
   const fileCount = (num: string) => multiAccount?.positionsByNumber[num]?.length ?? 0;
@@ -390,7 +395,6 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
   // A file account with no positions, mapped to an app account, would only
   // empty that account (#304).
   const emptyMapped = new Set(mappedDiscovered.filter(d => fileCount(d.accountNumber) === 0).map(d => d.accountNumber));
-  const multiBlocked = mappedDiscovered.length === 0 || emptyMapped.size > 0;
 
   // What the import writes to each target account. Several file accounts mapped
   // to one account are combined, same-ticker rows summed — the rule linked
@@ -405,6 +409,17 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
   }
   for (const t of importTargets.values()) t.rows = combineSameTicker(t.rows);
 
+  // Combining is allowed but must be meant (#234): two accounts in one file are
+  // usually separate accounts (a taxable account and an IRA), and merging them
+  // puts both under one account type. The agreement is tied to the exact
+  // mapping, so changing any shared choice asks again.
+  const sharedTargets = [...importTargets].filter(([, t]) => t.from.length > 1);
+  const combineSignature = sharedTargets
+    .map(([id, t]) => `${id}:${t.from.map(d => d.accountNumber).join(',')}`)
+    .join('|');
+  const combineUnconfirmed = sharedTargets.length > 0 && combineAgreed !== combineSignature;
+  const multiBlocked = mappedDiscovered.length === 0 || emptyMapped.size > 0 || combineUnconfirmed;
+
   function confirmMultiImport() {
     if (!multiAccount || multiBlocked) return;
     const stampedAt = Date.now();
@@ -414,7 +429,7 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
     }
     save(updated, () => {
       setMultiAccount(null);
-      setAccountMapping({});
+      setAccountMapping({}); setCombineAgreed('');
       setParseErrors([]);
     });
   }
@@ -713,13 +728,34 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
             </div>
             {importTargets.size > 0 && emptyMapped.size === 0 && (
               <ul className="text-xs text-muted-1 space-y-0.5">
-                {[...importTargets].map(([id, { from, rows }]) => (
+                {[...importTargets].map(([id, { rows }]) => (
                   <li key={id}>
                     {replaceSummary(countIn(id), rows.length, accounts.find(a => a.id === id)?.name ?? id)}
-                    {from.length > 1 && ` Combines ${from.map(d => d.accountName).join(' and ')}; holdings with the same ticker are added together.`}
                   </li>
                 ))}
               </ul>
+            )}
+            {sharedTargets.length > 0 && emptyMapped.size === 0 && (
+              <div role="alert" className="text-sm text-warn bg-warn-bg border border-warn-banner-border rounded-lg px-4 py-3 space-y-2">
+                {sharedTargets.map(([id, { from }]) => (
+                  <p key={id} className="m-0">
+                    {listNames(from.map(d => d.accountName))} are {from.length === 2 ? 'both' : 'all'} mapped to{' '}
+                    <strong>{accounts.find(a => a.id === id)?.name ?? id}</strong>. Their holdings will be combined into
+                    that one account, and holdings with the same ticker added together.
+                  </p>
+                ))}
+                <p className="m-0">
+                  Accounts in one file are usually separate accounts. To keep them separate, map each to its own account.
+                </p>
+                <label className="flex items-center gap-2 font-medium">
+                  <input
+                    type="checkbox"
+                    checked={!combineUnconfirmed}
+                    onChange={e => setCombineAgreed(e.target.checked ? combineSignature : '')}
+                  />
+                  Yes, combine them
+                </label>
+              </div>
             )}
             <div className="flex gap-2">
               <button
@@ -730,7 +766,7 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
                 Confirm import
               </button>
               <button
-                onClick={() => { setMultiAccount(null); setAccountMapping({}); setParseErrors([]); }}
+                onClick={() => { setMultiAccount(null); setAccountMapping({}); setCombineAgreed(''); setParseErrors([]); }}
                 className={btnGhostCompact}
               >
                 Cancel
