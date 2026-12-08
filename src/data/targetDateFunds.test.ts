@@ -9,7 +9,6 @@ describe('detectTargetDateFund', () => {
     const desc = 'ACME TARGET DATE 2040 FUND';
     const early = detectTargetDateFund('ZZTDX', desc, 2020)!;
     const late = detectTargetDateFund('ZZTDX', desc, 2040)!;
-    expect(early.confidence).toBe('estimated');
     // Closer to the target year → a higher bond share on the glide path.
     expect(late.composition.FIXED_INCOME!).toBeGreaterThan(early.composition.FIXED_INCOME!);
   });

@@ -131,3 +131,32 @@ describe('Goal 4: tax-adjusted allocation â€” issue #7', () => {
       .toBeGreaterThan(0.02);
   });
 });
+
+// #349: the rate field accepts 100%. The plan must still be made of finite numbers.
+describe('tax-adjusted rebalance at a 100% retirement rate (#349)', () => {
+  const FULL_RATE: Strategy = {
+    ...DEFAULT_STRATEGY,
+    toleranceAbs: 0,
+    taxAdjustment: { enabled: true, effectiveRateAtRetirement: 1, marginalRateLTCG: 0.15 },
+  };
+
+  it('produces only finite trades and weights', () => {
+    const r = rebalance(BASE_ACCOUNTS, NO_POSITIONS, FULL_RATE);
+    for (const t of r.trades) expect(Number.isFinite(t.deltaUsd)).toBe(true);
+    for (const w of Object.values(r.projectedWeights)) expect(Number.isFinite(w)).toBe(true);
+    for (const w of Object.values(r.taxAdjusted!.projectedWeights)) expect(Number.isFinite(w)).toBe(true);
+    // Pre-tax accounts count for nothing after tax: only the taxable $200k is left.
+    expect(r.taxAdjusted!.householdValue).toBeCloseTo(200_000, 0);
+  });
+
+  it('does the same with existing holdings in the pre-tax accounts', () => {
+    const positions: Position[] = [
+      { accountId: 'schwab', ticker: 'BND',   marketValue: 200_000, costBasis: 200_000 },
+      { accountId: 'ira',    ticker: 'FZROX', marketValue: 300_000 },
+      { accountId: 'k401',   ticker: 'FZROX', marketValue: 500_000 },
+    ];
+    const r = rebalance(BASE_ACCOUNTS.map(a => ({ ...a, newCash: undefined })), positions, FULL_RATE);
+    for (const t of r.trades) expect(Number.isFinite(t.deltaUsd)).toBe(true);
+    for (const w of Object.values(r.projectedWeights)) expect(Number.isFinite(w)).toBe(true);
+  });
+});
