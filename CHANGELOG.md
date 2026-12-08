@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Empower CSV import reads the right balance for every fund** — a blank ticker cell in the header no longer shifts later funds onto the wrong balance, and a $0 or "--" balance for the first fund no longer makes the whole import fail ([#324](https://github.com/rblumen/drift/issues/324)).
 - **Guest-only privacy wording no longer shows when you are signed in** — the reminders note ("Stored locally"), the landing page "no account · no personal data" lines and the Share text ("runs entirely in your browser") now say something true for signed-in users: reminders are saved with the portfolio to your Drift account. The waitlist form now says plainly that pressing the button sends what you typed to Drift's server and nothing from your portfolio ([#311](https://github.com/rblumen/drift/issues/311)).
 - **Strategy fields accept 0 and stay in range** — typing 0 for a tolerance or the minimum trade now keeps 0 instead of switching back to the default. Weights and tolerances are held between 0 and 100, so a typed -20 or 120 can no longer be saved and cause the whole saved portfolio to be discarded on the next load ([#307](https://github.com/rblumen/drift/issues/307)).
 - **The trade report lists every warning the Results tab shows** — the downloaded report now also includes possible wash sales, targets that cannot be reached, avoidable taxable sales and missing cost basis, in the same order as Results ([#306](https://github.com/rblumen/drift/issues/306)).
