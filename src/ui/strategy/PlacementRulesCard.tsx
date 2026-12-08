@@ -79,7 +79,7 @@ function renderPlacementOptions(
               {/* Account leaves sit one level under their tax tier; indent only (no glyph),
                   matching the Classify dropdown. Non-breaking spaces so the indent survives
                   <option> whitespace collapsing. */}
-              {o.depth ? `    ${o.label}` : o.label}
+              {o.depth ? `\u00a0\u00a0\u00a0\u00a0${o.label}` : o.label}
             </option>
           ))}
         </optgroup>

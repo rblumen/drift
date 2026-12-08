@@ -125,7 +125,7 @@ export default function App() {
    *  active tab is tabbable; arrows (either orientation), Home/End and wrap. The
    *  mobile tab bar (MobileTabBar) handles its own keys. */
   function handleTabKeyDown(e: React.KeyboardEvent, index: number) {
-    let next = index;
+    let next: number;
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown')     next = (index + 1) % TABS.length;
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp')   next = (index - 1 + TABS.length) % TABS.length;
     else if (e.key === 'Home')                               next = 0;
@@ -175,6 +175,7 @@ export default function App() {
     // If one has, neither changes; this runs again for the new one.
     setPositions(cur => (cur === positions ? cur.filter(p => !gone.includes(p)) : cur));
     setLinkedPositionOverrides(cur => (cur === linkedPositionOverrides ? moveLocks(cur, gone) : cur));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- re-runs only when the sync result or the rows it may replace change; `state` is read just for the pinned backup, and adding it would re-run on every edit
   }, [settled, linked.status, linked.times, linked.completeIds, accounts, positions, linkedPositionOverrides]);
 
   // An edit waiting for an answer: only the accounts it changes, worked out again on
@@ -282,6 +283,7 @@ export default function App() {
     if (saveState(next) === 'conflict') { setStaleTab(true); return; }
     sync.schedule(next);
     setLastSavedAt(new Date());
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `sync` is a new object each render; depending on it would re-save and re-schedule a sync on every render
   }, [state, isDemoMode, staleTab]);
 
   useEffect(() => {

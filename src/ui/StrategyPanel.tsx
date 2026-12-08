@@ -86,6 +86,7 @@ export function StrategyPanel({ strategy, setStrategy, accounts, currentWeights,
     setToleranceRel(String((strategy.toleranceRel * 100).toFixed(1)));
     setTargetFraction(String((strategy.rebalanceTargetFraction * 100).toFixed(0)));
     setMinTrade(String(strategy.minTradeUsd));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberately keyed on the strategy prop only (see comment above); the helpers read local state that must not trigger a re-seed
   }, [strategy]);
 
   // The classes that actually carry a target weight: an expanded parent's children,

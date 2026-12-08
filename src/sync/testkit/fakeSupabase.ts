@@ -113,6 +113,7 @@ export class FakeSupabase {
   /** A client acting as `userId` (one per device). */
   connect(userId: string): FakeClientHandle {
     const handle = { offline: false, needsSecondFactor: false, sessionEnded: false, userId, calls: [] as string[] } as FakeClientHandle & { client: SupabaseClient };
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- the rpc/client closures below are built from plain functions and need the server instance
     const server = this;
 
     const rpc = async (fn: string, args: Record<string, unknown>): Promise<Result> => {
