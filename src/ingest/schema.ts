@@ -175,9 +175,9 @@ export const strategySchema = z.preprocess(migrateStrategyTargets, z.object({
   ),
   toleranceAbs: z.number().min(0).max(1),
   // The next four may be missing from older saves. Each default is the value a
-  // missing field has always meant (the engine's and the Strategy screen's fallbacks,
-  // and DEFAULT_STRATEGY), so a parsed strategy is always complete (#341). Changing
-  // one changes what every old save loads as.
+  // missing field has always meant (DEFAULT_STRATEGY's value), so a parsed strategy
+  // is always complete and the engine and UI read these without fallbacks (#341).
+  // Changing one changes what every old save loads as.
   toleranceRel: z.number().min(0).max(1).optional().default(0.25),
   // Target band as a fraction of the trigger tolerance (issue #42). (0, 1]. 0 is
   // excluded — it would demand exact targets, defeating trade-count minimization.

@@ -350,10 +350,10 @@ export function StrategyPanel({ strategy, setStrategy, accounts, currentWeights,
 
   const [tolerance, setTolerance] = useState(String((strategy.toleranceAbs * 100).toFixed(1)));
   const [toleranceRel, setToleranceRel] = useState(
-    String((((strategy.toleranceRel ?? 0.25)) * 100).toFixed(1)),
+    String((strategy.toleranceRel * 100).toFixed(1)),
   );
   const [targetFraction, setTargetFraction] = useState(
-    String(((strategy.rebalanceTargetFraction ?? 0.5) * 100).toFixed(0)),
+    String((strategy.rebalanceTargetFraction * 100).toFixed(0)),
   );
   const [minTrade,  setMinTrade]  = useState(String(strategy.minTradeUsd));
 
@@ -377,8 +377,8 @@ export function StrategyPanel({ strategy, setStrategy, accounts, currentWeights,
       return next;
     });
     setTolerance(String((strategy.toleranceAbs * 100).toFixed(1)));
-    setToleranceRel(String((((strategy.toleranceRel ?? 0.25)) * 100).toFixed(1)));
-    setTargetFraction(String(((strategy.rebalanceTargetFraction ?? 0.5) * 100).toFixed(0)));
+    setToleranceRel(String((strategy.toleranceRel * 100).toFixed(1)));
+    setTargetFraction(String((strategy.rebalanceTargetFraction * 100).toFixed(0)));
     setMinTrade(String(strategy.minTradeUsd));
   }, [strategy]);
 
@@ -1320,18 +1320,18 @@ export function StrategyPanel({ strategy, setStrategy, accounts, currentWeights,
           <button
             type="button"
             role="switch"
-            aria-checked={strategy.preferTaxAdvantagedRebalance !== false}
+            aria-checked={strategy.preferTaxAdvantagedRebalance}
             onClick={() => setStrategy({
               ...strategy,
-              preferTaxAdvantagedRebalance: strategy.preferTaxAdvantagedRebalance === false,
+              preferTaxAdvantagedRebalance: !strategy.preferTaxAdvantagedRebalance,
             })}
             className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-              strategy.preferTaxAdvantagedRebalance !== false ? 'bg-brand-600' : 'bg-gray-300'
+              strategy.preferTaxAdvantagedRebalance ? 'bg-brand-600' : 'bg-gray-300'
             }`}
           >
             <span
               className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                strategy.preferTaxAdvantagedRebalance !== false ? 'translate-x-6' : 'translate-x-1'
+                strategy.preferTaxAdvantagedRebalance ? 'translate-x-6' : 'translate-x-1'
               }`}
             />
           </button>
@@ -1351,18 +1351,18 @@ export function StrategyPanel({ strategy, setStrategy, accounts, currentWeights,
           <button
             type="button"
             role="switch"
-            aria-checked={strategy.preferCompositeBuys !== false}
+            aria-checked={strategy.preferCompositeBuys}
             onClick={() => setStrategy({
               ...strategy,
-              preferCompositeBuys: strategy.preferCompositeBuys === false,
+              preferCompositeBuys: !strategy.preferCompositeBuys,
             })}
             className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-              strategy.preferCompositeBuys !== false ? 'bg-brand-600' : 'bg-gray-300'
+              strategy.preferCompositeBuys ? 'bg-brand-600' : 'bg-gray-300'
             }`}
           >
             <span
               className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                strategy.preferCompositeBuys !== false ? 'translate-x-6' : 'translate-x-1'
+                strategy.preferCompositeBuys ? 'translate-x-6' : 'translate-x-1'
               }`}
             />
           </button>

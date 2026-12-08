@@ -170,8 +170,9 @@ export interface Strategy {
   /** Relative band: a class drifts by this fraction of its own target weight
    *  (e.g. 0.25 ⇒ 25% of target). Effective per-class tolerance is
    *  min(toleranceAbs, toleranceRel × target[ac]) — the tighter of the two
-   *  bands wins. Optional; defaults to 0.25 (the Bogleheads / Swedroe 5/25 rule). */
-  toleranceRel?: number;
+   *  bands wins. The saved-state schema defaults it to 0.25 (the Bogleheads / Swedroe
+   *  5/25 rule). */
+  toleranceRel: number;
   /** Target band as a fraction of the trigger tolerance (issue #42). The trigger
    *  band (toleranceAbs / toleranceRel) decides *whether* a class has drifted far
    *  enough to rebalance; this fraction decides *how close to ideal* the engine
@@ -180,20 +181,21 @@ export interface Strategy {
    *  fraction × effectiveTolerance — a tighter band than the trigger — so rebalances
    *  leave drift headroom instead of parking classes at the trigger edge (where the
    *  next tiny move re-triggers). Range (0, 1]; 1.0 reproduces the pre-#42 behavior
-   *  (target band = trigger band). Optional; defaults to 0.5 (half the threshold). */
-  rebalanceTargetFraction?: number;
+   *  (target band = trigger band). The saved-state schema defaults it to 0.5 (half the
+   *  threshold). */
+  rebalanceTargetFraction: number;
   minTradeUsd: number;   // suppress dust trades below this dollar amount
   /** When true (default), exhaust rebalancing inside tax-advantaged accounts before
    *  recommending any taxable-account sale. Set false to disable the redirect and
    *  surface TAXABLE_REBALANCE_AVOIDABLE flags showing the gains that could be saved. */
-  preferTaxAdvantagedRebalance?: boolean;
+  preferTaxAdvantagedRebalance: boolean;
   /** When true (default), Step 8.8 may collapse several per-class buys in an account
    *  into a single purchase of a blended fund the account
    *  already holds, when the fund's known composition covers the buy direction
    *  (issue #49). Only funds currently held in the account with a decomposition are
    *  candidates — the engine never invents a fund the user doesn't own. Set false
    *  to always emit per-class individual buys. */
-  preferCompositeBuys?: boolean;
+  preferCompositeBuys: boolean;
   /** Tax-adjusted allocation mode (issue #7). When enabled, account balances are
    *  scaled to their after-tax values before drift detection and target sizing,
    *  so a "60/40" allocation refers to 60/40 of *after-tax* wealth rather than

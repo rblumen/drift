@@ -158,6 +158,7 @@ describe('Goal 10 / issue #42: rebalance lands within the target band, not the t
   // toleranceRel = 1.0 so the 5pp absolute band always wins (keeps the math about
   // the absolute band, not the relative one). targets sum to 1.0.
   const STRAT = (rebalanceTargetFraction?: number): Strategy => ({
+    ...DEFAULT_STRATEGY,
     targets: Object.fromEntries(ALL_ASSET_CLASSES.map(ac => [ac, 0])) as Record<AssetClass, number>,
     placement: {
       US_LARGE_CAP: ['TAX_ADVANTAGED', 'TAXABLE'],

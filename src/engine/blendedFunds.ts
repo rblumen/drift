@@ -344,7 +344,7 @@ export function synthesizeCompositeBuys(
   strategy: Strategy,
 ): Flag[] {
   const flags: Flag[] = [];
-  if (strategy.preferCompositeBuys === false || householdValue <= 0) return flags;
+  if (!strategy.preferCompositeBuys || householdValue <= 0) return flags;
 
   interface Fit {
     ticker: string;

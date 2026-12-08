@@ -334,7 +334,7 @@ function assertScenario(s: Scenario, result: RebalanceResult): void {
 
   // ── projectedDriftWithinTolerance — derived boolean ───────────────────────
   if (expected.projectedDriftWithinTolerance !== undefined) {
-    const relTol = s.strategy.toleranceRel ?? 0.25;
+    const relTol = s.strategy.toleranceRel;
     const within = ALL_ASSET_CLASSES.every(ac => {
       const target = result.targetWeights[ac] ?? 0;
       const proj = result.projectedWeights[ac] ?? 0;

@@ -5,6 +5,7 @@ import { rebalance } from './rebalance';
 import { resolveTradeVehicles } from './resolve';
 import { makeClassifier } from './classify';
 import { zeroByClass } from './utils';
+import { DEFAULT_STRATEGY } from './strategy';
 
 // â”€â”€â”€ helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
@@ -44,6 +45,7 @@ describe('Goal 4: blended-fund sells â€” issue #40', () => {
 
   // No-frills strategy: only large-cap, INTL, and FI. No targets to over-spec.
   const SIMPLE_STRAT: Strategy = {
+    ...DEFAULT_STRATEGY,
     targets: { ...ZERO_TARGETS,
       US_TOTAL_MARKET: 0, US_LARGE_CAP: 0.60, US_MID_CAP: 0, US_SMALL_CAP: 0,
       DEVELOPED_INTL:  0.30, EMERGING_INTL: 0,
@@ -357,6 +359,7 @@ describe('Goal 4: composite buys — issue #49', () => {
   const TDF = { FDKLX: TDF_DECOMP };
 
   const SIMPLE_STRAT: Strategy = {
+    ...DEFAULT_STRATEGY,
     targets: { ...ZERO_TARGETS,
       US_LARGE_CAP: 0.60, DEVELOPED_INTL: 0.30, FIXED_INCOME: 0.10,
     },
@@ -667,6 +670,7 @@ describe('Issue #215: broad fund treated as an implicit blended fund', () => {
   const classify = makeClassifier();
 
   const CAP_TILT: Strategy = {
+    ...DEFAULT_STRATEGY,
     targets: { ...ZERO_TARGETS, US_LARGE_CAP: 0.79, US_MID_CAP: 0.05, US_SMALL_CAP: 0.16 },
     placement: fillPlacement({}),
     toleranceAbs: 0.05, toleranceRel: 0.25, minTradeUsd: 100,
@@ -712,6 +716,7 @@ describe('Issue #215: broad fund treated as an implicit blended fund', () => {
   // the same composition-preserving machinery, labeled by its parent class.
   it('sells a broad FI fund (BND) as a unit labeled FIXED_INCOME under child targets', () => {
     const strat: Strategy = {
+      ...DEFAULT_STRATEGY,
       targets: { ...ZERO_TARGETS,
         US_TREASURY: 0.50, US_CORP_BOND: 0.05, MUNI_BOND: 0.35, TIPS: 0.05, INTL_BOND: 0.05 },
       placement: fillPlacement({}),
@@ -739,6 +744,7 @@ describe('Issue #215: broad fund treated as an implicit blended fund', () => {
   // folds back to a single class, so Step 8.7 no-ops (no spurious flag, no churn).
   it('simple portfolio unchanged: parent-targeted BND sell raises no BLENDED_FUND_SOLD flag', () => {
     const strat: Strategy = {
+      ...DEFAULT_STRATEGY,
       targets: { ...ZERO_TARGETS, FIXED_INCOME: 0.30, US_LARGE_CAP: 0.70 },
       placement: fillPlacement({ FIXED_INCOME: ['TAXABLE'] }),
       toleranceAbs: 0.05, toleranceRel: 0.25, minTradeUsd: 100,
