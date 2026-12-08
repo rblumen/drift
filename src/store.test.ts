@@ -284,6 +284,18 @@ describe('two-tab save guard (#332)', () => {
     expect(b.isStateStale()).toBe(false);
   });
 
+  it('clearBackups drops the kept-aside unreadable save but leaves the primary slot and its revision', async () => {
+    const a = await openTab();
+    a.saveState(a.buildState([], [], DEFAULT_STRATEGY, {}, {}, 3));
+    const rev = localStorage.getItem('rebalancer-v1-rev');
+    localStorage.setItem('rebalancer-v1-unreadable', '{"version":99}');
+    a.clearBackups();
+    expect(localStorage.getItem('rebalancer-v1-unreadable')).toBeNull();
+    expect(localStorage.getItem('rebalancer-v1')).not.toBeNull();
+    expect(localStorage.getItem('rebalancer-v1-rev')).toBe(rev);
+    expect(a.isStateStale()).toBe(false);
+  });
+
   it('flags only storage events for the primary slot, the revision, or a clear', async () => {
     const { isForeignSaveEvent } = await import('./store');
     expect(isForeignSaveEvent({ key: 'rebalancer-v1' })).toBe(true);

@@ -11,7 +11,7 @@
 // registers itself here.
 
 import { clearState, loadState } from '../store';
-import { clearSyncMeta, readSyncMeta } from './syncMeta';
+import { SYNC_META_KEY, clearSyncMeta, readSyncMeta } from './syncMeta';
 import { clearLinkedIds } from './linkedMeta';
 import { deepEqual } from './merge';
 
@@ -21,6 +21,28 @@ export function clearLocalPortfolio(): void {
   clearState();
   clearSyncMeta();
   clearLinkedIds();
+}
+
+/** True when this browser holds a signed-in user's copy of the account: the
+ *  sync sidecar, written once the account's portfolio is loaded or created.
+ *  Without it the local portfolio is a guest's own (say, an upload offer that
+ *  was never answered). */
+export function hasAccountData(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(SYNC_META_KEY) != null;
+  } catch {
+    return false;
+  }
+}
+
+/** A signed-in session ended without the sign-out dialog (expired, revoked,
+ *  signed out in another tab, another user signed in): remove what this
+ *  browser keeps of the account (#318). With the sidecar, that is everything
+ *  clearLocalPortfolio removes; without it, only the linking keys, so a
+ *  guest's own portfolio stays. */
+export function clearAccountData(): void {
+  if (hasAccountData()) clearLocalPortfolio();
+  else clearLinkedIds();
 }
 
 type Saver = () => Promise<boolean>;

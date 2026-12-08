@@ -32,7 +32,8 @@ import * as api from './api';
 import { deepEqual, mergeAppState, resolveConflicts, type MergeSection, type MergeSide } from './merge';
 import { readSyncMeta, writeSyncMeta, type SyncMeta } from './syncMeta';
 import { appStateSchema, type AppState } from '../ingest/schema';
-import { DEFAULT_APP_STATE, saveBackup } from '../store';
+import { DEFAULT_APP_STATE, clearBackups, saveBackup } from '../store';
+import { clearLinkedIds } from './linkedMeta';
 
 const SAVE_DEBOUNCE_MS = 1500;
 const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000, 60_000];
@@ -93,6 +94,8 @@ export interface RemoteStoreDeps {
   /** Replace the app's state (a remote version or a merge). */
   apply: (state: AppState) => void;
   backup?: (state: AppState) => void;
+  /** Remove another user's backups and linking keys from this browser. */
+  dropForeign?: () => void;
   meta?: MetaStore;
   debounceMs?: number;
   retryDelaysMs?: number[];
@@ -151,6 +154,7 @@ export class RemoteStore {
   constructor(deps: RemoteStoreDeps) {
     this.d = {
       backup: saveBackup,
+      dropForeign: () => { clearBackups(); clearLinkedIds(); },
       meta: { read: () => readSyncMeta(), write: m => writeSyncMeta(m) },
       debounceMs: SAVE_DEBOUNCE_MS,
       retryDelaysMs: RETRY_DELAYS_MS,
@@ -269,10 +273,11 @@ export class RemoteStore {
     const row = portfolios.find(p => p.id === known?.portfolioId) ?? portfolios[0] ?? null;
     const local = this.d.getLocal();
     // This browser's portfolio is another signed-in user's cached copy (shared
-    // device): never offer to upload it or merge it into this account. Keep a
-    // backup and continue as if the browser were empty.
+    // device): never offer to upload it or merge it into this account, and never
+    // keep it in this user's backups (#318). Drop that user's backups and
+    // continue as if the browser were empty; the copy itself is replaced below.
     const foreign = meta !== null && meta.userId !== userId;
-    if (foreign && isMeaningful(local)) this.d.backup(local);
+    if (foreign) this.d.dropForeign();
     const localCounts = !foreign && isMeaningful(local);
 
     if (!row) {

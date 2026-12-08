@@ -288,12 +288,18 @@ export function loadState(): LoadResult | null {
 /** Wipe the primary slot and all backups, pinned included (used by "Reset / clear all"). */
 export function clearState(): void {
   try { localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
-  try { localStorage.removeItem(BACKUP_KEY);  } catch { /* ignore */ }
-  try { localStorage.removeItem(PINNED_KEY);  } catch { /* ignore */ }
-  try { localStorage.removeItem(UNREADABLE_KEY); } catch { /* ignore */ }
   try { localStorage.removeItem(REVISION_KEY); } catch { /* ignore */ }
   // This tab just cleared on purpose: its next save is not a conflict with anything.
   knownRevision = null;
+  clearBackups();
+}
+
+/** Wipe the backup ring, the pinned slot and any kept-aside unreadable save, keeping
+ *  the primary slot (another user's copies on a shared browser, #318). */
+export function clearBackups(): void {
+  try { localStorage.removeItem(BACKUP_KEY);  } catch { /* ignore */ }
+  try { localStorage.removeItem(PINNED_KEY);  } catch { /* ignore */ }
+  try { localStorage.removeItem(UNREADABLE_KEY); } catch { /* ignore */ }
 }
 
 // ─── JSON file save ───────────────────────────────────────────────────────────

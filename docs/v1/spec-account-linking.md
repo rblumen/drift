@@ -484,11 +484,15 @@ export function composePositions(
 - **Replaced manual rows are removed** after a browser backup, so they can't come
   back. That backup goes in a pinned slot the 5-minute backup ring can't rotate out
   (#313). Their locks move to `linkedPositionOverrides`. Not while a sync choice is
-  open, and not when the synced set is incomplete (the UI asks, §5.5).
+  open, and not when the synced set is incomplete or empty (the UI asks, §5.5): an
+  empty set still replaces the rows on screen, but a sync that came back empty by
+  mistake must not delete them (#335).
 - **Changing a synced account** (edit, add, delete, CSV import) asks first, then
   stores a full copy of what is shown, with the change, as the manual set, every row
-  dated at the change (or just after the synced data, if this device's clock is
-  behind). It wins until every source is newer; the account stays linked. The plan is
+  dated just after the synced data it replaces, and never later than just after the
+  newest server time this device has seen (sync times and synced rows' dates), so a
+  device clock that is behind or ahead can't misorder it (#327). It wins until every
+  source is newer; the account stays linked. The plan is
   worked out again on confirm, for the changed accounts only; if their rows changed
   meanwhile, nothing is applied. A full copy needs no grouping of
   rows entered at different times. Locking doesn't ask. Clearing a synced account
@@ -592,6 +596,15 @@ One `waitlist` table serves two lists, told apart by `interest`:
 - "Last edited by <name>, <time>" from `updated_by`.
 - Offline saves queue and retry through the same merge path; a "Not synced"
   badge shows until they succeed.
+- **The cache leaves with the session** (#318). Signing out saves waiting edits,
+  then removes the cache (portfolio, backups, sync sidecar, linking keys). A
+  session that ends any other way (expired or revoked, signed out in another tab
+  or everywhere, another user signed in) removes it too and reloads "/", so no
+  later user sees it, in guest mode or in their own account; a page that opens
+  with no session left removes it before the app reads it. A session still
+  stored (offline with an expired token) keeps it. A guest's own portfolio that
+  never became an account's (an upload offer not answered) is kept. When a
+  different user's cache is found at sign-in, it is dropped, never backed up.
 - Network code lives in a new `src/sync/` (`supabaseClient.ts`,
   `remoteStore.ts`, `merge.ts`, `api.ts`). `src/store.ts` stays network-free.
 
@@ -633,8 +646,8 @@ A new "Linked accounts" source in `src/ui/PositionsPanel.tsx`:
    them. Confirmed, the synced set replaces them whatever the dates say: one
    recently typed row must not make an old set look newer. The rows are removed in
    the same `save_portfolio` call as the mapping.
-9. **Incomplete syncs:** before removing manual rows the sync may have left out,
-   ask.
+9. **Incomplete or empty syncs:** before removing manual rows the sync may have left
+   out, or that a synced set with no holdings replaces, ask (#335).
 10. **Unlinking** asks for intent: "Unlink, keep last snapshot" (the last synced
     set becomes manual rows) or "Unlink and remove account". Unlinking a Drift
     account unlinks every linked account feeding it, and the prompt names each one

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  composePositions as compose, combineSameTicker, editPositions, moveLocks, replacedRows, linkedHoldingKey, linkedOverrideKey, syncTimes,
+  composePositions as compose, combineSameTicker, editPositions, moveLocks, removableIds, replacedRows, linkedHoldingKey, linkedOverrideKey, syncTimes,
   type LinkedHolding, type SyncTimes,
 } from './compose';
 import { normalizeSnapTrade, type SnapTradeAccountData } from './adapters/snaptrade';
@@ -295,6 +295,19 @@ describe('newest set wins per account', () => {
         expect(tickers(st)).toEqual(['BND']);
       });
 
+      it('a device clock ahead of the server: a later sync still replaces the edit (#327)', () => {
+        const DAY = 86_400_000;
+        let st = step(s, ps => ps.filter(p => p.ticker !== 'VTI'), T + 30 * DAY);
+        expect(tickers(st)).toEqual(['BND']);
+        // Dated just after what the server had, not a month ahead.
+        expect(Math.max(...st.positions.filter(p => p.accountId === 'roth').map(p => p.lastUpdatedAt!))).toBeLessThanOrEqual(T + 1);
+        expect(tickers(st, new Map([['roth', T + 60]]))).toEqual(['VTI', 'BND']);
+        // Editing again keeps it current, still not in the future.
+        st = step(st, ps => bnd(ps, { marketValue: 5 }), T + 31 * DAY);
+        expect(tickers(st)).toEqual(['BND']);
+        expect(tickers(st, new Map([['roth', T + 60]]))).toEqual(['VTI', 'BND']);
+      });
+
       it('the last lock choice wins across manual and synced sets', () => {
         const newer: SyncTimes = new Map([['roth', T + 1000]]);
         const all = new Set(['roth']);
@@ -386,5 +399,18 @@ describe('combineSameTicker (#234, CSV import)', () => {
       { accountId: 'a', ticker: 'VTI', marketValue: 50, price: 11 },
     ]);
     expect(p).toEqual({ accountId: 'a', ticker: 'VTI', marketValue: 150 });
+  });
+});
+
+describe('removableIds (#335)', () => {
+  it('rows go without asking only when the synced set is complete and not empty', () => {
+    const times: SyncTimes = new Map([['roth', 1], ['ira', 1], ['k', 1]]);
+    const accounts = [
+      { accountId: 'roth', holdingsComplete: true },
+      { accountId: 'ira', holdingsComplete: true },
+      { accountId: 'k', holdingsComplete: false },
+    ];
+    const held = [{ account_id: 'roth' }, { account_id: 'k' }];
+    expect([...removableIds(times, accounts, held)]).toEqual(['roth']);
   });
 });

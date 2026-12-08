@@ -10,7 +10,7 @@ import { needsSecondFactor } from './usePortfolioSync';
 import { navigate } from '../routes';
 import { fetchLinkedData, linkedDriftAccountIds, type LinkedData } from './linkedApi';
 import { readLinkedIds, writeLinkedIds } from './linkedMeta';
-import { syncTimes, type LinkedHolding, type SyncTimes } from '../ingest/compose';
+import { removableIds, syncTimes, type LinkedHolding, type SyncTimes } from '../ingest/compose';
 
 export interface LinkedState {
   /** `none`: no signed-in portfolio. `error`: the load failed and nothing
@@ -20,7 +20,8 @@ export interface LinkedState {
   holdings: LinkedHolding[];
   /** The time of each linked Drift account's synced set. */
   times: SyncTimes;
-  /** Linked Drift accounts with everything read and nothing left out. */
+  /** Linked Drift accounts with everything read, nothing left out, and some
+   *  holdings: replaced manual rows may go without asking (#335). */
   completeIds: ReadonlySet<string>;
   /** Accounts that are or may be linked, without current holdings: don't edit. */
   unloadedIds: ReadonlySet<string>;
@@ -106,9 +107,7 @@ export function useLinkedData({ portfolioId, remoteVersion, isDemoMode, accounts
   const current = data !== null && loaded!.version === remoteVersion;
   const status = id === null ? 'none' : current ? 'ready' : failedFor === want ? 'error' : 'loading';
   const times = useMemo(() => (data ? syncTimes(data.accounts) : NO_TIMES), [data]);
-  const completeIds = useMemo(() => (data
-    ? new Set([...times.keys()].filter(d => data.accounts.every(a => a.accountId !== d || a.holdingsComplete)))
-    : NO_IDS), [data, times]);
+  const completeIds = useMemo(() => (data ? removableIds(times, data.accounts, data.holdings) : NO_IDS), [data, times]);
   // Until linked data loads for this version of the portfolio, any account may be
   // linked. With no portfolio (guest, or offline start), only those this device knows.
   const unloadedIds = useMemo(() => {

@@ -46,7 +46,7 @@ import { LinkedNotice } from './ui/sync/LinkedNotice';
 import { SyncStatusBadge } from './ui/sync/SyncStatusBadge';
 import { SyncDialogs } from './ui/sync/SyncDialogs';
 import { AccountMenu } from './ui/account/AccountMenu';
-import { getSessionState, useSession } from './sync/session';
+import { getSessionState, isLeavingAccount, useSession } from './sync/session';
 
 type Tab = 'overview' | 'accounts' | 'positions' | 'classify' | 'strategy' | 'results';
 
@@ -181,7 +181,7 @@ export default function App() {
   );
 
   // Manual rows a newer sync replaced are removed, so they can't come back. Not while
-  // a portfolio choice is open, and not when the sync left something out (PR 4 asks).
+  // a portfolio choice is open, and not when the sync left something out or came back empty (the card asks, #335).
   const settled = ['synced', 'pending', 'saving'].includes(sync.snapshot?.status ?? '');
   useEffect(() => {
     if (!settled || linked.status !== 'ready') return;
@@ -288,6 +288,8 @@ export default function App() {
     // exits demo mode (the banner dismiss restores the saved portfolio; Load /
     // Reset replace it explicitly).
     if (isDemoMode) return;
+    // The session ended and the page is reloading: its data was just removed (#318).
+    if (isLeavingAccount()) return;
     const next = buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking);
     // Paused until the user picks Reload or Keep this tab's (#332), unless this tab
     // has since arrived at the same state (e.g. both tabs received the same sync).
@@ -306,7 +308,7 @@ export default function App() {
       // Same guard as the primary autosave: demo state must not rotate the
       // real portfolio out of the 3-slot backup ring (#112). Unchanged or default
       // state is skipped too, so idle time can't fill the ring with copies (#313).
-      if (s.isDemoMode || isStateStale()) return;
+      if (s.isDemoMode || isLeavingAccount() || isStateStale()) return;
       saveIntervalBackup(buildState(s.accounts, s.positions, s.strategy, s.tickerOverrides, s.decompositions, s.freeCash, s.plannedWithdrawal, s.reminder, s.people, s.linkedPositionOverrides, s.linking));
     }, 5 * 60 * 1000);
     return () => clearInterval(id);

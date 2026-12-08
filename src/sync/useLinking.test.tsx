@@ -108,6 +108,23 @@ describe('useLinking', () => {
     expect(api.syncNow).toHaveBeenCalledTimes(1);
   });
 
+  it('an automatic sync that fails (offline, a server error) is tried again on the next open (#336)', async () => {
+    api.fetchOwnAccounts.mockResolvedValue([own({ lastSyncedAt: '2026-01-01T00:00:00Z' })]);
+    api.syncNow.mockRejectedValueOnce(new SyncApiError('network', true));
+    await render();
+    expect(api.syncNow).toHaveBeenCalledTimes(1);
+    expect(latest.message?.tone).toBe('warn');
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement('div')));
+    await render();
+    expect(api.syncNow).toHaveBeenCalledTimes(2);
+    // That one worked: not again within the hour.
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement('div')));
+    await render();
+    expect(api.syncNow).toHaveBeenCalledTimes(2);
+  });
+
   it('an automatic sync the server refuses as too soon after the last one says nothing', async () => {
     api.fetchOwnAccounts.mockResolvedValue([own({ lastSyncedAt: '2026-01-01T00:00:00Z' })]);
     api.syncNow.mockRejectedValue(new SyncApiError('sync_cooldown', true));
