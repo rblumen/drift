@@ -265,7 +265,7 @@ src/
     ├── LandingPage.tsx      # marketing / home screen
     ├── OverviewPanel.tsx    # orientation / cover-sheet tab
     ├── AccountsPanel.tsx
-    ├── PositionsPanel.tsx
+    ├── Holdings.tsx         # add holdings + each account's positions (shown on the Accounts screen)
     ├── ClassifyPanel.tsx
     ├── StrategyPanel.tsx
     ├── ResultsPanel.tsx

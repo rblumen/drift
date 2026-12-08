@@ -12,7 +12,6 @@ import { resolveTradeVehicles } from './engine/resolve';
 import { makeClassifier } from './engine/classify';
 import { OverviewPanel } from './ui/OverviewPanel';
 import { AccountsPanel } from './ui/AccountsPanel';
-import { PositionsPanel } from './ui/PositionsPanel';
 import { ClassifyPanel } from './ui/ClassifyPanel';
 import { StrategyPanel } from './ui/StrategyPanel';
 import { ResultsPanel } from './ui/ResultsPanel';
@@ -84,7 +83,11 @@ export default function App() {
     accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal,
     reminder, people, linkedPositionOverrides, linking,
   } = state;
-  const [activeTab,         setActiveTab]         = useState<Tab>(_linkedReturn ? 'positions' : 'overview');
+  const [activeTab,         setActiveTab]         = useState<Tab>(_linkedReturn ? 'accounts' : 'overview');
+  // Back from the connection portal: the Accounts screen opens on linking, once.
+  // Leaving the screen ends it, so a later visit doesn't reopen Add holdings.
+  const [linkReturn, setLinkReturn] = useState(_linkedReturn);
+  if (linkReturn && activeTab !== 'accounts') setLinkReturn(false);
   const [howItWorksOpen,    setHowItWorksOpen]    = useState(false);
   const [resetConfirmOpen,  setResetConfirmOpen]  = useState(false);
   const [loadError,         setLoadError]         = useState<string | null>(null);
@@ -205,7 +208,7 @@ export default function App() {
     setPositions(edit.positions);
     setLinkedPositionOverrides(edit.linkedPositionOverrides);
   }
-  /** The Positions tab edits what is shown; replacing a synced set asks first. False
+  /** The Accounts screen edits what is shown; replacing a synced set asks first. False
    *  when it isn't applied yet: `onApplied` runs if it is. */
   function handleEditPositions(after: Position[], onApplied?: () => void): boolean {
     const { blocked, edit } = planEdit(enginePositions, after);
@@ -374,11 +377,11 @@ export default function App() {
   // ── Rail steps — numbered nav rows with completion/badge state ──────────────
   const railSteps: RailStep[] = [
     { id: 'overview', label: 'Overview', n: '01', done: false },
-    { id: 'accounts', label: 'Accounts', n: '02', done: hasAccounts },
-    { id: 'positions', label: 'Positions', n: '03', done: hasPositions },
-    { id: 'classify', label: 'Classify', n: '04', done: allClassified, warnCount: unmappedCount },
-    { id: 'strategy', label: 'Strategy', n: '05', done: hasPositions },
-    { id: 'results',  label: 'Results',  n: '06', done: false, infoCount: resolvedTrades.length },
+    // Accounts and their holdings are one step (#355): done once something is held.
+    { id: 'accounts', label: 'Accounts', n: '02', done: hasPositions },
+    { id: 'classify', label: 'Classify', n: '03', done: allClassified, warnCount: unmappedCount },
+    { id: 'strategy', label: 'Strategy', n: '04', done: hasPositions },
+    { id: 'results',  label: 'Results',  n: '05', done: false, infoCount: resolvedTrades.length },
   ];
 
   // Context-bar status caption per active tab. Warn-colored when the active tab
@@ -388,13 +391,16 @@ export default function App() {
     switch (activeTab) {
       case 'overview':
         if (!hasAccounts) return { text: 'Not started', warn: false };
-        if (!hasPositions) return { text: 'Step 2 of 5', warn: false };
+        if (!hasPositions) return { text: 'No holdings yet', warn: false };
         if (unmappedCount > 0) return { text: `${unmappedCount} ticker${unmappedCount !== 1 ? 's' : ''} need tagging`, warn: true };
         return { text: 'Ready for results', warn: false };
       case 'accounts':
-        return { text: hasAccounts ? `${accounts.length} account${accounts.length !== 1 ? 's' : ''}` : 'No accounts yet', warn: false };
-      case 'positions':
-        return { text: hasPositions ? `${enginePositions.length} position${enginePositions.length !== 1 ? 's' : ''}` : 'No positions yet', warn: false };
+        if (!hasAccounts) return { text: 'No accounts yet', warn: false };
+        return {
+          text: `${accounts.length} account${accounts.length !== 1 ? 's' : ''} · ${
+            hasPositions ? `${enginePositions.length} position${enginePositions.length !== 1 ? 's' : ''}` : 'no positions yet'}`,
+          warn: false,
+        };
       case 'classify':
         return unmappedCount > 0
           ? { text: `${unmappedCount} ticker${unmappedCount !== 1 ? 's' : ''} need tagging`, warn: true }
@@ -601,16 +607,28 @@ export default function App() {
               plannedWithdrawal={plannedWithdrawal}
               setPlannedWithdrawal={setPlannedWithdrawal}
               onLoadSample={handleLoadSample}
-            />
-          )}
-          {activeTab === 'positions' && (
-            <PositionsPanel
-              accounts={accounts}
               positions={enginePositions}
               setPositions={handleEditPositions}
+              addAccounts={created => setAccounts(prev => [...prev, ...created])}
               linkedSource={linkedSource}
-              linkedCard={link.available && (
+              startOnLink={linkReturn}
+              linkSource={link.available ? (
                 <LinkedAccountsCard
+                  view="add"
+                  linking={link}
+                  linked={linked}
+                  portfolioId={portfolioId}
+                  accounts={accounts}
+                  positions={positions}
+                  synced={syncedIds}
+                  autoSync={autoSync}
+                  setAutoSync={on => setLinking({ autoSync: on })}
+                  removeOldRows={removeOldRows}
+                />
+              ) : undefined}
+              connections={link.available && (
+                <LinkedAccountsCard
+                  view="connections"
                   linking={link}
                   linked={linked}
                   portfolioId={portfolioId}

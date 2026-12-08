@@ -50,12 +50,12 @@ beforeEach(() => {
 });
 
 describe('#194 stage 2 — workflow rail', () => {
-  it('renders a vertical tablist with all six workflow tabs', async () => {
+  it('renders a vertical tablist with all five workflow tabs', async () => {
     seed();
     await renderApp();
     const tabs = railTabs();
     expect(tabs.map(t => t.id)).toEqual([
-      'tab-overview', 'tab-accounts', 'tab-positions', 'tab-classify', 'tab-strategy', 'tab-results',
+      'tab-overview', 'tab-accounts', 'tab-classify', 'tab-strategy', 'tab-results',
     ]);
     expect(tabs.map(t => (t.textContent ?? '').replace(/\d/g, '').trim()))
       .toContain('Overview');
@@ -90,13 +90,13 @@ describe('#194 stage 2 — workflow rail', () => {
     await act(async () => {
       railTabs()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
     });
-    expect(railTabs()[5].getAttribute('aria-selected')).toBe('true'); // Results
+    expect(railTabs()[4].getAttribute('aria-selected')).toBe('true'); // Results
   });
 
   it('shows a warn badge on Classify reflecting the untagged count', async () => {
     seed();
     await renderApp();
-    const classify = railTabs()[3];
+    const classify = railTabs()[2];
     // One unmapped ticker (ZZZZZ) → badge "1".
     expect((classify.textContent ?? '')).toContain('1');
     // The completion check only shows once everything is tagged; not here.
@@ -105,10 +105,10 @@ describe('#194 stage 2 — workflow rail', () => {
   it('shows an info badge on Results reflecting the resolved-trade count', async () => {
     seed();
     await renderApp();
-    const results = railTabs()[5];
+    const results = railTabs()[4];
     const digits = (results.textContent ?? '').replace(/\D/g, '');
-    // Results carries its step number (06); the trade count is appended, so the
-    // rendered text has more than just "06" once trades resolve.
+    // Results carries its step number (05); the trade count is appended, so the
+    // rendered text has more than just "05" once trades resolve.
     expect(digits.length).toBeGreaterThan(2);
   });
 });

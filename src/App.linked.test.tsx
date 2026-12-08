@@ -68,14 +68,15 @@ describe('App with linked accounts', { timeout: 30_000 }, () => {
     expect(JSON.stringify(localStorage)).toContain('BND');
   });
 
+  // A position row's remove button (title "Remove"), not the account's ("Remove account").
   const inPositions = (label: RegExp) => [...document.querySelectorAll<HTMLButtonElement>('main button')]
     .find(b => label.test(`${b.getAttribute('aria-label')} ${b.title}`))!;
 
   it('a change to a synced account asks first and says the next sync overwrites it', async () => {
     await renderApp({ holdings: [holding, { ...holding, security_id: 's2', ticker: 'VXUS', market_value: 22 }], times: TIMES });
     await act(async () => applyState({ ...STATE, positions: [] }));
-    await tab('positions');
-    const remove = inPositions(/remove|delete/i);
+    await tab('accounts');
+    const remove = inPositions(/ Remove$/);
     const saves = schedule.mock.calls.length;
     await act(async () => remove.click());
     const dialog = [...document.querySelectorAll('[role="alertdialog"]')].find(d => /Replace synced/.test(d.textContent!))!;
@@ -98,8 +99,8 @@ describe('App with linked accounts', { timeout: 30_000 }, () => {
   it("another account's change from elsewhere survives a confirmation", async () => {
     await renderApp({ holdings: twoHoldings, times: TIMES });
     await act(async () => applyState(two));
-    await tab('positions');
-    await act(async () => inPositions(/remove|delete/i).click());
+    await tab('accounts');
+    await act(async () => inPositions(/ Remove$/).click());
     await act(async () => applyState({ ...two, positions: [{ accountId: 'b', ticker: 'REMOTE', marketValue: 2 }] }));
     await press('Replace until next sync');
     const saved = schedule.mock.calls.at(-1)![0] as AppState;
@@ -110,8 +111,8 @@ describe('App with linked accounts', { timeout: 30_000 }, () => {
   it('the same account changing while asking: nothing is applied', async () => {
     await renderApp({ holdings: twoHoldings, times: TIMES });
     await act(async () => applyState(two));
-    await tab('positions');
-    await act(async () => inPositions(/remove|delete/i).click());
+    await tab('accounts');
+    await act(async () => inPositions(/ Remove$/).click());
     await act(async () => applyState({ ...two, linkedPositionOverrides: { 'roth:VXUS': { locked: true } } }));
     expect(dialog().textContent).toContain('Positions just changed');
     await press('OK');
@@ -121,16 +122,16 @@ describe('App with linked accounts', { timeout: 30_000 }, () => {
   it('an account whose linked data is not loaded cannot be edited', async () => {
     await renderApp({ status: 'error', withheld: true, unloadedIds: new Set(['roth']) });
     await act(async () => applyState(STATE));
-    await tab('positions');
-    await act(async () => inPositions(/remove|delete/i).click());
+    await tab('accounts');
+    await act(async () => inPositions(/ Remove$/).click());
     expect(dialog().textContent).toContain("Linked accounts aren't loaded");
   });
 
   it('a guest whose session ended is told to sign in', async () => {
     await renderApp({ status: 'none', withheld: true, unloadedIds: new Set(['roth']) });
     await act(async () => applyState(STATE));
-    await tab('positions');
-    await act(async () => inPositions(/remove|delete/i).click());
+    await tab('accounts');
+    await act(async () => inPositions(/ Remove$/).click());
     expect(dialog().textContent).toContain('Sign in');
   });
 

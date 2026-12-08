@@ -9,12 +9,11 @@ import { IconX, IconInfo, IconDownload, IconUpload } from '../icons';
 import { AccountMenu } from '../account/AccountMenu';
 import { FEEDBACK_FORM_URL } from '../site';
 
-export type Tab = 'overview' | 'accounts' | 'positions' | 'classify' | 'strategy' | 'results';
+export type Tab = 'overview' | 'accounts' | 'classify' | 'strategy' | 'results';
 
 export const TABS: { id: Tab; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'accounts', label: 'Accounts' },
-  { id: 'positions', label: 'Positions' },
   { id: 'classify', label: 'Classify' },
   { id: 'strategy', label: 'Strategy' },
   { id: 'results',  label: 'Results' },

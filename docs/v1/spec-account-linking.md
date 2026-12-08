@@ -608,8 +608,11 @@ One `waitlist` table serves two lists, told apart by `interest`:
 - Network code lives in a new `src/sync/` (`supabaseClient.ts`,
   `remoteStore.ts`, `merge.ts`, `api.ts`). `src/store.ts` stays network-free.
 
-### 5.5 Linked accounts (Positions tab)
-A new "Linked accounts" source in `src/ui/PositionsPanel.tsx`:
+### 5.5 Linked accounts (Accounts screen)
+Accounts and their positions are one screen (#355). Linking is one of the
+sources under its "Add holdings" menu, next to file import, class totals and
+manual entry (#378); the connection list is a card below the accounts
+(`src/ui/linked/LinkedAccountsCard.tsx`):
 1. **Connect a brokerage:** call `POST /api/v1/snaptrade/connect`, open the
    returned SnapTrade portal URL. On return, call sync.
 2. **Assign:** each new linked account starts unassigned and is visible only
@@ -621,11 +624,12 @@ A new "Linked accounts" source in `src/ui/PositionsPanel.tsx`:
    and returns the updated accounts and holdings, so the panel updates without
    a second request.
 4. **Mapping:** any assigned account with no `account_id` goes
-   through the existing "Map accounts" UI. Options are an existing account
+   through the same account picker as a file import. Options are an existing account
    in the portfolio, or "Create a new account", pre-filled with institution, name,
    and a **suggested account type** when SnapTrade's data identifies one: `raw_type`
-   `401K` suggests 401(k); a name containing "Roth IRA" suggests Roth IRA. The user
-   confirms or changes it. The suggestion is often blank, because some institutions
+   `401K` suggests 401(k); otherwise the account's name is read the same way as an
+   imported file's ("Roth IRA", "Rollover IRA", "Individual", "HSA", ...). A Roth
+   account inside an employer plan gets no suggestion. The user confirms or changes it. The suggestion is often blank, because some institutions
    return a generic `raw_type` (`investmentAccount`) for every account, so the type
    is never set without the user's confirmation. Saved through `save_portfolio`, so
    creating and mapping are atomic. Later syncs need no mapping.
@@ -721,8 +725,8 @@ Drift's record of the person, not the person. `DELETE /api/v1/me`:
 ### 5.10 Mobile web
 - Target iPhone Safari and Android Chrome, from 375 px wide.
 - Every beta flow works at phone width: sign-in, the household and portfolio
-  switcher, Results (allocation and trades), Positions (linked accounts,
-  mapping, CSV import), Strategy, household settings, Profile.
+  switcher, Results (allocation and trades), Accounts (holdings, linked
+  accounts, mapping, CSV import), Strategy, household settings, Profile.
 - Tables either reflow into cards or scroll inside their own container. The
   page itself never scrolls sideways.
 - Touch targets are at least 44 px. Nothing depends on hover.

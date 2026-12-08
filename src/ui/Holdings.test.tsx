@@ -6,10 +6,25 @@
 // totals → manual), which drives what the card body renders — the file drop
 // zone vs. the per-class totals grid vs. the manual-entry row.
 import { describe, it, expect, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { PositionsPanel } from './PositionsPanel';
+import { AccountHoldings, AddHoldings } from './Holdings';
 import type { Account, Position } from '../engine/types';
+
+// The two halves the Accounts screen puts together (#355): the ways to add
+// holdings, then each account's rows.
+function PositionsPanel(props: Parameters<typeof AddHoldings>[0]) {
+  return (
+    <>
+      <AddHoldings {...props} />
+      {props.accounts.map(a => (
+        <AccountHoldings key={a.id} account={a} positions={props.positions} setPositions={props.setPositions} />
+      ))}
+    </>
+  );
+}
 
 (globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -234,7 +249,8 @@ async function renderImport(positions: Position[] = EXISTING) {
   root = createRoot(container);
   await act(async () => {
     root!.render(
-      <PositionsPanel accounts={IMPORT_ACCOUNTS} positions={positions} setPositions={p => { calls.push(p); }} />,
+      // addAccounts as the app passes it, so the review step can offer a new account.
+      <PositionsPanel accounts={IMPORT_ACCOUNTS} positions={positions} setPositions={p => { calls.push(p); }} addAccounts={() => {}} />,
     );
   });
   return calls;
@@ -244,8 +260,8 @@ async function upload(csv: string) {
   const input = container!.querySelector('input[type="file"]') as HTMLInputElement;
   Object.defineProperty(input, 'files', { value: [new File([csv], 'export.csv', { type: 'text/csv' })], configurable: true });
   await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
-  // FileReader resolves asynchronously; wait for the preview or mapping step.
-  for (let i = 0; i < 50 && !/Preview ·|Map accounts ·/.test(container!.textContent ?? ''); i++) {
+  // FileReader resolves asynchronously; wait for the review step (or the empty-file message).
+  for (let i = 0; i < 50 && !/Review import ·|No positions found/.test(container!.textContent ?? ''); i++) {
     await act(async () => { await new Promise(r => setTimeout(r, 5)); });
   }
 }
@@ -267,22 +283,26 @@ async function choose(ariaLabel: string, value: string) {
 }
 
 describe('PositionsPanel import: an empty preview cannot empty an account (#304)', () => {
-  it('disables Confirm and says why when the file yields no positions', async () => {
+  it('offers nothing to confirm, and says why, when the file yields no positions', async () => {
     const calls = await renderImport();
     // Detects as Fidelity, but the only row is pending activity.
     await upload(fidCsv(fidRow('Z91', 'Test IRA', '', '$0.00')));
-    expect(container!.textContent).toContain('Preview · 0 positions parsed');
+    // No review step opens at all, so there is nothing to confirm (#354).
     expect(container!.textContent).toContain('No positions found in this file');
-    const confirm = button('Confirm import');
-    expect(confirm.disabled).toBe(true);
-    await act(async () => { confirm.click(); });
+    expect(container!.textContent).not.toContain('Review import');
+    expect([...container!.querySelectorAll('button')].some(b => b.textContent?.trim() === 'Confirm import')).toBe(false);
     expect(calls).toHaveLength(0);
   });
 
   it('says how many rows the import replaces, and which file account it came from', async () => {
     const calls = await renderImport();
     await upload(fidCsv(fidRow('Z91', 'Test IRA', 'FZROX', '$2,000.00')));
-    expect(container!.textContent).toContain('From Test IRA (Z91) in the file.');
+    // The file's account is named in the review row; nothing is pre-selected,
+    // because no account matches it by name (#354).
+    expect(container!.textContent).toContain('Test IRA');
+    expect(container!.textContent).toContain('Z91');
+    expect(button('Confirm import').disabled).toBe(true);
+    await choose('Account for Test IRA', 'a1');
     expect(container!.textContent).toContain('Replaces 2 positions in Brokerage with 1.');
     await act(async () => { button('Confirm import').click(); });
     expect(calls).toHaveLength(1);
@@ -296,11 +316,11 @@ describe('PositionsPanel import: an empty preview cannot empty an account (#304)
       fidRow('Z91', 'Brokerage IRA', '', '$0.00'),        // name matches "Brokerage", but nothing to import
       fidRow('Z92', 'Test Roth', 'FZILX', '$300.00'),
     ));
-    const z91 = container!.querySelector('select[aria-label="Map Brokerage IRA to an account"]') as HTMLSelectElement;
+    const z91 = container!.querySelector('select[aria-label="Account for Brokerage IRA"]') as HTMLSelectElement;
     expect(z91.value).toBe('');
     expect(button('Confirm import').disabled).toBe(false);   // Z92 → Roth by name
 
-    await choose('Map Brokerage IRA to an account', 'a1');
+    await choose('Account for Brokerage IRA', 'a1');
     expect(container!.textContent).toContain('Nothing to import from this account. Importing it would empty Brokerage');
     const confirm = button('Confirm import');
     expect(confirm.disabled).toBe(true);
@@ -320,8 +340,8 @@ describe('PositionsPanel multi-account import: file accounts sharing a target ar
       fidRow('Z92', 'Joint Two', 'FZROX', '$500.00'),
       fidRow('Z92', 'Joint Two', 'FZILX', '$300.00'),
     ));
-    await choose('Map Joint One to an account', 'a1');
-    await choose('Map Joint Two to an account', 'a1');
+    await choose('Account for Joint One', 'a1');
+    await choose('Account for Joint Two', 'a1');
 
     // The count per target is shown before confirming.
     expect(container!.textContent).toContain('Replaces 2 positions in Brokerage with 3.');
@@ -353,8 +373,8 @@ describe('PositionsPanel multi-account import: file accounts sharing a target ar
       fidRow('Z91', 'Joint One', 'FZROX', '$2,000.00'),
       fidRow('Z92', 'Joint Two', 'FZILX', '$300.00'),
     ));
-    await choose('Map Joint One to an account', 'a1');
-    await choose('Map Joint Two to an account', 'a2');
+    await choose('Account for Joint One', 'a1');
+    await choose('Account for Joint Two', 'a2');
     expect(container!.textContent).toContain('Replaces 2 positions in Brokerage with 1.');
     expect(container!.textContent).toContain('Replaces 1 position in Roth with 1.');
     expect(container!.textContent).not.toContain('combined');
@@ -368,21 +388,21 @@ describe('PositionsPanel multi-account import: file accounts sharing a target ar
       fidRow('Z92', 'Joint Two', 'FZILX', '$300.00'),
       fidRow('Z93', 'Joint Three', 'FXNAX', '$100.00'),
     ));
-    await choose('Map Joint One to an account', 'a1');
-    await choose('Map Joint Two to an account', 'a1');
+    await choose('Account for Joint One', 'a1');
+    await choose('Account for Joint Two', 'a1');
     const agree = () => container!.querySelector('[role="alert"] input[type="checkbox"]') as HTMLInputElement;
     await act(async () => { agree().click(); });
     expect(button('Confirm import').disabled).toBe(false);
 
     // A third account joins the same target: a different combination.
-    await choose('Map Joint Three to an account', 'a1');
+    await choose('Account for Joint Three', 'a1');
     expect(container!.textContent).toContain('Joint One, Joint Two and Joint Three are all mapped to Brokerage.');
     expect(agree().checked).toBe(false);
     expect(button('Confirm import').disabled).toBe(true);
 
     // Separating them removes the warning and the block.
-    await choose('Map Joint Two to an account', 'a2');
-    await choose('Map Joint Three to an account', '');
+    await choose('Account for Joint Two', 'a2');
+    await choose('Account for Joint Three', '');
     expect(container!.querySelector('[role="alert"]')).toBeNull();
     expect(button('Confirm import').disabled).toBe(false);
   });
@@ -395,10 +415,169 @@ describe('PositionsPanel multi-account import: file accounts sharing a target ar
       fidRow('Z93', 'Brokerage Roth', 'FXNAX', '$100.00'),    // name-matches two accounts
     ));
     const value = (name: string) =>
-      (container!.querySelector(`select[aria-label="Map ${name} to an account"]`) as HTMLSelectElement).value;
+      (container!.querySelector(`select[aria-label="Account for ${name}"]`) as HTMLSelectElement).value;
     expect(value('Brokerage One')).toBe('');
     expect(value('Brokerage Two')).toBe('');
     expect(value('Brokerage Roth')).toBe('');
     expect(button('Confirm import').disabled).toBe(true);
+  });
+});
+
+// ── Import review step creates accounts (issue #354) ─────────────────────────
+describe('PositionsPanel import review step (issue #354)', () => {
+  const fixture = (name: string) => readFileSync(resolve(__dirname, '../data/fixtures', name), 'utf8');
+
+  async function mount(props: Partial<Parameters<typeof PositionsPanel>[0]>) {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<PositionsPanel accounts={[]} positions={[]} setPositions={() => {}} {...props} />);
+    });
+  }
+
+  async function loadFile(name: string) {
+    const input = container!.querySelector('input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(input, 'files', { configurable: true, value: [new File([fixture(name)], name, { type: 'text/csv' })] });
+    await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+    for (let i = 0; i < 50 && !container!.textContent!.includes('Review import'); i++) {
+      await act(async () => { await new Promise(r => setTimeout(r, 10)); });
+    }
+  }
+
+  const selects = (prefix: string) =>
+    [...container!.querySelectorAll(`select[aria-label^="${prefix}"]`)] as HTMLSelectElement[];
+  const confirmBtn = () =>
+    [...container!.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Confirm import') as HTMLButtonElement;
+  function choose(el: HTMLSelectElement, value: string) {
+    el.value = value;
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  it('without a way to create accounts, an empty portfolio still asks for one first', async () => {
+    await mount({});
+    expect(container!.textContent).toContain('Add at least one account');
+    expect(container!.querySelector('input[type="file"]')).toBeNull();
+  });
+
+  it('from an empty portfolio, a multi-account file creates its accounts and their positions in one pass', async () => {
+    let created: Account[] = [];
+    let saved: Position[] = [];
+    await mount({ addAccounts: a => { created = a; }, setPositions: p => { saved = p; } });
+    expect(container!.textContent).not.toContain('Add at least one account');
+
+    await loadFile('fidelity-multi-sample.csv');
+    // Both default to "create", with the type suggested from the file's name.
+    expect(selects('Account for ').map(s => s.value)).toEqual(['__new__', '__new__']);
+    expect(selects('New account type').map(s => s.value)).toEqual(['TRADITIONAL_IRA', 'ROTH_IRA']);
+
+    await act(async () => { confirmBtn().click(); });
+    expect(created.map(a => [a.name, a.institution, a.type])).toEqual([
+      ['Fidelity Traditional IRA', 'Fidelity', 'TRADITIONAL_IRA'],
+      ['Fidelity Roth IRA', 'Fidelity', 'ROTH_IRA'],
+    ]);
+    expect(saved.length).toBeGreaterThan(0);
+    expect(new Set(saved.map(p => p.accountId))).toEqual(new Set(created.map(a => a.id)));
+    expect(saved.every(p => typeof p.lastUpdatedAt === 'number')).toBe(true);
+    // The review step closes once the import is applied.
+    expect(container!.textContent).not.toContain('Review import');
+  });
+
+  it('never saves an account type the user has not seen: no suggestion blocks confirm', async () => {
+    let created: Account[] = [];
+    await mount({ addAccounts: a => { created = a; } });
+    await loadFile('vanguard-multi-sample.csv');   // accounts appear by number only
+    const types = selects('New account type');
+    expect(types.length).toBeGreaterThan(1);
+    expect(types.every(s => s.value === '')).toBe(true);
+    expect(confirmBtn().disabled).toBe(true);
+
+    // Skip all but the first, and give it a type: confirm opens up.
+    for (const s of selects('Account for ').slice(1)) await act(async () => { choose(s, ''); });
+    await act(async () => { choose(selects('New account type')[0], 'TAXABLE'); });
+    expect(confirmBtn().disabled).toBe(false);
+    await act(async () => { confirmBtn().click(); });
+    expect(created.map(a => a.type)).toEqual(['TAXABLE']);
+    expect(created[0].institution).toBe('Vanguard');
+  });
+
+  it('a single-account file defaults to the one existing account at that institution, creating nothing', async () => {
+    let created: Account[] | null = null;
+    let saved: Position[] = [];
+    const before: Position[] = [{ accountId: 'a1', ticker: 'OLD', marketValue: 5 }];
+    await mount({ accounts: ACCOUNTS, positions: before, addAccounts: a => { created = a; }, setPositions: p => { saved = p; } });
+    await loadFile('schwab-sample.csv');
+    expect(selects('Account for ').map(s => s.value)).toEqual(['a1']);
+    expect(container!.textContent).toMatch(/Replaces 1 position in Brokerage with \d+\./);
+
+    await act(async () => { confirmBtn().click(); });
+    expect(created).toBeNull();
+    expect(saved.length).toBeGreaterThan(0);
+    expect(saved.every(p => p.accountId === 'a1')).toBe(true);
+    expect(saved.some(p => p.ticker === 'OLD')).toBe(false);
+  });
+
+  it('creates the accounts only when the save is accepted, from the drafts as they are then', async () => {
+    const created: Account[] = [];
+    let accept: (() => void) | undefined;
+    await mount({
+      addAccounts: (a: Account[]) => { created.push(...a); },
+      // A question is open: nothing is applied until `onApplied` is called.
+      setPositions: (_p: Position[], onApplied?: () => void) => { accept = onApplied; return false; },
+    });
+    await loadFile('etrade-sample.csv');
+    await act(async () => { choose(selects('New account type')[0], 'TAXABLE'); });
+    await act(async () => { confirmBtn().click(); });
+    // Declined (never accepted): no account was left behind.
+    expect(created).toEqual([]);
+
+    // The user changes the type and confirms again; this time it is accepted.
+    await act(async () => { choose(selects('New account type')[0], 'ROTH_IRA'); });
+    await act(async () => { confirmBtn().click(); });
+    await act(async () => { accept!(); });
+    expect(created.map(a => a.type)).toEqual(['ROTH_IRA']);
+    expect(container!.textContent).not.toContain('Review import');
+  });
+
+  // PR 381 review: defaults that could duplicate or overwrite an account in one click.
+  it('does not default to a new account when the institution already has accounts', async () => {
+    await mount({ accounts: IMPORT_ACCOUNTS, addAccounts: () => {} });
+    await upload(fidCsv(fidRow('Z1', 'ROTH IRA', 'VTI', '$100.00'), fidRow('Z2', 'Individual - TOD', 'BND', '$50.00')));
+    // "ROTH IRA" contains the existing "Roth"; "Individual - TOD" matches nothing
+    // and may be the existing Brokerage under the broker's name: the user chooses.
+    expect(selects('Account for ').map(s => s.value)).toEqual(['a2', '']);
+    expect(container!.textContent).not.toContain('Creates new account');
+  });
+
+  it('says so in the summary when confirming will create an account', async () => {
+    await mount({ accounts: IMPORT_ACCOUNTS, addAccounts: () => {} });
+    await upload(fidCsv(fidRow('Z1', 'ROTH IRA', 'VTI', '$100.00'), fidRow('Z2', 'Individual - TOD', 'BND', '$50.00')));
+    await act(async () => { choose(selects('Account for ')[1], '__new__'); });
+    expect(container!.textContent).toContain('Creates new account Individual - TOD with 1 position.');
+  });
+
+  it('does not pre-select the only account at the institution when the file names another kind of account', async () => {
+    const roth: Account[] = [{ id: 'r1', name: 'My Roth', institution: 'Fidelity', type: 'ROTH_IRA' }];
+    await mount({ accounts: roth, addAccounts: () => {} });
+    await upload(fidCsv(fidRow('Z1', 'Individual Brokerage', 'VTI', '$100.00')));
+    expect(selects('Account for ').map(s => s.value)).toEqual(['']);
+    expect(confirmBtn().disabled).toBe(true);
+  });
+
+  it('blocks a new account that takes the name of an existing or another new account', async () => {
+    await mount({ accounts: [{ id: 's1', name: 'Joint', institution: 'Schwab', type: 'TAXABLE' }], addAccounts: () => {} });
+    await upload(fidCsv(fidRow('Z1', 'JOINT', 'VTI', '$100.00'), fidRow('Z2', 'Old 401k', 'BND', '$50.00')));
+    // "JOINT" name-matches the Schwab account; make it a new Fidelity account instead.
+    await act(async () => { choose(selects('Account for ')[0], '__new__'); });
+    expect(container!.textContent).toContain('Another account is already called JOINT');
+    expect(confirmBtn().disabled).toBe(true);
+
+    const name = container!.querySelector('input[aria-label="New account name for JOINT"]') as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(name, 'Fidelity Joint');
+      name.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(container!.textContent).not.toContain('Another account is already called');
+    expect(confirmBtn().disabled).toBe(false);
   });
 });

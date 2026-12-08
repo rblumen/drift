@@ -4,6 +4,7 @@
 import type { AccountType, Position } from '../engine/types';
 import type { AppState } from '../ingest/schema';
 import { linkedOverrideKey, moveLocks } from '../ingest/compose';
+import { suggestAccountType } from '../ingest/newAccount';
 import type { AssignedAccount, LinkedData, SyncRunResult } from './linkedApi';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -22,9 +23,15 @@ export function accountLabel(a: AccountLabel): string {
 
 /** Suggested only when SnapTrade's data says so; the user always confirms (§5.5). */
 export function suggestedType(a: { accountType: string | null; name: string | null }): AccountType | null {
-  if (/^401\(?k\)?$/i.test(a.accountType?.trim() ?? '')) return 'FOUR_OH_ONE_K';
-  if (/\broth ira\b/i.test(a.name ?? '')) return 'ROTH_IRA';
-  return null;
+  // SnapTrade's account type is read by the rule imports use for names (#378),
+  // and outranks the name: an "IRA" the owner named "Individual" is an IRA. Many
+  // institutions send a generic type ("investmentAccount"), which says nothing,
+  // and then the name is read instead.
+  const fromType = suggestAccountType(a.accountType);
+  // A plan account with "Roth" in its name gets no guess either way: the 401(k)
+  // type is treated as tax-deferred.
+  if (fromType === 'FOUR_OH_ONE_K' && /\broth\b/i.test(a.name ?? '')) return null;
+  return fromType ?? suggestAccountType(a.name);
 }
 
 export function ageDays(iso: string | null, now: number): number | null {

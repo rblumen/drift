@@ -18,7 +18,7 @@ import { Card, Stat } from './card';
 import { OverviewPrivacyNote } from './privacyCopy';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
-type AppTab = 'overview' | 'accounts' | 'positions' | 'classify' | 'strategy' | 'results';
+type AppTab = 'overview' | 'accounts' | 'classify' | 'strategy' | 'results';
 
 /** One family row of the allocation-vs-target table (weights in 0..1). */
 interface FamilyRow {
@@ -71,9 +71,9 @@ export function OverviewPanel({
   let nextDesc: string;
   if (!hasAccounts) {
     nextTab = 'accounts'; nextLabel = 'Get started';
-    nextDesc = 'Add your accounts to begin — name each one and set its tax type.';
+    nextDesc = 'Import a broker file or type your holdings in. Drift sets up the accounts as you go.';
   } else if (!hasPositions) {
-    nextTab = 'positions'; nextLabel = 'Import positions';
+    nextTab = 'accounts'; nextLabel = 'Add holdings';
     nextDesc = 'Upload a broker CSV or enter your holdings so Drift can see your portfolio.';
   } else if (unmappedCount > 0) {
     nextTab = 'classify'; nextLabel = `Classify ${unmappedCount} ticker${unmappedCount !== 1 ? 's' : ''}`;
