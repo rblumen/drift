@@ -21,8 +21,10 @@ describe('fmt: no negative zero after rounding (#343)', () => {
     ['fmtPctValue', fmtPctValue(-0.06), '-0.1%'],
     ['fmtDelta', fmtDelta(-0.4), '+$0'],
     ['fmtDelta', fmtDelta(-0.6), '−$1'],
-    ['fmtDriftPp', fmtDriftPp(-0.0004, false, 'arrow'), '▲ +0.0'],
-    ['fmtDriftPp', fmtDriftPp(-0.0004, true, 'none'), '+0.0'],
+    ['fmtDriftPp', fmtDriftPp(-0.0004, false, 'arrow'), '0.0'],
+    ['fmtDriftPp', fmtDriftPp(-0.0004, true, 'none'), '0.0'],
+    ['fmtDriftPp', fmtDriftPp(0.0004, false, 'always'), ' 0.0'],
+    ['fmtDriftPp', fmtDriftPp(0, false, 'arrow'), '0.0'],
     ['fmtDriftPp', fmtDriftPp(-0.0006, false, 'arrow'), '▼ −0.1'],
   ])('%s → %s', (_name, actual, expected) => {
     expect(actual).toBe(expected);
