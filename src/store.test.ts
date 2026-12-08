@@ -186,3 +186,120 @@ describe('interval and pinned backups (#313)', () => {
     expect(loadState()).toBeNull();
   });
 });
+
+// ─── Unreadable saved state is kept aside (#323) ─────────────────────────────
+
+describe('unreadable primary state (#323)', () => {
+  beforeEach(() => { clearState(); });
+
+  it('copies a future-version primary to the quarantine key before anything overwrites it', async () => {
+    const future = JSON.stringify({ ...DEFAULT_APP_STATE, version: 99, accounts: [{ id: 'x' }] });
+    localStorage.setItem('rebalancer-v1', future);
+    const { hasUnreadableState, readUnreadableState } = await import('./store');
+    expect(loadState()).toBeNull();
+    // The first autosave after a failed load replaces the primary slot...
+    saveState(DEFAULT_APP_STATE);
+    expect(localStorage.getItem('rebalancer-v1')).not.toBe(future);
+    // ...but the unreadable value is still there, byte for byte.
+    expect(hasUnreadableState()).toBe(true);
+    expect(readUnreadableState()).toBe(future);
+  });
+
+  it('keeps non-JSON garbage too, and clearState removes the copy', () => {
+    localStorage.setItem('rebalancer-v1', '{not json');
+    loadState();
+    expect(localStorage.getItem('rebalancer-v1-unreadable')).toBe('{not json');
+    clearState();
+    expect(localStorage.getItem('rebalancer-v1-unreadable')).toBeNull();
+  });
+
+  it('does not quarantine a readable or missing primary', () => {
+    loadState();
+    saveState(DEFAULT_APP_STATE);
+    loadState();
+    expect(localStorage.getItem('rebalancer-v1-unreadable')).toBeNull();
+  });
+});
+
+// ─── Two tabs do not overwrite each other (#332) ─────────────────────────────
+
+describe('two-tab save guard (#332)', () => {
+  beforeEach(() => { clearState(); vi.resetModules(); });
+
+  // Each dynamic import after resetModules is a fresh module instance, like a separate
+  // tab: its own remembered revision, a shared localStorage.
+  async function openTab() {
+    vi.resetModules();
+    const tab = await import('./store');
+    tab.loadState();
+    tab.acknowledgeRevision();
+    return tab;
+  }
+
+  it('refuses a stale tab write instead of overwriting the other tab', async () => {
+    const a = await openTab();
+    const b = await openTab();
+    const withAccount = a.buildState(
+      [{ id: 'a1', name: 'Acct', institution: 'Schwab', type: 'TAXABLE' }], [], DEFAULT_STRATEGY, {},
+    );
+    expect(a.saveState(withAccount)).toBe('ok');
+    expect(b.isStateStale()).toBe(true);
+    expect(b.saveState(b.buildState([], [], DEFAULT_STRATEGY, {}))).toBe('conflict');
+    expect(a.loadState()!.state.accounts).toHaveLength(1);
+  });
+
+  it('a tab that reloaded the newer version can save again, and consecutive saves are fine', async () => {
+    const a = await openTab();
+    const b = await openTab();
+    a.saveState(a.buildState([], [], DEFAULT_STRATEGY, {}));
+    b.loadState();
+    b.acknowledgeRevision();
+    expect(b.saveState(b.buildState([], [], DEFAULT_STRATEGY, {}, {}, 5))).toBe('ok');
+    expect(b.saveState(b.buildState([], [], DEFAULT_STRATEGY, {}, {}, 6))).toBe('ok');
+    expect(a.isStateStale()).toBe(true);
+  });
+
+  it('opening a second tab and re-saving unchanged state does not mark the first out of date', async () => {
+    const a = await openTab();
+    const state = a.buildState(
+      [{ id: 'a1', name: 'Acct', institution: 'Schwab', type: 'TAXABLE' }], [], DEFAULT_STRATEGY, {},
+    );
+    a.saveState(state);
+    const b = await openTab();
+    // The app saves once on mount with what it just loaded.
+    const l = b.loadState()!.state;
+    expect(b.saveState(b.buildState(l.accounts, l.positions, l.strategy, l.tickerOverrides))).toBe('ok');
+    expect(a.isStateStale()).toBe(false);
+    expect(a.saveState(a.buildState(state.accounts, [], DEFAULT_STRATEGY, {}, {}, 7))).toBe('ok');
+  });
+
+  it('a stale tab holding the same state as storage is not in conflict', async () => {
+    const a = await openTab();
+    const b = await openTab();
+    const same = a.buildState([], [], DEFAULT_STRATEGY, {}, {}, 9);
+    a.saveState(same);
+    expect(b.isStateStale()).toBe(true);
+    expect(b.stateMatchesStored(same)).toBe(true);
+    expect(b.saveState(same)).toBe('ok');
+    expect(b.isStateStale()).toBe(false);
+  });
+
+  it('clearBackups drops the kept-aside unreadable save but leaves the primary slot and its revision', async () => {
+    const a = await openTab();
+    a.saveState(a.buildState([], [], DEFAULT_STRATEGY, {}, {}, 3));
+    const rev = localStorage.getItem('rebalancer-v1-rev');
+    localStorage.setItem('rebalancer-v1-unreadable', '{"version":99}');
+    a.clearBackups();
+    expect(localStorage.getItem('rebalancer-v1-unreadable')).toBeNull();
+    expect(localStorage.getItem('rebalancer-v1')).not.toBeNull();
+    expect(localStorage.getItem('rebalancer-v1-rev')).toBe(rev);
+    expect(a.isStateStale()).toBe(false);
+  });
+
+  it('flags only storage events for the primary slot, the revision, or a clear', async () => {
+    const { isForeignSaveEvent } = await import('./store');
+    expect(isForeignSaveEvent({ key: 'rebalancer-v1' })).toBe(true);
+    expect(isForeignSaveEvent({ key: null })).toBe(true);
+    expect(isForeignSaveEvent({ key: 'rebalancer-v1-backups' })).toBe(false);
+  });
+});
