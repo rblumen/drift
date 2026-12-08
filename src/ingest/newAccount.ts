@@ -37,26 +37,41 @@ export function defaultAllowedClasses(type: AccountType): AssetClass[] | undefin
   return type === 'FOUR_OH_ONE_K' ? PLACEABLE_CLASSES.filter(c => c !== 'ALTERNATIVES') : undefined;
 }
 
-// Ordered: the first match wins, so "Roth 401(k)" is a 401(k) and "Roth IRA" is a Roth.
+// Ordered: the first match wins. Matched against the cleaned, lower-case name.
+const EMPLOYER_PLAN = /\b(401\s*\(?k\)?|403\s*\(?b\)?|457\s*\(?b\)?|tsp|thrift savings)/;
 const TYPE_PATTERNS: [RegExp, AccountType][] = [
-  [/\b(401\s*\(?k\)?|403\s*\(?b\)?|457\s*\(?b\)?|tsp|thrift savings)/, 'FOUR_OH_ONE_K'],
+  [EMPLOYER_PLAN, 'FOUR_OH_ONE_K'],
   [/\b(hsa|health savings)\b/, 'HSA'],
-  [/\b(529|college savings|education savings)\b/, 'FIVE_TWENTY_NINE'],
+  // "529" alone is too often the tail of an account number: it needs a word beside it.
+  [/\b529\s+(plan|college|education|savings)\b|\b(college|education)\s+savings\b/, 'FIVE_TWENTY_NINE'],
   [/\broth\b/, 'ROTH_IRA'],
-  [/\b(ira|rollover)\b/, 'TRADITIONAL_IRA'],
+  [/\b(rollover|individual retirement|(traditional|contributory|sep|simple|inherited|beneficiary)\s+ira)\b/, 'TRADITIONAL_IRA'],
   [/\b(brokerage|individual|joint|taxable|tod|trust)\b/, 'TAXABLE'],
 ];
+
+// A masked account number a broker appends to the name: "...529", "XXXX1234",
+// "****1234", "-####", "(1234)". Left in, its digits read as an account type.
+const MASKED_NUMBER = /(\.{2,}|…|[x*#•]{2,})[\s-]*\d*|\(\s*\d+\s*\)|[\s_-]\d{3,}\s*$/gi;
 
 /**
  * A guess at the account type from the name a broker file gives the account
  * ("Fidelity Roth IRA", "Roth_Contributory_IRA", "Individual - TOD"). Null when
- * the name says nothing useful; the caller must then ask.
+ * the name says nothing certain; the caller must then ask. The type decides tax
+ * placement, so a wrong guess is worse than none: anything ambiguous is null.
  */
 export function suggestAccountType(name: string | null | undefined): AccountType | null {
-  const text = (name ?? '').toLowerCase().replace(/[_\-.]+/g, ' ');
+  const raw = (name ?? '').replace(MASKED_NUMBER, ' ');
+  const text = raw.toLowerCase().replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ').trim();
+  // A Roth account inside an employer plan has no type of its own here, and the
+  // 401(k) type is treated as tax-deferred: guessing either way would be wrong.
+  if (/\broth\b/.test(text) && EMPLOYER_PLAN.test(text)) return null;
+  // "Non-Roth after tax" is not a Roth; a Coverdell is not a 529.
+  if (/\bnon roth\b|\bcoverdell\b|\besa\b/.test(text)) return null;
   for (const [pattern, type] of TYPE_PATTERNS) {
     if (pattern.test(text)) return type;
   }
+  // A bare "IRA" counts only in capitals: "Ira" is also a first name.
+  if (/\bIRA\b/.test(raw.replace(/[_\-.]+/g, ' '))) return 'TRADITIONAL_IRA';
   return null;
 }
 

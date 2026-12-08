@@ -11,19 +11,42 @@ describe('suggestAccountType (issue #354)', () => {
     ['Rollover IRA', 'TRADITIONAL_IRA'],
     ['SEP-IRA', 'TRADITIONAL_IRA'],
     ['Acme Corp 401(k) Plan', 'FOUR_OH_ONE_K'],
-    ['Roth 401k', 'FOUR_OH_ONE_K'],
     ['403(b) Retirement', 'FOUR_OH_ONE_K'],
     ['Health Savings Account', 'HSA'],
     ['HSA', 'HSA'],
     ['529 College Savings', 'FIVE_TWENTY_NINE'],
+    ['Acme 529 Plan', 'FIVE_TWENTY_NINE'],
     ['Individual Brokerage -####', 'TAXABLE'],
     ['Individual - TOD', 'TAXABLE'],
     ['Joint WROS', 'TAXABLE'],
+    ['Individual Retirement Account', 'TRADITIONAL_IRA'],
+    ['Roth Individual Retirement Account', 'ROTH_IRA'],
+    ['Inherited IRA', 'TRADITIONAL_IRA'],
+    ['IRA', 'TRADITIONAL_IRA'],
+    ['My IRA', 'TRADITIONAL_IRA'],
+    ['Rollover Ira', 'TRADITIONAL_IRA'],
   ] as const)('%s → %s', (name, type) => {
     expect(suggestAccountType(name)).toBe(type);
   });
 
-  it.each(['', null, undefined, '12345678', 'My account', 'Miranda'])('gives no suggestion for %j', name => {
+  // A broker's masked account number must not be read as a type (PR 381 review).
+  it.each([
+    ['Individual ...529', 'TAXABLE'],
+    ['Roth Contributory IRA ...529', 'ROTH_IRA'],
+    ['Individual XXXX0529', 'TAXABLE'],
+    ['Joint Tenant ****4529', 'TAXABLE'],
+    ['Brokerage (529)', 'TAXABLE'],
+    ['Rollover IRA 401', 'TRADITIONAL_IRA'],
+  ] as const)('ignores the account number in %s', (name, type) => {
+    expect(suggestAccountType(name)).toBe(type);
+  });
+
+  it.each([
+    '', null, undefined, '12345678', 'My account', 'Miranda',
+    'Roth 401k', 'Roth 401(k)', 'Roth 403(b)',
+    'Non-Roth after tax', 'Coverdell Education Savings', 'Education Savings Account (ESA)',
+    'Ira', 'Ira Smith', "Ira's account", '...529', 'Account 529',
+  ])('gives no suggestion for %j', name => {
     expect(suggestAccountType(name)).toBeNull();
   });
 });

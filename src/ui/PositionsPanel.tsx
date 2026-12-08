@@ -129,6 +129,12 @@ function mergePositions(existing: Position[], incoming: Position[], accountId: s
 
 const plural = (n: number, word: string) => `${n} ${word}${n !== 1 ? 's' : ''}`;
 
+/** The file's name for an account points at a different account type than `account` has. */
+function typeDisagrees(label: string, account: Account): boolean {
+  const guess = suggestAccountType(label);
+  return guess !== null && guess !== account.type;
+}
+
 // What confirming an import does to one account: an import replaces every row
 // the account has (#304), so say so before the user confirms.
 function replaceSummary(existing: number, incoming: number, accountName: string): string {
@@ -335,13 +341,17 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
         initMapping[g.key] = matches[0].id;
       } else if (matches.length > 1) {
         initMapping[g.key] = '';
-      } else if (found.length === 1 && sameInstitution.length === 1) {
+      } else if (found.length === 1 && sameInstitution.length === 1 && !typeDisagrees(g.label, sameInstitution[0])) {
         // A lone account in the file and a lone account at that institution:
-        // almost certainly a re-import of the same account.
+        // almost certainly a re-import of the same account, unless the file's
+        // name says it is another kind of account.
         initMapping[g.key] = sameInstitution[0].id;
       } else {
-        // No account like it yet: offer to create one (#354).
-        initMapping[g.key] = canCreate ? NEW : '';
+        // Offer to create one (#354) only when there is no account at this
+        // institution yet. Where there is, this may be one of them under the
+        // broker's name for it, and a default of "new" would duplicate it in
+        // one click: the user chooses.
+        initMapping[g.key] = canCreate && sameInstitution.length === 0 ? NEW : '';
       }
     }
     // Two file accounts may feed one app account (they are combined, #234),
@@ -451,7 +461,17 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
   // A new account needs a name and a type the user has seen (#354).
   const draftsIncomplete = mappedGroups.some(g =>
     mapping[g.key] === NEW && !(drafts[g.key]?.name.trim() && drafts[g.key]?.type));
-  const importBlocked = mappedGroups.length === 0 || emptyMapped.size > 0 || combineUnconfirmed || draftsIncomplete;
+  // A new account may not take the name of an account that exists, or of another
+  // new one: two accounts with one name can't be told apart anywhere else.
+  const nameKey = (name: string | undefined) => (name ?? '').trim().toLowerCase();
+  const newNames = mappedGroups.filter(g => mapping[g.key] === NEW).map(g => nameKey(drafts[g.key]?.name));
+  const nameTaken = new Set(mappedGroups.filter(g => {
+    const n = nameKey(drafts[g.key]?.name);
+    return mapping[g.key] === NEW && n !== ''
+      && (accounts.some(a => nameKey(a.name) === n) || newNames.indexOf(n) !== newNames.lastIndexOf(n));
+  }).map(g => g.key));
+  const importBlocked = mappedGroups.length === 0 || emptyMapped.size > 0 || combineUnconfirmed
+    || draftsIncomplete || nameTaken.size > 0;
 
   function confirmImport() {
     if (!groups || importBlocked) return;
@@ -463,8 +483,6 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
     const created: Account[] = [];
     for (const g of mappedGroups) {
       const d = drafts[g.key];
-      // The id is fixed per draft, so confirming again (after a question was
-      // declined, say) reuses the account instead of adding a second one.
       if (mapping[g.key] !== NEW || !d || !d.type || accounts.some(a => a.id === d.id)) continue;
       created.push(buildNewAccount({
         id: d.id, name: d.name, institution: institutionForFormat(fileFormat), type: d.type,
@@ -474,8 +492,13 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
     for (const [appId, { rows }] of importTargets) {
       updated = mergePositions(updated, rows.map(p => ({ ...p, lastUpdatedAt: stampedAt })), appId);
     }
-    if (created.length > 0) addAccounts?.(created);
-    save(updated, resetImport);
+    // The accounts are created only once the positions are accepted. If the save
+    // stops to ask a question and the answer is no, nothing is left behind, and a
+    // later confirm builds the accounts from the drafts as they are then.
+    save(updated, () => {
+      if (created.length > 0) addAccounts?.(created);
+      resetImport();
+    });
   }
 
   // Shared add-a-position path (issue #222): both the top-of-page manual-add
@@ -805,6 +828,12 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
                         Choose the account type: it decides which asset classes belong here.
                       </p>
                     )}
+                    {nameTaken.has(g.key) && !emptyMapped.has(g.key) && (
+                      <p role="alert" className="basis-full m-0 text-right text-xs text-warn">
+                        Another account is already called {draft?.name.trim()}. If this is that
+                        account, choose it in the list instead; otherwise give this one a different name.
+                      </p>
+                    )}
                     {emptyMapped.has(g.key) && (
                       <p role="alert" className="basis-full text-xs text-danger">
                         {target === NEW
@@ -848,7 +877,9 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
               <ul className="text-xs text-muted-1 space-y-0.5">
                 {[...importTargets].map(([id, { rows }]) => (
                   <li key={id}>
-                    {replaceSummary(countIn(id), rows.length, targetName(id))}
+                    {accounts.some(a => a.id === id)
+                      ? replaceSummary(countIn(id), rows.length, targetName(id))
+                      : `Creates new account ${targetName(id)} with ${plural(rows.length, 'position')}.`}
                   </li>
                 ))}
               </ul>
