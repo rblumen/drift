@@ -37,11 +37,17 @@ async function render(o: Opt = {}) {
     data: { holdings: [], accounts: [{ ...a, accountId: o.mapped ?? null }, ...(o.alsoFeeding ?? []).map(x => ({ ...x, accountId: o.mapped ?? null }))] },
   };
   await act(async () => root.render(
-    <LinkedAccountsCard
-      linking={linking} linked={linked} portfolioId="p1" now={NOW}
-      accounts={[{ id: 'roth', name: 'Roth', institution: 'X', type: 'ROTH_IRA' }]}
-      positions={o.positions ?? []} synced={new Set(o.synced ?? [])} autoSync setAutoSync={setAutoSync} removeOldRows={removeOldRows}
-    />,
+    // Both halves of linking (#378): the "Link a brokerage" source, then the Connections card.
+    <>
+      {(['add', 'connections'] as const).map(view => (
+        <LinkedAccountsCard
+          key={view} view={view}
+          linking={linking} linked={linked} portfolioId="p1" now={NOW}
+          accounts={[{ id: 'roth', name: 'Roth', institution: 'X', type: 'ROTH_IRA' }]}
+          positions={o.positions ?? []} synced={new Set(o.synced ?? [])} autoSync setAutoSync={setAutoSync} removeOldRows={removeOldRows}
+        />
+      ))}
+    </>,
   ));
 }
 const button = (t: string) => [...box.querySelectorAll('button')].find(b => b.textContent === t)!;
@@ -73,8 +79,8 @@ describe('LinkedAccountsCard', () => {
   it('linking over manual rows says they will be replaced', async () => {
     await render({ positions: [{ accountId: 'roth', ticker: 'A', marketValue: 1 }] });
     await choose(/Account for/, 'roth');
-    expect(box.textContent).toMatch(/The 1 row in this account will be replaced by the synced positions, even if it is newer. Locks are kept, and a backup is kept in this browser./);
-    await click('Replace rows and link');
+    expect(box.textContent).toMatch(/Replaces 1 position in Roth with the synced positions, even if it is newer. Locks are kept, and a backup is kept in this browser./);
+    await click('Replace positions and link');
     expect(fns.use).toHaveBeenCalledWith(expect.objectContaining({ id: 'l1' }), { kind: 'existing', accountId: 'roth' });
   });
 

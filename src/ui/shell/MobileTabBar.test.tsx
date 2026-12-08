@@ -61,7 +61,7 @@ describe('MobileTabBar keyboard navigation (#344)', () => {
   it('ArrowRight wraps from the last tab to the first; Home returns to the first', async () => {
     await render();
     await press(tabs()[0], 'End');
-    await press(tabs()[5], 'ArrowRight');
+    await press(tabs()[4], 'ArrowRight');
     expect(selectedId()).toBe('mtab-overview');
     await press(tabs()[0], 'ArrowRight');
     await press(tabs()[1], 'Home');

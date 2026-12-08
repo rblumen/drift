@@ -257,7 +257,7 @@ Tracked in #286. Decisions (2026-12-01): SnapTrade stays **production-only** (D1
 |---|---|
 | 👤 | SnapTrade Personal key into Vercel env vars for **Production only**, plus `SNAPTRADE_MODE=personal` and `SNAPTRADE_PERSONAL_OWNER` (checklist 11) |
 | 🤖 | `api/v1/snaptrade/*` with sync leases, the time budget, `sync_runs` logging (§6); Personal-key mode with the single linking owner (§6.4); Commercial mode deferred to M9 (#286) |
-| 🤖 | Positions tab "Linked accounts": connect, assign, sync, mapping, auto-sync on open, connection list, reconnect (§5.5) |
+| 🤖 | Accounts screen (was the Positions tab; #355) "Linked accounts": connect, assign, sync, mapping, auto-sync on open, connection list, reconnect (§5.5) |
 | 🤖 | Engine input switches to `composePositions(state, linked)` |
 | 🤖 | Handler tests with mocked SnapTrade, including a killed sync and lease expiry |
 | 👤 | End to end in production with your real brokerages |
