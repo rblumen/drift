@@ -11,7 +11,7 @@
 -->
 <script type="application/json" id="roadmap-data">
 {
-  "updated": "2026-12-06",
+  "updated": "2026-12-07",
   "repo": "https://github.com/rblumen/drift",
   "goal": "Drift v1.0: sign-in, cross-device sync, brokerage linking and shared households, while guest mode keeps working with no signup.",
   "phases": [
@@ -111,6 +111,7 @@
       "summary": "Only if Gate 3 says go: pick the aggregator on real prices, Commercial mode, consent step, billing if paid." }
   ],
   "planChanges": [
+    { "date": "2026-12-07", "text": "Code audit: security, engine and data-safety fixes merged. Spec changes: an owner deleting their account is warned and can transfer the household first (R8.4); sign-in needs a live session; maintainer reads go through a logged path (D22); a session ending clears this browser's copy of the account; an empty sync no longer removes manual rows." },
     { "date": "2026-12-03", "text": "M5: the newest positions win per account, synced or manual; changing synced ones asks first. Linking adds an unlink choice and a scheduled or on-demand sync setting." },
     { "date": "2026-12-02", "text": "M5: after an independent review, only the server writes synced brokerage rows, through three narrow database functions (D18 amended)." },
     { "date": "2026-12-01", "text": "M5 planned in #286: SnapTrade stays production-only (previews have linking off), duplicate-account suggestions move to M5b with households, and commercial mode waits for M9." },
