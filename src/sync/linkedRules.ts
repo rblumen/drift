@@ -99,7 +99,7 @@ export function unlinkState(state: AppState, ids: ReadonlySet<string>, shown: Po
     ...state,
     accounts: state.accounts.filter(a => !ids.has(a.id)),
     positions,
-    linkedPositionOverrides: Object.fromEntries(Object.entries(state.linkedPositionOverrides ?? {})
+    linkedPositionOverrides: Object.fromEntries(Object.entries(state.linkedPositionOverrides)
       .filter(([key]) => ![...ids].some(id => key.startsWith(linkedOverrideKey(id, ''))))),
   };
 }

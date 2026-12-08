@@ -69,6 +69,78 @@ describe('parseAppState', () => {
   });
 });
 
+// ─── Old saves missing optional fields (#341) ────────────────────────────────
+
+describe('an old save missing optional fields', () => {
+  // A save from before these fields existed: only what was required then.
+  function oldSave() {
+    const {
+      toleranceRel: _r, rebalanceTargetFraction: _f, preferTaxAdvantagedRebalance: _t, preferCompositeBuys: _c,
+      ...strategy
+    } = DEFAULT_STRATEGY;
+    return {
+      version: 1,
+      accounts: [{ id: 'a1', name: 'Acct', institution: 'Schwab', type: 'TAXABLE' }],
+      positions: [{ accountId: 'a1', ticker: 'VTI', marketValue: 100 }],
+      strategy,
+      tickerOverrides: {},
+    };
+  }
+
+  beforeEach(() => { clearState(); });
+
+  it('loads each missing field with the value it has always meant', () => {
+    localStorage.setItem('rebalancer-v1', JSON.stringify(oldSave()));
+    const { state } = loadState()!;
+    expect(state.strategy.toleranceRel).toBe(0.25);
+    expect(state.strategy.rebalanceTargetFraction).toBe(0.5);
+    expect(state.strategy.preferTaxAdvantagedRebalance).toBe(true);
+    expect(state.strategy.preferCompositeBuys).toBe(true);
+    expect(state.decompositions).toEqual({});
+    expect(state.freeCash).toBe(0);
+    expect(state.plannedWithdrawal).toBe(0);
+    expect(state.reminder).toEqual({});
+    expect(state.linkedPositionOverrides).toEqual({});
+    expect(state.people).toEqual([]);
+    // Absent still means automatic syncs on; no default is filled in for it.
+    expect(state.linking).toBeUndefined();
+  });
+
+  it('the defaults match DEFAULT_STRATEGY', () => {
+    localStorage.setItem('rebalancer-v1', JSON.stringify(oldSave()));
+    const s = loadState()!.state.strategy;
+    expect(s.toleranceRel).toBe(DEFAULT_STRATEGY.toleranceRel);
+    expect(s.rebalanceTargetFraction).toBe(DEFAULT_STRATEGY.rebalanceTargetFraction);
+    expect(s.preferTaxAdvantagedRebalance).toBe(DEFAULT_STRATEGY.preferTaxAdvantagedRebalance);
+    expect(s.preferCompositeBuys).toBe(DEFAULT_STRATEGY.preferCompositeBuys);
+  });
+
+  it('keeps a saved value rather than the default', () => {
+    const old = oldSave();
+    localStorage.setItem('rebalancer-v1', JSON.stringify({
+      ...old,
+      strategy: { ...old.strategy, toleranceRel: 0.1, rebalanceTargetFraction: 1, preferTaxAdvantagedRebalance: false, preferCompositeBuys: false },
+    }));
+    const s = loadState()!.state.strategy;
+    expect(s.toleranceRel).toBe(0.1);
+    expect(s.rebalanceTargetFraction).toBe(1);
+    expect(s.preferTaxAdvantagedRebalance).toBe(false);
+    expect(s.preferCompositeBuys).toBe(false);
+  });
+
+  it('saves once with the defaults filled in, and is then stable', () => {
+    localStorage.setItem('rebalancer-v1', JSON.stringify(oldSave()));
+    const first = buildState(loadState()!.state);
+    expect(saveState(first)).toBe('ok');
+    const stored = localStorage.getItem('rebalancer-v1');
+    const rev = localStorage.getItem('rebalancer-v1-rev');
+    const again = buildState(loadState()!.state);
+    expect(JSON.stringify(again)).toBe(stored);
+    expect(saveState(again)).toBe('ok');
+    expect(localStorage.getItem('rebalancer-v1-rev')).toBe(rev);
+  });
+});
+
 // ─── localStorage round-trip ──────────────────────────────────────────────────
 
 // jsdom provides a localStorage stub in the test environment.
