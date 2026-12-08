@@ -36,14 +36,36 @@ describe('#323: unreadable saved state', () => {
 });
 
 describe('#332: a save from another tab', () => {
-  it('shows the out-of-date banner when another tab saves something different', async () => {
-    saveState(buildState({ accounts: [{ id: 'a1', name: 'Sample', institution: 'X', type: 'TAXABLE' }], positions: [], strategy: DEFAULT_STRATEGY, tickerOverrides: {} }));
+  const acct = (id: string, name: string) => ({ id, name, institution: 'X', type: 'TAXABLE' as const });
+  const stateWith = (...accounts: ReturnType<typeof acct>[]) =>
+    buildState({ accounts, positions: [], strategy: DEFAULT_STRATEGY, tickerOverrides: {} });
+
+  /** Another tab writes; storage events fire only in the other tabs. */
+  async function otherTabSaves(state: ReturnType<typeof stateWith>, rev: string) {
+    localStorage.setItem('rebalancer-v1', JSON.stringify(state));
+    localStorage.setItem('rebalancer-v1-rev', rev);
+    await act(async () => { window.dispatchEvent(new StorageEvent('storage', { key: 'rebalancer-v1' })); });
+  }
+
+  it('takes the save from the other tab quietly when this tab has nothing unsaved', async () => {
+    saveState(stateWith(acct('a1', 'Sample')));
     await renderApp();
+    await otherTabSaves(stateWith(acct('a2', 'Other')), 'other-tab');
     expect(container.textContent).not.toContain('OUT OF DATE');
-    // Another tab writes; storage events fire only in the other tabs.
-    localStorage.setItem('rebalancer-v1', JSON.stringify(
-      buildState({ accounts: [{ id: 'a2', name: 'Other', institution: 'X', type: 'TAXABLE' }], positions: [], strategy: DEFAULT_STRATEGY, tickerOverrides: {} }),
-    ));
+    // The tab now works from the other tab's state and has not written over it.
+    expect(JSON.parse(localStorage.getItem('rebalancer-v1')!).accounts.map((a: { name: string }) => a.name)).toEqual(['Other']);
+    expect(localStorage.getItem('rebalancer-v1-rev')).toBe('other-tab');
+
+    // And it keeps following: a second save from the other tab is taken too.
+    await otherTabSaves(stateWith(acct('a2', 'Other'), acct('a3', 'Third')), 'other-tab-2');
+    expect(container.textContent).not.toContain('OUT OF DATE');
+    expect(localStorage.getItem('rebalancer-v1-rev')).toBe('other-tab-2');
+  });
+
+  it('shows the banner when the other tab cleared or wrote something unreadable', async () => {
+    saveState(stateWith(acct('a1', 'Sample')));
+    await renderApp();
+    localStorage.setItem('rebalancer-v1', '{not json');
     localStorage.setItem('rebalancer-v1-rev', 'other-tab');
     await act(async () => { window.dispatchEvent(new StorageEvent('storage', { key: 'rebalancer-v1' })); });
     expect(container.textContent).toContain('OUT OF DATE');

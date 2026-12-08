@@ -336,6 +336,23 @@ describe('two-tab save guard (#332)', () => {
     expect(a.saveState(a.buildState({ accounts: state.accounts, positions: [], strategy: DEFAULT_STRATEGY, tickerOverrides: {}, decompositions: {}, freeCash: 7 }))).toBe('ok');
   });
 
+  it('knows whether a tab holds changes that are not in storage', async () => {
+    const a = await openTab();
+    const b = await openTab();
+    const mk = (cash: number) => b.buildState({ accounts: [], positions: [], strategy: DEFAULT_STRATEGY, tickerOverrides: {}, decompositions: {}, freeCash: cash });
+    // Saved: nothing unsaved, so another tab's newer save can be taken as it is.
+    expect(b.saveState(mk(1))).toBe('ok');
+    expect(b.hasUnsavedEdits(mk(1))).toBe(false);
+    // The other tab saves; this tab has still changed nothing.
+    a.loadState();
+    a.acknowledgeRevision();
+    a.saveState(a.buildState({ accounts: [], positions: [], strategy: DEFAULT_STRATEGY, tickerOverrides: {}, decompositions: {}, freeCash: 2 }));
+    expect(b.hasUnsavedEdits(mk(1))).toBe(false);
+    // An edit made while out of date is refused, so it exists only in this tab.
+    expect(b.saveState(mk(3))).toBe('conflict');
+    expect(b.hasUnsavedEdits(mk(3))).toBe(true);
+  });
+
   it('a stale tab holding the same state as storage is not in conflict', async () => {
     const a = await openTab();
     const b = await openTab();

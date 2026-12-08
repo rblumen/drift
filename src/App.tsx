@@ -25,7 +25,7 @@ import { AppFooter, ContextBar, MobileHeader, MobileTabBar, TABS, type Tab } fro
 import {
   buildState, clearState, DEFAULT_APP_STATE, saveJson, loadJson,
   loadState, saveState, saveIntervalBackup, savePinnedBackup, type AppState,
-  acknowledgeRevision, isStateStale, isForeignSaveEvent, stateMatchesStored,
+  acknowledgeRevision, isStateStale, isForeignSaveEvent, stateMatchesStored, hasUnsavedEdits, noteSavedState,
   hasUnreadableState, downloadUnreadableState, discardUnreadableState,
 } from './store';
 import { appStateSchema } from './ingest/schema';
@@ -73,6 +73,7 @@ export default function App() {
   // locks on linked accounts' positions (#286); it is carried through so a save
   // never drops overrides that came in with a loaded file.
   const portfolio = usePortfolioState(saved);
+  const replaceState = portfolio.replace;
   const {
     setAccounts, setPositions, setStrategy, setTickerOverrides, setDecompositions, setFreeCash,
     setPlannedWithdrawal, setReminder, setPeople, setLinkedPositionOverrides, setLinking,
@@ -268,7 +269,13 @@ export default function App() {
   const didMountRef = useRef(false);
 
   useEffect(() => {
-    if (!didMountRef.current) { didMountRef.current = true; return; }
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      // Nothing is written on mount, but what was just loaded is this tab's saved
+      // baseline: until it is edited, the tab has nothing unsaved (#332).
+      if (!isDemoMode) noteSavedState(buildState(state));
+      return;
+    }
     // Demo state must never reach the primary save slot — the banner promises
     // "Your saved data is untouched" (#112). Persistence resumes when the user
     // exits demo mode (the banner dismiss restores the saved portfolio; Load /
@@ -301,21 +308,36 @@ export default function App() {
     return () => clearInterval(id);
   }, []);
 
-  // Another tab saved: pause this tab's autosave and ask, rather than overwrite it (#332).
+  // Another tab saved (#332). A tab with nothing unsaved takes the newer state
+  // quietly; one with its own unsaved changes pauses autosave and asks, rather
+  // than overwrite either side.
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (!isForeignSaveEvent(e)) return;
       const s = stateRef.current;
+      const mine = buildState(s.state);
       // The other tab saved what this tab already has: nothing to resolve.
-      if (stateMatchesStored(buildState(s.state))) {
+      if (stateMatchesStored(mine)) {
         acknowledgeRevision();
         return;
+      }
+      // Demo mode suspends saving, so its state is never "unsaved work" to keep
+      // or replace here; leaving the demo loads the saved portfolio anyway.
+      if (!s.isDemoMode && !isLeavingAccount() && !hasUnsavedEdits(mine)) {
+        const loaded = loadState();
+        // Only a readable primary save is adopted. A cleared or unreadable one
+        // falls through to the banner so the person decides.
+        if (loaded?.source === 'primary') {
+          acknowledgeRevision();
+          replaceState(loaded.state);
+          return;
+        }
       }
       setStaleTab(true);
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, []);
+  }, [replaceState]);
 
   function keepThisTabsVersion() {
     acknowledgeRevision();

@@ -100,6 +100,24 @@ export function isStateStale(): boolean {
   return current !== null && current !== knownRevision;
 }
 
+// What this tab last wrote (or loaded at startup), serialized. Autosave runs on every change, so the
+// tab's current state differs from it only when a save was refused (the tab was
+// already out of date) or saving is suspended.
+let lastWrittenJson: string | null = null;
+
+/**
+ * True when this tab holds changes that are not in storage. A tab with none can
+ * take another tab's newer save without losing anything (#332).
+ */
+export function hasUnsavedEdits(state: AppState): boolean {
+  return JSON.stringify(state) !== lastWrittenJson;
+}
+
+/** Record the state this tab loaded at startup as its saved baseline. */
+export function noteSavedState(state: AppState): void {
+  lastWrittenJson = JSON.stringify(state);
+}
+
 function matchesStored(json: string): boolean {
   try { return localStorage.getItem(STORAGE_KEY) === json; } catch { return false; }
 }
@@ -119,13 +137,14 @@ export function saveState(state: AppState): 'ok' | 'conflict' {
   // Nothing to write: storage already holds exactly this. Not a conflict either, and
   // no new revision, so a tab that merely opened (or received the same synced state)
   // never marks the others out of date.
-  if (matchesStored(json)) { knownRevision = readRevision(); return 'ok'; }
+  if (matchesStored(json)) { knownRevision = readRevision(); lastWrittenJson = json; return 'ok'; }
   if (isStateStale()) return 'conflict';
   try {
     const rev = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     localStorage.setItem(STORAGE_KEY, json);
     localStorage.setItem(REVISION_KEY, rev);
     knownRevision = rev;
+    lastWrittenJson = json;
   } catch {
     // QuotaExceededError or SecurityError in private-browsing mode — ignore.
   }
