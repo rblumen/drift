@@ -12,3 +12,7 @@ export class HttpError extends Error {
     this.name = 'HttpError';
   }
 }
+
+/** The one 400 every route uses for a malformed or invalid request. The code is
+ *  fixed and names no field, so it leaks nothing about the input. */
+export const badRequest = () => new HttpError(400, 'invalid_request');

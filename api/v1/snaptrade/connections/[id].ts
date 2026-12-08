@@ -24,7 +24,7 @@
 //            403 linking_unavailable / mfa_required | 429 rate_limited (20 per 10 minutes per user) |
 //            502/503 snaptrade_* | 503 db_unavailable / rate_limit_unavailable.
 
-import { HttpError } from '../../../_lib/errors.js';
+import { badRequest } from '../../../_lib/errors.js';
 import { handler, json, type RequestContext } from '../../../_lib/handler.js';
 import { defaultLinkingDeps, LINKING_RATE_RULES, linkingContext, type LinkingContext, type LinkingDeps } from '../../../_lib/linking.js';
 import { CONNECTION_ID } from '../../../_lib/snaptrade.js';
@@ -39,7 +39,7 @@ export function connectionIdFrom(request: Request): string {
   } catch {
     // Malformed percent-encoding: falls through to 400.
   }
-  if (!CONNECTION_ID.test(id)) throw new HttpError(400, 'invalid_request');
+  if (!CONNECTION_ID.test(id)) throw badRequest();
   return id;
 }
 

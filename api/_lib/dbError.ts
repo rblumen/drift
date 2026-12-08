@@ -1,6 +1,6 @@
 // Postgres / PostgREST errors as HttpErrors with fixed codes (no database text).
 
-import { HttpError } from './errors.js';
+import { badRequest, HttpError } from './errors.js';
 
 export function dbError(error: { code?: string; message?: string } | null): HttpError {
   // begin_sync: the caller's previous sync started too recently (20261207121100).
@@ -17,7 +17,7 @@ export function dbError(error: { code?: string; message?: string } | null): Http
   }
   // Bad input: our own validation (22023) or a value Postgres can't read.
   if (error?.code === '22023' || error?.code === '22007' || error?.code === '22008') {
-    return new HttpError(400, 'invalid_request');
+    return badRequest();
   }
   return new HttpError(503, 'db_unavailable');
 }
