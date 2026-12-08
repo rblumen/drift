@@ -22,7 +22,7 @@ export function lastEditedText(edited: LastEdited | null, now?: Date): string | 
 
 type Tone = 'ok' | 'busy' | 'warn';
 
-export function badgeFor(snap: SyncSnapshot): { label: string; tone: Tone; detail: string } {
+function badgeFor(snap: SyncSnapshot): { label: string; tone: Tone; detail: string } {
   switch (snap.status) {
     case 'starting':
       return { label: 'Connecting…', tone: 'busy', detail: 'Loading your synced portfolio.' };

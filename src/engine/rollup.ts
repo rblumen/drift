@@ -3,7 +3,7 @@ import type { ClassifyFn } from './classify';
 import { CLASS_HIERARCHY } from './hierarchy';
 import { zeroByClass } from './utils';
 
-export interface RollupResult {
+interface RollupResult {
   // Only mapped positions + newCash. Unmapped positions are excluded so they
   // don't distort target sizes. The UNMAPPED_HOLDING flag alerts the user.
   householdValue: number;

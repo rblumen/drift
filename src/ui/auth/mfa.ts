@@ -4,7 +4,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 /** The one host served by the production Supabase project. */
-export const PRODUCTION_HOST = 'drift.bayleaflabs.com';
+const PRODUCTION_HOST = 'drift.bayleaflabs.com';
 
 /**
  * The name an authenticator app shows for this account. Without one, Supabase

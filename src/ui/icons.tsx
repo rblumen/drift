@@ -223,19 +223,6 @@ export function IconReport(props: IconProps) {
   );
 }
 
-// ── External link (↗) ─────────────────────────────────────────────────────────
-
-export function IconExternal(props: IconProps) {
-  // Kit "external" — box with an arrow leaving the top-right.
-  return (
-    <svg {...svgProps(props)}>
-      <path d="M5.8 3H3v8h8V8.2" {...STROKE} strokeWidth={1.3} />
-      <path d="M8.6 2.4h3v3" {...STROKE} strokeWidth={1.3} />
-      <path d="M11.4 2.6L6.8 7.2" {...STROKE} strokeWidth={1.3} />
-    </svg>
-  );
-}
-
 // ── Ko-fi / support (☕) ───────────────────────────────────────────────────────
 
 export function IconCoffee(props: IconProps) {

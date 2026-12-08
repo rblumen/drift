@@ -178,7 +178,7 @@ export const strategySchema = z.preprocess(migrateStrategyTargets, z.object({
   }).optional(),
 }));
 
-export const portfolioSchema = z.object({
+const portfolioSchema = z.object({
   accounts:  z.array(accountSchema),
   positions: z.array(positionSchema),
 });
@@ -199,20 +199,20 @@ export function parsePortfolio(raw: unknown): { accounts: Account[]; positions: 
 }
 
 // A single fund's asset-class breakdown: { US_LARGE_CAP: 0.54, FIXED_INCOME: 0.09, … }
-export const fundDecompositionSchema = z.record(
+const fundDecompositionSchema = z.record(
   z.enum(ASSET_CLASSES),
   z.number().min(0).max(1),
 );
 
 // The full decompositions map stored in AppState: ticker → FundDecomposition
-export const decompositionsSchema = z.record(z.string(), fundDecompositionSchema);
+const decompositionsSchema = z.record(z.string(), fundDecompositionSchema);
 
 // Next-rebalance reminder. All fields optional so old saves remain valid.
 //   - nextDueAt: unix ms — the date the user picked for their next rebalance.
 //   - intervalMonths: when present, "Mark as rebalanced" advances nextDueAt by
 //     this many months from today. Absent = one-shot reminder.
 //   - lastRebalancedAt: unix ms when the user last clicked "Mark as rebalanced".
-export const reminderSchema = z.object({
+const reminderSchema = z.object({
   nextDueAt:        z.number().int().positive().optional(),
   intervalMonths:   z.number().int().min(1).max(120).optional(),
   lastRebalancedAt: z.number().int().positive().optional(),
@@ -221,13 +221,13 @@ export const reminderSchema = z.object({
 export type Reminder = z.infer<typeof reminderSchema>;
 
 // A person an account can be labelled with ("Alex", "Sam"). Never an access control.
-export const personSchema = z.object({
+const personSchema = z.object({
   id:   z.string(),
   name: z.string(),
 });
 export type Person = z.infer<typeof personSchema>;
 
-export const linkedPositionOverrideSchema = z.object({ locked: z.boolean() });
+const linkedPositionOverrideSchema = z.object({ locked: z.boolean() });
 export type LinkedPositionOverride = z.infer<typeof linkedPositionOverrideSchema>;
 
 // Full persisted app state — used for localStorage and JSON file export/import.
@@ -266,12 +266,6 @@ export function parseAppState(raw: unknown): AppState {
 }
 
 // Safe variants — return { ok, data } | { ok, error } without throwing.
-export function safeParsePosition(raw: unknown):
-  | { ok: true; data: Position }
-  | { ok: false; error: string } {
-  const r = positionSchema.safeParse(raw);
-  return r.success ? { ok: true, data: r.data as Position } : { ok: false, error: r.error.message };
-}
 export function safeParseStrategy(raw: unknown):
   | { ok: true; data: Strategy }
   | { ok: false; error: string } {

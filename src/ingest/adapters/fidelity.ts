@@ -85,7 +85,7 @@ export function parseFidelityCsv(csvText: string, accountId: string): CsvParseRe
 // the raw Fidelity account numbers (e.g. "X12-345678"); each position's
 // `accountId` is that number as a placeholder until the caller remaps it.
 export type FidelityDiscoveredAccount = DiscoveredAccount;
-export type FidelityMultiResult       = MultiAccountResult;
+type FidelityMultiResult       = MultiAccountResult;
 
 export function parseFidelityMultiCsv(csvText: string): FidelityMultiResult {
   return parseCsvMultiByAccount(csvText, {

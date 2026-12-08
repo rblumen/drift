@@ -53,7 +53,7 @@ function foldLine(line: string): string {
   return parts.join('\r\n ');
 }
 
-export interface BuildReminderIcsOptions {
+interface BuildReminderIcsOptions {
   /** Reminder date (local time interpreted as the all-day date). */
   date: Date;
   /** Stable UID for the event. Reusing the same UID lets calendar apps update

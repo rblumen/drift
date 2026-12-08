@@ -77,7 +77,7 @@ src/
 │   ├── csv.ts                # generic CSV parser with column mapping
 │   ├── detect.ts              # content-based format detection — picks the right adapter from a CSV's header
 │   ├── ingest.test.ts
-│   └── adapters/              # schwab.ts, fidelity.ts, empower.ts, vanguard.ts, etrade.ts, merrill.ts, plaid.ts (stub)
+│   └── adapters/              # schwab.ts, fidelity.ts, empower.ts, vanguard.ts, etrade.ts, merrill.ts
 ├── ui/                        # React components; depends on engine, never the reverse
 │   ├── LandingPage.tsx         # marketing / home screen shown before the tab shell
 │   ├── AccountsPanel.tsx
@@ -91,7 +91,6 @@ src/
 │   ├── DonutChart.tsx          # concentric donut (before/after by account type)
 │   ├── PieChart.tsx            # shared pie chart primitive
 │   ├── WeightPie.tsx           # asset-class allocation pie
-│   ├── AllocationPlot.tsx      # diversification/aggressiveness scatter plot
 │   ├── StackedBars.tsx         # asset class × account type stacked bars
 │   ├── HelpBox.tsx             # contextual help tooltips
 │   ├── Logo.tsx                # Drift mark + wordmark

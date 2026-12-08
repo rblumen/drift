@@ -7,7 +7,7 @@ import type { SyncMeta } from '../syncMeta';
 import type { AppState } from '../../ingest/schema';
 import type { FakeSupabase, FakeClientHandle } from './fakeSupabase';
 
-export interface Device {
+interface Device {
   store: RemoteStore;
   net: FakeClientHandle;
   state: () => AppState;

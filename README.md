@@ -271,7 +271,6 @@ src/
     ├── ResultsPanel.tsx
     ├── ReminderPanel.tsx    # next-rebalance reminder (calendar links + .ics)
     ├── HowItWorksDrawer.tsx
-    ├── AllocationPlot.tsx   # diversification/aggressiveness plot
     └── HelpBox.tsx          # reusable collapsible help section
 ```
 

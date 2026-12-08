@@ -9,7 +9,7 @@ import { AuthShell } from '../auth/AuthShell';
 import { navigate } from '../../routes';
 
 /** Keep in step with HEARD_FROM in api/v1/waitlist.ts. */
-export const HEARD_FROM_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
+const HEARD_FROM_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
   { value: 'search', label: 'Web search' },
   { value: 'reddit', label: 'Reddit' },
   { value: 'bogleheads', label: 'Bogleheads forum' },

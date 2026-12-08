@@ -155,6 +155,4 @@ export const scenarioSchema = z
   .strict();
 
 export type Scenario = z.infer<typeof scenarioSchema>;
-export type ExpectedTrade = z.infer<typeof expectedTradeSchema>;
-export type ExpectedResolvedTrade = z.infer<typeof expectedResolvedTradeSchema>;
 export type ExpectedFlag = z.infer<typeof expectedFlagSchema>;

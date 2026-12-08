@@ -15,13 +15,13 @@ import type { SupabaseClient } from '@supabase/supabase-js';
  *  default) so hasStoredSession() can check for it without loading the library. */
 export const AUTH_STORAGE_KEY = 'drift-auth';
 
-export interface SupabaseBrowserConfig {
+interface SupabaseBrowserConfig {
   url: string;
   publishableKey: string;
 }
 
 /** The build's Supabase settings, or null in a guest-only build (no env vars). */
-export function supabaseConfig(
+function supabaseConfig(
   vars: { VITE_SUPABASE_URL?: string; VITE_SUPABASE_PUBLISHABLE_KEY?: string } = import.meta.env,
 ): SupabaseBrowserConfig | null {
   const url = vars.VITE_SUPABASE_URL?.trim();
@@ -40,7 +40,7 @@ export function hasStoredSession(storage: Pick<Storage, 'getItem'> | undefined =
   }
 }
 
-export class SupabaseNotConfiguredError extends Error {
+class SupabaseNotConfiguredError extends Error {
   readonly code = 'supabase_not_configured';
   constructor() {
     super('Sign-in is not available in this build.');
@@ -71,9 +71,4 @@ export function getSupabase(): Promise<SupabaseClient> {
   );
   clientPromise.catch(() => { clientPromise = null; });
   return clientPromise;
-}
-
-/** Tests only: forget the cached client. */
-export function resetSupabaseForTests(): void {
-  clientPromise = null;
 }

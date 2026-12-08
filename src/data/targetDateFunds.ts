@@ -73,7 +73,7 @@ const GENERIC_GLIDE: GlidePoint[] = [
 // Only include tickers verified against fund fact sheets.
 interface KnownEntry { label: string; year: number | null; composition: FundDecomposition; }
 
-export const KNOWN_TARGET_DATE_TICKERS: Record<string, KnownEntry> = {
+const KNOWN_TARGET_DATE_TICKERS: Record<string, KnownEntry> = {
   // Fidelity Freedom Index (confirmed from live portfolio exports)
   'FDKLX': { label: 'Fidelity Freedom Index 2060', year: 2060, composition: { US_TOTAL_MARKET: 0.54, DEVELOPED_INTL: 0.37, FIXED_INCOME: 0.09 } },
   'FFLEX': { label: 'Fidelity Flex Freedom Index 2060', year: 2060, composition: { US_TOTAL_MARKET: 0.54, DEVELOPED_INTL: 0.37, FIXED_INCOME: 0.09 } },
@@ -91,7 +91,7 @@ export const KNOWN_TARGET_DATE_TICKERS: Record<string, KnownEntry> = {
   'VSNVX': { label: 'Vanguard Target Retirement 2065', year: 2065, composition: { US_TOTAL_MARKET: 0.54, DEVELOPED_INTL: 0.36, FIXED_INCOME: 0.10 } },
 };
 
-export interface DetectResult {
+interface DetectResult {
   composition: FundDecomposition;
   /** Human-readable source description shown in the UI. */
   label: string;

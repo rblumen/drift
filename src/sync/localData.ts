@@ -33,7 +33,7 @@ export function registerSaveBeforeSignOut(fn: Saver): () => void {
   return () => { if (saver === fn) saver = null; };
 }
 
-export const SAVE_BEFORE_SIGN_OUT_TIMEOUT_MS = 10_000;
+const SAVE_BEFORE_SIGN_OUT_TIMEOUT_MS = 10_000;
 
 /** Save waiting edits to the account before signing out. True when the account
  *  has everything this browser has (also when there was nothing to save);

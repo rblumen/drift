@@ -17,7 +17,7 @@ const COLOR = /^(#[0-9a-f]{3,8}|[a-z]+)$/i;
 const SAFE_VALUE = /^[-0-9a-z.,\s#()]*$/i;
 
 /** The SVG markup inside a data URI, or null. */
-export function svgFromDataUri(uri: string): string | null {
+function svgFromDataUri(uri: string): string | null {
   const m = /^data:image\/svg\+xml([^,]*),(.*)$/s.exec(uri);
   if (!m) return null;
   try {
@@ -58,7 +58,7 @@ function rebuild(el: Element, key: number, isRoot = false): ReactNode {
 }
 
 /** React elements for a QR-code SVG data URI, or null if it isn't one. */
-export function qrElements(dataUri: string): ReactNode {
+function qrElements(dataUri: string): ReactNode {
   const markup = svgFromDataUri(dataUri);
   if (!markup || typeof DOMParser === 'undefined') return null;
   const doc = new DOMParser().parseFromString(markup, 'image/svg+xml');

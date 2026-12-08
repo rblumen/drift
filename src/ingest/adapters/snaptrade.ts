@@ -21,9 +21,9 @@ import { positionSchema } from '../schema.js';
 export type SnapTradeCurrency = string | { code?: string | null } | null | undefined;
 
 /** A decimal string as SnapTrade sends it ("161.803"); numbers are accepted too. */
-export type SnapTradeDecimal = string | number | null | undefined;
+type SnapTradeDecimal = string | number | null | undefined;
 
-export interface SnapTradeInstrument {
+interface SnapTradeInstrument {
   /** stock, etf, mutualfund, cef, adr, preferred_stock, bond, other, cash, option, … */
   kind?: string | null;
   id?: string | null;
@@ -111,7 +111,7 @@ export interface SnapTradeAccountData {
 // ─── Output: rows for the §4.2 tables ────────────────────────────────────────
 // Columns the server fills itself (`user_id`, `created_at`) are not produced here.
 
-export type BrokerageLoginStatus = 'ok' | 'needs_reauth' | 'error';
+type BrokerageLoginStatus = 'ok' | 'needs_reauth' | 'error';
 
 /** `brokerage_logins` row, minus server-filled `user_id` / `created_at`. */
 export interface BrokerageLoginRow {
@@ -155,7 +155,7 @@ export interface HoldingRow {
   as_of: string;
 }
 
-export interface SnapTradeNormalized {
+interface SnapTradeNormalized {
   logins: BrokerageLoginRow[];
   accounts: LinkedAccountRow[];
   holdings: HoldingRow[];
@@ -169,11 +169,11 @@ export interface SnapTradeNormalized {
 
 // ─── Kinds ───────────────────────────────────────────────────────────────────
 
-export const SUPPORTED_KINDS: ReadonlySet<string> = new Set([
+const SUPPORTED_KINDS: ReadonlySet<string> = new Set([
   'stock', 'etf', 'mutualfund', 'cef', 'adr', 'preferred_stock', 'bond', 'other',
 ]);
 /** Explicitly unsupported in v1 (§6.1). Any kind in neither set is also rejected. */
-export const UNSUPPORTED_KINDS: ReadonlySet<string> = new Set([
+const UNSUPPORTED_KINDS: ReadonlySet<string> = new Set([
   'option', 'future', 'future_option', 'cfd', 'tokenized_asset',
 ]);
 

@@ -25,7 +25,7 @@ export function accountBucket(type: AccountType): PlacementBucket {
   }
 }
 
-export interface PlacementResult {
+interface PlacementResult {
   // targetLocation[accountId][assetClass] = target dollar amount
   targetLocation: Record<string, Record<AssetClass, number>>;
   placementFlags: Flag[];
@@ -33,7 +33,7 @@ export interface PlacementResult {
 
 /** Occupancy context for enriching PLACEMENT_SPILLOVER flags (issue #199).
  *  Optional — without it, spillover flags carry no preferredBucket/occupiedBy. */
-export interface SpilloverContext {
+interface SpilloverContext {
   /** Every household account, including locked ones. A locked account never
    *  appears in the placement list but its balance still fills its bucket. */
   allAccounts: Account[];
