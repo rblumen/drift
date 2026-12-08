@@ -155,8 +155,12 @@ export function useLinking(o: Options): Linking {
           await runSync('manual');
         } else if (latest.current.autoSync
           && autoSyncDue(own.map(a => a.lastSyncedAt), readLastAutoSync(userId), Date.now())) {
+          // Stamped first, so another tab opening now doesn't sync too; put back
+          // when the sync didn't run (offline, a server error, another action
+          // busy), so the next open tries again instead of an hour later (#336).
+          const before = readLastAutoSync(userId);
           writeLastAutoSync(userId, Date.now());
-          await runSync('auto_on_open');
+          if (!(await runSync('auto_on_open'))) writeLastAutoSync(userId, before);
         }
       } catch {
         // Not available here, or unreachable: the screen stays hidden. Stored synced

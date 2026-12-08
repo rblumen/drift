@@ -38,8 +38,12 @@ export function readLastAutoSync(userId: string): number | null {
   }
 }
 
-export function writeLastAutoSync(userId: string, at: number): void {
-  try { globalThis.localStorage?.setItem(autoSyncKey(userId), String(at)); } catch { /* blocked storage */ }
+/** Null removes the stamp. */
+export function writeLastAutoSync(userId: string, at: number | null): void {
+  try {
+    if (at === null) globalThis.localStorage?.removeItem(autoSyncKey(userId));
+    else globalThis.localStorage?.setItem(autoSyncKey(userId), String(at));
+  } catch { /* blocked storage */ }
 }
 
 /** Remove the linked-account IDs and every user's auto-sync time (and the
