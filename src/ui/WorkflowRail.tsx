@@ -1,6 +1,6 @@
 // src/ui/WorkflowRail.tsx — the left workflow rail (#194 stage 2, design section 2a).
 //
-// Replaces the old horizontal tab strip on desktop (md+). Six numbered nav rows
+// Replaces the old horizontal tab strip on desktop (md+). Five numbered nav rows
 // carry the workflow: a step number, the tab label, and a right slot that shows
 // either a green completion check or a count badge (untagged tickers on Classify,
 // resolved trades on Results). Below the nav, a footer holds the account menu
@@ -17,13 +17,13 @@ import { RailPrivacyNote } from './privacyCopy';
 import { IconDownload, IconUpload, IconX, IconCheck, IconInfo } from './icons';
 import { AccountMenu } from './account/AccountMenu';
 
-type RailTab = 'overview' | 'accounts' | 'positions' | 'classify' | 'strategy' | 'results';
+type RailTab = 'overview' | 'accounts' | 'classify' | 'strategy' | 'results';
 
 /** Per-tab derived status the rail renders in the right slot. */
 export interface RailStep {
   id: RailTab;
   label: string;
-  /** Two-digit step number, "01".."06". */
+  /** Two-digit step number, "01".."05". */
   n: string;
   /** Step is complete → green check in the right slot. */
   done: boolean;

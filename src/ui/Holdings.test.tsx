@@ -10,8 +10,21 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { PositionsPanel } from './PositionsPanel';
+import { AccountHoldings, AddHoldings } from './Holdings';
 import type { Account, Position } from '../engine/types';
+
+// The two halves the Accounts screen puts together (#355): the ways to add
+// holdings, then each account's rows.
+function PositionsPanel(props: Parameters<typeof AddHoldings>[0]) {
+  return (
+    <>
+      <AddHoldings {...props} />
+      {props.accounts.map(a => (
+        <AccountHoldings key={a.id} account={a} positions={props.positions} setPositions={props.setPositions} />
+      ))}
+    </>
+  );
+}
 
 (globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -288,7 +301,7 @@ describe('PositionsPanel import: an empty preview cannot empty an account (#304)
     expect(container!.textContent).toContain('Test IRA');
     expect(container!.textContent).toContain('Z91');
     expect(button('Confirm import').disabled).toBe(true);
-    await choose('Map Test IRA to an account', 'a1');
+    await choose('Account for Test IRA', 'a1');
     expect(container!.textContent).toContain('Replaces 2 positions in Brokerage with 1.');
     await act(async () => { button('Confirm import').click(); });
     expect(calls).toHaveLength(1);
@@ -302,11 +315,11 @@ describe('PositionsPanel import: an empty preview cannot empty an account (#304)
       fidRow('Z91', 'Brokerage IRA', '', '$0.00'),        // name matches "Brokerage", but nothing to import
       fidRow('Z92', 'Test Roth', 'FZILX', '$300.00'),
     ));
-    const z91 = container!.querySelector('select[aria-label="Map Brokerage IRA to an account"]') as HTMLSelectElement;
+    const z91 = container!.querySelector('select[aria-label="Account for Brokerage IRA"]') as HTMLSelectElement;
     expect(z91.value).toBe('');
     expect(button('Confirm import').disabled).toBe(false);   // Z92 → Roth by name
 
-    await choose('Map Brokerage IRA to an account', 'a1');
+    await choose('Account for Brokerage IRA', 'a1');
     expect(container!.textContent).toContain('Nothing to import from this account. Importing it would empty Brokerage');
     const confirm = button('Confirm import');
     expect(confirm.disabled).toBe(true);
@@ -326,8 +339,8 @@ describe('PositionsPanel multi-account import: file accounts sharing a target ar
       fidRow('Z92', 'Joint Two', 'FZROX', '$500.00'),
       fidRow('Z92', 'Joint Two', 'FZILX', '$300.00'),
     ));
-    await choose('Map Joint One to an account', 'a1');
-    await choose('Map Joint Two to an account', 'a1');
+    await choose('Account for Joint One', 'a1');
+    await choose('Account for Joint Two', 'a1');
 
     // The count per target is shown before confirming.
     expect(container!.textContent).toContain('Replaces 2 positions in Brokerage with 3.');
@@ -359,8 +372,8 @@ describe('PositionsPanel multi-account import: file accounts sharing a target ar
       fidRow('Z91', 'Joint One', 'FZROX', '$2,000.00'),
       fidRow('Z92', 'Joint Two', 'FZILX', '$300.00'),
     ));
-    await choose('Map Joint One to an account', 'a1');
-    await choose('Map Joint Two to an account', 'a2');
+    await choose('Account for Joint One', 'a1');
+    await choose('Account for Joint Two', 'a2');
     expect(container!.textContent).toContain('Replaces 2 positions in Brokerage with 1.');
     expect(container!.textContent).toContain('Replaces 1 position in Roth with 1.');
     expect(container!.textContent).not.toContain('combined');
@@ -374,21 +387,21 @@ describe('PositionsPanel multi-account import: file accounts sharing a target ar
       fidRow('Z92', 'Joint Two', 'FZILX', '$300.00'),
       fidRow('Z93', 'Joint Three', 'FXNAX', '$100.00'),
     ));
-    await choose('Map Joint One to an account', 'a1');
-    await choose('Map Joint Two to an account', 'a1');
+    await choose('Account for Joint One', 'a1');
+    await choose('Account for Joint Two', 'a1');
     const agree = () => container!.querySelector('[role="alert"] input[type="checkbox"]') as HTMLInputElement;
     await act(async () => { agree().click(); });
     expect(button('Confirm import').disabled).toBe(false);
 
     // A third account joins the same target: a different combination.
-    await choose('Map Joint Three to an account', 'a1');
+    await choose('Account for Joint Three', 'a1');
     expect(container!.textContent).toContain('Joint One, Joint Two and Joint Three are all mapped to Brokerage.');
     expect(agree().checked).toBe(false);
     expect(button('Confirm import').disabled).toBe(true);
 
     // Separating them removes the warning and the block.
-    await choose('Map Joint Two to an account', 'a2');
-    await choose('Map Joint Three to an account', '');
+    await choose('Account for Joint Two', 'a2');
+    await choose('Account for Joint Three', '');
     expect(container!.querySelector('[role="alert"]')).toBeNull();
     expect(button('Confirm import').disabled).toBe(false);
   });
@@ -401,7 +414,7 @@ describe('PositionsPanel multi-account import: file accounts sharing a target ar
       fidRow('Z93', 'Brokerage Roth', 'FXNAX', '$100.00'),    // name-matches two accounts
     ));
     const value = (name: string) =>
-      (container!.querySelector(`select[aria-label="Map ${name} to an account"]`) as HTMLSelectElement).value;
+      (container!.querySelector(`select[aria-label="Account for ${name}"]`) as HTMLSelectElement).value;
     expect(value('Brokerage One')).toBe('');
     expect(value('Brokerage Two')).toBe('');
     expect(value('Brokerage Roth')).toBe('');
@@ -454,7 +467,7 @@ describe('PositionsPanel import review step (issue #354)', () => {
 
     await loadFile('fidelity-multi-sample.csv');
     // Both default to "create", with the type suggested from the file's name.
-    expect(selects('Map ').map(s => s.value)).toEqual(['__new__', '__new__']);
+    expect(selects('Account for ').map(s => s.value)).toEqual(['__new__', '__new__']);
     expect(selects('New account type').map(s => s.value)).toEqual(['TRADITIONAL_IRA', 'ROTH_IRA']);
 
     await act(async () => { confirmBtn().click(); });
@@ -479,7 +492,7 @@ describe('PositionsPanel import review step (issue #354)', () => {
     expect(confirmBtn().disabled).toBe(true);
 
     // Skip all but the first, and give it a type: confirm opens up.
-    for (const s of selects('Map ').slice(1)) await act(async () => { choose(s, ''); });
+    for (const s of selects('Account for ').slice(1)) await act(async () => { choose(s, ''); });
     await act(async () => { choose(selects('New account type')[0], 'TAXABLE'); });
     expect(confirmBtn().disabled).toBe(false);
     await act(async () => { confirmBtn().click(); });
@@ -493,7 +506,7 @@ describe('PositionsPanel import review step (issue #354)', () => {
     const before: Position[] = [{ accountId: 'a1', ticker: 'OLD', marketValue: 5 }];
     await mount({ accounts: ACCOUNTS, positions: before, addAccounts: a => { created = a; }, setPositions: p => { saved = p; } });
     await loadFile('schwab-sample.csv');
-    expect(selects('Map ').map(s => s.value)).toEqual(['a1']);
+    expect(selects('Account for ').map(s => s.value)).toEqual(['a1']);
     expect(container!.textContent).toMatch(/Replaces 1 position in Brokerage with \d+\./);
 
     await act(async () => { confirmBtn().click(); });

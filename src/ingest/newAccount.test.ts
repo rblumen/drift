@@ -11,7 +11,6 @@ describe('suggestAccountType (issue #354)', () => {
     ['Rollover IRA', 'TRADITIONAL_IRA'],
     ['SEP-IRA', 'TRADITIONAL_IRA'],
     ['Acme Corp 401(k) Plan', 'FOUR_OH_ONE_K'],
-    ['Roth 401k', 'FOUR_OH_ONE_K'],
     ['403(b) Retirement', 'FOUR_OH_ONE_K'],
     ['Health Savings Account', 'HSA'],
     ['HSA', 'HSA'],
@@ -23,7 +22,7 @@ describe('suggestAccountType (issue #354)', () => {
     expect(suggestAccountType(name)).toBe(type);
   });
 
-  it.each(['', null, undefined, '12345678', 'My account', 'Miranda'])('gives no suggestion for %j', name => {
+  it.each(['', null, undefined, '12345678', 'My account', 'Miranda', 'Roth 401k', 'Roth 401(k)'])('gives no suggestion for %j', name => {
     expect(suggestAccountType(name)).toBeNull();
   });
 });

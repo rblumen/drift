@@ -4,6 +4,7 @@
 import type { AccountType, Position } from '../engine/types';
 import type { AppState } from '../ingest/schema';
 import { linkedOverrideKey, moveLocks } from '../ingest/compose';
+import { suggestAccountType } from '../ingest/newAccount';
 import type { AssignedAccount, LinkedData, SyncRunResult } from './linkedApi';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -22,9 +23,10 @@ export function accountLabel(a: AccountLabel): string {
 
 /** Suggested only when SnapTrade's data says so; the user always confirms (§5.5). */
 export function suggestedType(a: { accountType: string | null; name: string | null }): AccountType | null {
-  if (/^401\(?k\)?$/i.test(a.accountType?.trim() ?? '')) return 'FOUR_OH_ONE_K';
-  if (/\broth ira\b/i.test(a.name ?? '')) return 'ROTH_IRA';
-  return null;
+  // From SnapTrade's account type, else from the name by the rule imports use
+  // (#378). A plan account with "Roth" in its name gets no guess either way.
+  if (/^401\(?k\)?$/i.test(a.accountType?.trim() ?? '') && !/\broth\b/i.test(a.name ?? '')) return 'FOUR_OH_ONE_K';
+  return suggestAccountType(a.name);
 }
 
 export function ageDays(iso: string | null, now: number): number | null {

@@ -40,7 +40,7 @@ function rail(): string {
   return renderToStaticMarkup(
     <WorkflowRail
       steps={steps} activeTab="overview" onSelect={() => {}}
-      tabRefs={{ current: { overview: null, accounts: null, positions: null, classify: null, strategy: null, results: null } }}
+      tabRefs={{ current: { overview: null, accounts: null, classify: null, strategy: null, results: null } }}
       onKeyDown={() => {}} onBackHome={() => {}} onSave={() => {}} onLoad={() => {}}
       onReset={() => {}} onHowItWorks={() => {}}
     />,

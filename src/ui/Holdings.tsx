@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect, type ReactNode } from 'react';
-import type { Account, AccountType, AssetClass, Position } from '../engine/types';
+import type { Account, AssetClass, Position } from '../engine/types';
 import { parseSchwabMultiCsv } from '../ingest/adapters/schwab';
 import { parseFidelityMultiCsv } from '../ingest/adapters/fidelity';
 import { parseVanguardMultiCsv } from '../ingest/adapters/vanguard';
@@ -9,13 +9,14 @@ import { detectFormat } from '../ingest/detect';
 import type { CsvParseResult, MultiAccountResult } from '../ingest/csv';
 import { buildNewAccount, institutionForFormat, suggestAccountType } from '../ingest/newAccount';
 import { parseEmpowerCsv, parseEmpowerTotals, SUPPORTED_EMPOWER_CLASSES } from '../ingest/adapters/empower';
-import { AC_LABEL, ACCT_TYPE_COLOR, ACCT_TYPE_LABEL, ACCT_TYPE_TAG_LABEL, ACCOUNT_SERIES_COLORS, fmtPctValue, fmtPrice, fmtUsd } from './fmt';
+import { AC_LABEL, ACCT_TYPE_COLOR, ACCT_TYPE_LABEL, ACCOUNT_SERIES_COLORS, fmtPrice, fmtUsd } from './fmt';
 import { PieChart } from './PieChart';
 import { HelpBox, HelpDef, HelpSection } from './HelpBox';
-import { IconLock, IconLockOpen, IconX, IconPencil, IconChevronDown, IconChevronRight, IconUpload } from './icons';
+import { IconLock, IconLockOpen, IconX, IconPencil, IconUpload } from './icons';
 import { accountFreshness, formatRelativeUpdate, isLagging } from '../ingest/freshness';
 import { combineSameTicker } from '../ingest/compose';
-import { Card, AcctTypeTag, StatusChip } from './card';
+import { Card, StatusChip } from './card';
+import { AccountTargetPicker, NEW_ACCOUNT, draftReady, type NewAccountDraft } from './AccountTargetPicker';
 import { btnPrimaryCompact, btnGhostCompact } from './buttons';
 import { segmentedTrackStyle, segmentStyle } from './segmented';
 
@@ -23,19 +24,17 @@ import { segmentedTrackStyle, segmentStyle } from './segmented';
 // (detectFormat) and can also be picked manually from the Format dropdown.
 type FileFormat = 'schwab' | 'fidelity' | 'vanguard' | 'etrade' | 'merrill' | 'empower';
 
-// How the user supplies positions: a broker file (the common path), per-class
-// dollar totals ("Class totals", the Empower-derived synthetic-ticker path),
-// or typing rows by hand. Chosen via the Source segmented control.
-type InputMethod = 'file' | 'empower-totals' | 'manual';
+// How the user brings holdings in (#378): a linked brokerage (signed in, where
+// linking is available), a broker file (the common path), per-class dollar
+// totals ("Class totals", the Empower-derived synthetic-ticker path), or typing
+// rows by hand. Chosen via the Add holdings segmented control.
+type InputMethod = 'link' | 'file' | 'empower-totals' | 'manual';
 
 interface Props {
   accounts: Account[];
   positions: Position[];
   /** False: not applied yet (a question is open); `onApplied` runs if it is. */
   setPositions: (p: Position[], onApplied?: () => void) => boolean | void;
-  /** Signed-in mode: the Linked accounts card, and what linked accounts show. */
-  linkedCard?: ReactNode;
-  linkedSource?: ReadonlyMap<string, 'synced' | 'manual'>;
   /** Adds accounts created in the import review step. Absent: import can only
    *  go into accounts that already exist. */
   addAccounts?: (created: Account[]) => void;
@@ -51,6 +50,7 @@ const FORMAT_META: { id: FileFormat; label: string; hint: string }[] = [
 ];
 
 const METHOD_META: { id: InputMethod; label: string }[] = [
+  { id: 'link',           label: 'Link a brokerage' },
   { id: 'file',           label: 'Import from file' },
   { id: 'empower-totals', label: 'Class totals' },
   { id: 'manual',         label: 'Manual entry' },
@@ -71,9 +71,7 @@ const SINGLE_PARSERS: Partial<Record<FileFormat, (text: string, accountId: strin
   empower: parseEmpowerCsv,
 };
 
-/** Mapping value for "create a new account from this one". */
-const NEW = '__new__';
-
+const NEW = NEW_ACCOUNT;
 /** One account's worth of positions found in an import file. */
 interface ImportGroup {
   key: string;
@@ -84,12 +82,6 @@ interface ImportGroup {
   positions: Position[];
 }
 
-interface NewAccountDraft {
-  id: string;
-  name: string;
-  /** '' until the user (or a suggestion they can see) picks one. */
-  type: AccountType | '';
-}
 
 // Colours assigned round-robin to accounts in the order they appear — the
 // brand-derived series palette (#194 kit), not bright Tailwind defaults.
@@ -200,13 +192,49 @@ function EditableCell({
     </div>
   );
 }
+/** Save through `setPositions`, then run `done` (clear a preview or draft) once it is applied. */
+function saveVia(setPositions: Props['setPositions'], next: Position[], done: () => void) {
+  if (setPositions(next, done) !== false) done();
+}
 
-// ── Component ─────────────────────────────────────────────────────────────────
+type PositionDraft = { ticker: string; marketValue: string; price: string };
 
-export function PositionsPanel({ accounts, positions, setPositions, linkedCard, linkedSource, addAccounts }: Props) {
+// Shared add-a-position path (issue #222): manual entry and the per-account
+// inline "+ Position" row both build the position here, so either way it gets
+// the same validation and a fresh lastUpdatedAt stamp (issue #212) — a newly
+// added position must never read as stale. Null when the draft isn't valid.
+function withAddedPosition(positions: Position[], targetAccountId: string, row: PositionDraft): Position[] | null {
+  const mv = parseFloat(row.marketValue);
+  if (!row.ticker.trim() || !targetAccountId || isNaN(mv) || mv <= 0) return null;
+  const pos: Position = {
+    accountId:   targetAccountId,
+    ticker:      row.ticker.trim().toUpperCase(),
+    marketValue: mv,
+    price:       row.price ? parseFloat(row.price) || undefined : undefined,
+    lastUpdatedAt: Date.now(),
+  };
+  return mergePositions(positions, [
+    ...positions.filter(p => p.accountId === targetAccountId && p.ticker !== pos.ticker),
+    pos,
+  ], targetAccountId);
+}
+
+// ── Add holdings ──────────────────────────────────────────────────────────────
+// Every way of bringing holdings in, as one choice (#378): link a brokerage
+// (signed in, where linking is available), import a file, class totals, or
+// manual entry.
+
+interface AddHoldingsProps extends Props {
+  /** The "Link a brokerage" source body. Absent: linking isn't offered. */
+  linkSource?: ReactNode;
+  /** Open on the link source (linked accounts are waiting to be placed). */
+  startOnLink?: boolean;
+}
+
+export function AddHoldings({ accounts, positions, setPositions, addAccounts, linkSource, startOnLink }: AddHoldingsProps) {
   const firstAccountId = accounts[0]?.id ?? '';
   const [accountId,     setAccountId]     = useState(firstAccountId);
-  const [method,        setMethod]        = useState<InputMethod>('file');
+  const [method,        setMethod]        = useState<InputMethod>(linkSource && startOnLink ? 'link' : 'file');
   const [fileFormat,    setFileFormat]    = useState<FileFormat>(() => defaultFormat(accounts[0]?.institution ?? ''));
   // Whether the current fileFormat was set by content detection (vs. a guess or
   // a manual pick) — drives the "Auto-detected" badge.
@@ -226,30 +254,7 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
   const canCreate = addAccounts !== undefined;
   // The combination the user has agreed to, as a signature of the mapping (#234).
   const [combineAgreed, setCombineAgreed] = useState('');
-  // Set of account IDs whose position rows are collapsed.
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  // Row keys follow a holding by ticker, and a row through a ticker edit, so neither a
-  // refresh nor the edit itself swaps the row under the pointer.
-  const renamedFrom = useRef(new Map<string, string>());
-  const rowKeys = (rows: { pos: Position }[]) => {
-    const used = new Set<string>();
-    return rows.map(({ pos }) => {
-      const natural = `${pos.accountId}:${pos.ticker}`;
-      let key = renamedFrom.current.get(natural) ?? natural;
-      while (used.has(key)) key += '+';
-      used.add(key);
-      return key;
-    });
-  };
   const fileRef = useRef<HTMLInputElement>(null);
-
-  function toggleCollapsed(id: string) {
-    setCollapsed(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
-      return next;
-    });
-  }
 
   // Clear any in-progress import (review step, loaded file, errors).
   function resetImport() {
@@ -450,7 +455,7 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
   const combineUnconfirmed = sharedTargets.length > 0 && combineAgreed !== combineSignature;
   // A new account needs a name and a type the user has seen (#354).
   const draftsIncomplete = mappedGroups.some(g =>
-    mapping[g.key] === NEW && !(drafts[g.key]?.name.trim() && drafts[g.key]?.type));
+    mapping[g.key] === NEW && !draftReady(drafts[g.key]));
   const importBlocked = mappedGroups.length === 0 || emptyMapped.size > 0 || combineUnconfirmed || draftsIncomplete;
 
   function confirmImport() {
@@ -478,72 +483,9 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
     save(updated, resetImport);
   }
 
-  // Shared add-a-position path (issue #222): both the top-of-page manual-add
-  // control and the per-account inline "+ Add position" affordance funnel
-  // through here, so a position added either way gets the same validation and
-  // the same fresh lastUpdatedAt stamp (issue #212) — a newly added position
-  // must never read as stale. Runs `done` once the position is added, so callers
-  // can clear their draft.
-  function addPositionTo(targetAccountId: string, row: { ticker: string; marketValue: string; price: string }, done: () => void): void {
-    const mv = parseFloat(row.marketValue);
-    if (!row.ticker.trim() || !targetAccountId || isNaN(mv) || mv <= 0) return;
-    const pos: Position = {
-      accountId:   targetAccountId,
-      ticker:      row.ticker.trim().toUpperCase(),
-      marketValue: mv,
-      price:       row.price ? parseFloat(row.price) || undefined : undefined,
-      lastUpdatedAt: Date.now(),
-    };
-    save(mergePositions(positions, [
-      ...positions.filter(p => p.accountId === targetAccountId && p.ticker !== pos.ticker),
-      pos,
-    ], targetAccountId), done);
-  }
-
   function addManualRow() {
-    addPositionTo(accountId, manualRow, () => setManualRow({ ticker: '', marketValue: '', price: '' }));
-  }
-
-  // ── Per-account inline "+ Add position" affordance (issue #222) ────────────
-  // Which account groups currently have their inline add-row expanded, and
-  // each one's in-progress draft (ticker / market value / price), keyed by
-  // account id so several groups can be open independently.
-  const [inlineAddOpen,   setInlineAddOpen]   = useState<Set<string>>(new Set());
-  const [inlineAddDrafts, setInlineAddDrafts] = useState<Record<string, { ticker: string; marketValue: string; price: string }>>({});
-
-  const blankInlineDraft = { ticker: '', marketValue: '', price: '' };
-
-  function openInlineAdd(id: string) {
-    setInlineAddOpen(prev => new Set(prev).add(id));
-    setInlineAddDrafts(prev => (prev[id] ? prev : { ...prev, [id]: blankInlineDraft }));
-  }
-  function closeInlineAdd(id: string) {
-    setInlineAddOpen(prev => {
-      if (!prev.has(id)) return prev;
-      const next = new Set(prev);
-      next.delete(id);
-      return next;
-    });
-  }
-  function updateInlineAddDraft(id: string, patch: Partial<{ ticker: string; marketValue: string; price: string }>) {
-    setInlineAddDrafts(prev => ({ ...prev, [id]: { ...(prev[id] ?? blankInlineDraft), ...patch } }));
-  }
-  // Enter commits and clears the draft but leaves the row open, for rapid
-  // entry of several positions in a row.
-  function commitInlineAdd(id: string) {
-    const draft = inlineAddDrafts[id] ?? blankInlineDraft;
-    addPositionTo(id, draft, () => setInlineAddDrafts(prev => ({ ...prev, [id]: blankInlineDraft })));
-  }
-  // Header "+ Add position" trigger: the entry row lives inside the account's
-  // (collapsible) table, so make sure the group is expanded before opening it.
-  function beginInlineAdd(id: string) {
-    setCollapsed(prev => {
-      if (!prev.has(id)) return prev;
-      const next = new Set(prev);
-      next.delete(id);
-      return next;
-    });
-    openInlineAdd(id);
+    const next = withAddedPosition(positions, accountId, manualRow);
+    if (next) save(next, () => setManualRow({ ticker: '', marketValue: '', price: '' }));
   }
 
   function loadEmpowerTotals() {
@@ -558,93 +500,33 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
     save(mergePositions(positions, incoming, accountId), () => setEmpowerTotals({}));
   }
 
-  // Update one position by its index in the master `positions` array.
-  // `markEdited` is true for content edits (so the row gets a manual-edit indicator
-  // and a fresh lastUpdatedAt stamp, issue #212), false for non-content toggles like
-  // lock/unlock — those don't represent the user confirming the data is current.
-  function updatePositionByIdx(idx: number, patch: Partial<Position>, markEdited: boolean) {
-    setPositions(positions.map((p, i) =>
-      i === idx ? { ...p, ...patch, ...(markEdited ? { edited: true, lastUpdatedAt: Date.now() } : {}) } : p
-    ));
-  }
-
-  // Enrich groups with per-account totals and colour assignments. Carry the
-  // original `positions` index so inline edits can identify the source row even
-  // after its ticker has been renamed.
-  const allGrouped = accounts
-    .map((account, idx) => {
-      const rows = positions
-        .map((pos, posIdx) => ({ pos, posIdx }))
-        .filter(({ pos }) => pos.accountId === account.id);
-      const total = rows.reduce((s, { pos }) => s + pos.marketValue, 0);
-      return { account, rows, total, color: ACCOUNT_COLORS[idx % ACCOUNT_COLORS.length] };
-    })
-    .filter(g => g.rows.length > 0);
-
-  const grandTotal = allGrouped.reduce((s, g) => s + g.total, 0);
-
-  // Slices for the "by account type" pie — aggregate across accounts sharing the same type.
-  const typeMap = new Map<string, number>();
-  for (const g of allGrouped) {
-    const t = g.account.type;
-    typeMap.set(t, (typeMap.get(t) ?? 0) + g.total);
-  }
-  const typeSlices = [...typeMap.entries()]
-    .filter(([, v]) => v > 0)
-    .sort((a, b) => b[1] - a[1])
-    .map(([type, value]) => ({
-      label: ACCT_TYPE_LABEL[type] ?? type,
-      value,
-      color: ACCT_TYPE_COLOR[type] ?? '#9ca3af',
-    }));
-
   const formatHint = FORMAT_META.find(m => m.id === fileFormat)?.hint ?? '';
 
   if (accounts.length === 0 && !canCreate) {
     return (
       <div className="flex flex-col gap-4">
-        {linkedCard}
         <p className="text-sm text-warn bg-warn-bg border border-warn-banner-border rounded-lg px-4 py-3">
-          Add at least one account in the Accounts tab before importing positions.
+          Add at least one account before importing positions.
         </p>
       </div>
     );
   }
 
+  const methods = METHOD_META.filter(m => m.id !== 'link' || linkSource !== undefined);
+
   return (
-    <div className="flex flex-col gap-4">
+    <>
 
-      <HelpBox label="About importing positions">
-        <p>
-          Load the current market value of each holding. Positions replace any existing data for the
-          account they go into — re-importing an account always starts fresh for that account.
-        </p>
 
-        <HelpSection title="How importing works">
-          <HelpDef term="Auto-detect">Choose <strong>Import from file</strong> and pick your broker's CSV export — the app reads the file and selects the matching format automatically. If it can't tell, set the format yourself from the dropdown below the file picker. Supported: Schwab, Fidelity, Vanguard, E*TRADE, Merrill Edge, and Empower.</HelpDef>
-          <HelpDef term="Multiple accounts in one file">Schwab, Fidelity, Vanguard, and Merrill exports may contain several accounts. The app detects each one and lets you put it into an account you've added, create a new account for it, or skip it. A new account's name and type are suggested from the file; check the type before confirming. (Vanguard's file has no account-name column, so its accounts appear by number.) E*TRADE and Empower export one account per file.</HelpDef>
-          <HelpDef term="Where to export">Schwab: Accounts → Positions → Export. Fidelity: Accounts &amp; Trade → Portfolio → Download. Vanguard: My Accounts → Transaction History → Download (use the brokerage holdings CSV, which includes tickers). E*TRADE: Portfolios → Positions → Download (Collapsed View, All Positions). Merrill: Accounts → Holdings → expand lot detail → Export as .CSV.</HelpDef>
-          <HelpDef term="Class totals">If you only have asset-class totals (not individual funds — e.g. from Empower's allocation view), choose <strong>Class totals</strong> and enter dollar amounts per class. Trade recommendations will be at the asset-class level only.</HelpDef>
-          <HelpDef term="Manual entry">Choose <strong>Manual entry</strong> to type ticker + market value directly — for any position a CSV doesn't cover, or a one-off holding.</HelpDef>
-        </HelpSection>
-
-        <HelpSection title="Tips">
-          <HelpDef term="Price (optional)">Supplying a share price is not required. If present, the Results tab shows share counts alongside dollar amounts.</HelpDef>
-          <HelpDef term="Locked positions">Click the lock icon on any position row to freeze it. Locked positions count in totals and weights but are excluded from trades — useful for employer stock units or other positions you can't freely sell.</HelpDef>
-          <HelpDef term="Unmapped tickers">If an imported ticker isn't in the built-in classification map, it will appear in the Classify tab with an amber badge. Resolve it there before running the final rebalance.</HelpDef>
-        </HelpSection>
-      </HelpBox>
-
-      {linkedCard}
 
       {/* ── SOURCE card ─────────────────────────────────────────────────────── */}
-      <Card title="Source">
+      <Card title="Add holdings" meta="Every way to bring your holdings in">
         <div className="px-4 py-3.5 flex flex-col gap-3">
           {/* max-w-full + overflow-x-auto so on narrow viewports the track scrolls
               horizontally instead of shrinking segments and wrapping their labels. */}
           <div className="self-start max-w-full overflow-x-auto">
-            <div style={segmentedTrackStyle} role="tablist" aria-label="Import source" className="w-max">
-              {METHOD_META.map(m => (
+            <div style={segmentedTrackStyle} role="tablist" aria-label="Holdings source" className="w-max">
+              {methods.map(m => (
                 <button
                   key={m.id}
                   type="button"
@@ -660,10 +542,12 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
             </div>
           </div>
 
+          {method === 'link' && linkSource}
+
           <div className="flex gap-5 items-end flex-wrap">
             {/* Into account (class totals and manual entry; a file picks its
                 accounts in the review step) */}
-            {method !== 'file' && accounts.length > 0 && (
+            {(method === 'empower-totals' || method === 'manual') && accounts.length > 0 && (
               <label className="flex flex-col gap-1.5">
                 <span className="font-mono text-[9.5px] tracking-[.12em] uppercase text-muted-3">Into account</span>
                 <select
@@ -733,10 +617,10 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
         </div>
       )}
 
-      {method !== 'file' && accounts.length === 0 && (
+      {(method === 'empower-totals' || method === 'manual') && accounts.length === 0 && (
         <p className="text-sm text-warn bg-warn-bg border border-warn-banner-border rounded-lg px-4 py-3">
-          Class totals and manual entry go into an account you've already added. Add one in the
-          Accounts tab, or import a file to create accounts from it.
+          Class totals and manual entry go into an account you've already added. Add one below,
+          or import a file to create accounts from it.
         </p>
       )}
 
@@ -766,45 +650,17 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
                       </div>
                     </div>
                     <span className="text-muted-3 text-sm shrink-0" aria-hidden="true">→</span>
-                    <select
+                    <AccountTargetPicker
+                      label={g.label}
                       value={target}
-                      onChange={e => setMapping({ ...mapping, [g.key]: e.target.value })}
-                      aria-label={`Map ${g.label} to an account`}
-                      className="border border-line rounded-lg px-2.5 py-1.5 text-sm bg-white min-w-44"
-                    >
-                      <option value="">— skip —</option>
-                      {accounts.map(a => (
-                        <option key={a.id} value={a.id}>{a.name}</option>
-                      ))}
-                      {canCreate && <option value={NEW}>Create new account</option>}
-                    </select>
-                    {target === NEW && draft && !emptyMapped.has(g.key) && (
-                      <div className="basis-full flex items-center justify-end gap-2 flex-wrap">
-                        <input
-                          value={draft.name}
-                          onChange={e => setDrafts({ ...drafts, [g.key]: { ...draft, name: e.target.value } })}
-                          placeholder="Account name"
-                          aria-label={`New account name for ${g.label}`}
-                          className="border border-line rounded-lg px-2.5 py-1.5 text-sm bg-white w-56 max-w-full"
-                        />
-                        <select
-                          value={draft.type}
-                          onChange={e => setDrafts({ ...drafts, [g.key]: { ...draft, type: e.target.value as AccountType | '' } })}
-                          aria-label={`New account type for ${g.label}`}
-                          className={`border rounded-lg px-2.5 py-1.5 text-sm bg-white min-w-44 ${draft.type ? 'border-line' : 'border-warn-banner-border'}`}
-                        >
-                          <option value="">Choose a type</option>
-                          {(Object.keys(ACCT_TYPE_LABEL) as AccountType[]).map(t => (
-                            <option key={t} value={t}>{ACCT_TYPE_LABEL[t]}</option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
-                    {target === NEW && draft && !draft.type && !emptyMapped.has(g.key) && (
-                      <p className="basis-full m-0 text-right text-xs text-warn">
-                        Choose the account type: it decides which asset classes belong here.
-                      </p>
-                    )}
+                      onChange={v => setMapping({ ...mapping, [g.key]: v })}
+                      accounts={accounts}
+                      canCreate={canCreate}
+                      draft={draft}
+                      onDraftChange={d => setDrafts({ ...drafts, [g.key]: d })}
+                      hideDraft={emptyMapped.has(g.key)}
+                      alignEnd
+                    />
                     {emptyMapped.has(g.key) && (
                       <p role="alert" className="basis-full text-xs text-danger">
                         {target === NEW
@@ -956,108 +812,114 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
         </Card>
       )}
 
-      {/* Loaded positions — pie charts + collapsible account groups (POSITIONS · n) */}
-      {allGrouped.length > 0 && (
-        <>
-          {/* Pie charts: by account and by account type */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="border border-line rounded-xl bg-white p-4 shadow-[0_1px_2px_rgba(8,40,85,.04)]">
-              <PieChart
-                title="By account"
-                slices={allGrouped.map(g => ({ label: g.account.name, value: g.total, color: g.color }))}
-              />
-            </div>
-            <div className="border border-line rounded-xl bg-white p-4 shadow-[0_1px_2px_rgba(8,40,85,.04)]">
-              <PieChart
-                title="By account type"
-                slices={typeSlices}
-              />
-            </div>
-          </div>
+      <HelpBox label="About importing positions">
+        <p>
+          Load the current market value of each holding. Positions replace any existing data for the
+          account they go into — re-importing an account always starts fresh for that account.
+        </p>
 
-          {/* Positions grouped by account inside one card */}
-          <Card title={`Positions · ${positions.length}`} meta="Click any cell to edit">
-            <div className="px-4 pt-1 pb-2.5">
-          {allGrouped.map(({ account, rows, total, color }) => {
-            const pct = grandTotal > 0 ? (total / grandTotal) * 100 : 0;
-            const isOpen = !collapsed.has(account.id);
-            // Derived freshness (issue #212): max lastUpdatedAt across the account's
-            // positions, and the relative "Updated …" label. undefined = nothing tracked
-            // yet (legacy) — the label is then suppressed rather than shown as stale.
-            const freshest = accountFreshness(positions, account.id);
-            const keys = rowKeys(rows);
-            const updatedLabel = formatRelativeUpdate(Date.now(), freshest);
-            return (
-              <div key={account.id}>
-                {/* Group header row — clickable to collapse */}
-                <button
-                  className="w-full flex items-center gap-2.5 py-2 border-b border-line-2 text-left"
-                  onClick={() => toggleCollapsed(account.id)}
-                  aria-expanded={isOpen}
-                >
-                  {/* Chevron */}
-                  <span className="text-muted-2 inline-flex">{isOpen ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}</span>
+        <HelpSection title="How importing works">
+          <HelpDef term="Auto-detect">Choose <strong>Import from file</strong> and pick your broker's CSV export — the app reads the file and selects the matching format automatically. If it can't tell, set the format yourself from the dropdown below the file picker. Supported: Schwab, Fidelity, Vanguard, E*TRADE, Merrill Edge, and Empower.</HelpDef>
+          <HelpDef term="Multiple accounts in one file">Schwab, Fidelity, Vanguard, and Merrill exports may contain several accounts. The app detects each one and lets you put it into an account you've added, create a new account for it, or skip it. A new account's name and type are suggested from the file; check the type before confirming. (Vanguard's file has no account-name column, so its accounts appear by number.) E*TRADE and Empower export one account per file.</HelpDef>
+          <HelpDef term="Where to export">Schwab: Accounts → Positions → Export. Fidelity: Accounts &amp; Trade → Portfolio → Download. Vanguard: My Accounts → Transaction History → Download (use the brokerage holdings CSV, which includes tickers). E*TRADE: Portfolios → Positions → Download (Collapsed View, All Positions). Merrill: Accounts → Holdings → expand lot detail → Export as .CSV.</HelpDef>
+          <HelpDef term="Class totals">If you only have asset-class totals (not individual funds — e.g. from Empower's allocation view), choose <strong>Class totals</strong> and enter dollar amounts per class. Trade recommendations will be at the asset-class level only.</HelpDef>
+          <HelpDef term="Manual entry">Choose <strong>Manual entry</strong> to type ticker + market value directly — for any position a CSV doesn't cover, or a one-off holding.</HelpDef>
+        </HelpSection>
 
-                  {/* Colour swatch */}
-                  <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: color }} />
+        <HelpSection title="Tips">
+          <HelpDef term="Price (optional)">Supplying a share price is not required. If present, the Results tab shows share counts alongside dollar amounts.</HelpDef>
+          <HelpDef term="Locked positions">Click the lock icon on any position row to freeze it. Locked positions count in totals and weights but are excluded from trades — useful for employer stock units or other positions you can't freely sell.</HelpDef>
+          <HelpDef term="Unmapped tickers">If an imported ticker isn't in the built-in classification map, it will appear in the Classify tab with an amber badge. Resolve it there before running the final rebalance.</HelpDef>
+        </HelpSection>
+      </HelpBox>
+    </>
+  );
+}
 
-                  {/* Name + type tag */}
-                  <span className="text-[13px] font-semibold text-brand-ink">{account.name}</span>
-                  <AcctTypeTag
-                    label={ACCT_TYPE_TAG_LABEL[account.type]}
-                    color={ACCT_TYPE_COLOR[account.type] ?? '#8792a0'}
-                    taxable={account.type === 'TAXABLE'}
-                  />
-                  {linkedSource?.get(account.id) === 'synced' && <StatusChip tone="ok">Synced</StatusChip>}
-                  {linkedSource?.get(account.id) === 'manual' && (
-                    <span title="The next sync with newer data replaces these rows"><StatusChip tone="info">Yours until next sync</StatusChip></span>
-                  )}
-                  {freshest !== undefined && (
-                    <span
-                      className="font-mono text-[10.5px] text-faint"
-                      title="When this account's holdings were last imported or edited"
-                    >
-                      {updatedLabel}
-                    </span>
-                  )}
+// ── One account's holdings ────────────────────────────────────────────────────
+// The editable position rows for one account, with the inline "+ Position" row
+// (issue #222) and Clear. Rendered inside the account's row on the Accounts
+// screen (#355).
 
-                  {/* Right cluster (issue #222). The redundant "N positions" count is
-                      dropped; the total and % of household right-align toward the
-                      market-value and price columns, and "+ Position" / "Clear" get
-                      their own room on the right. Wrapped in one flex span (no gap) so
-                      the slot widths — sized to the price / cost-basis / control columns
-                      — line the header up with the table columns below, independent of
-                      the header's own gap. stopPropagation on the actions so a click
-                      doesn't toggle the group's collapse. */}
-                  <span className="ml-auto flex items-center">
-                    <span className="font-mono text-[12px] font-medium text-brand-ink tabular-nums pr-2">{fmtUsd(total)}</span>
-                    <span className="font-mono text-[10.5px] text-faint tabular-nums w-24 pr-2 text-right">
-                      {fmtPctValue(pct)}
-                    </span>
-                    <span
-                      role="button"
-                      tabIndex={0}
-                      aria-label={`Add position to ${account.name}`}
-                      onClick={e => { e.stopPropagation(); beginInlineAdd(account.id); }}
-                      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); beginInlineAdd(account.id); } }}
-                      className="text-xs text-muted-2 hover:text-brand-600 hover:underline w-28 text-right cursor-pointer whitespace-nowrap"
-                    >
-                      + Position
-                    </span>
-                    <span
-                      role="button"
-                      tabIndex={0}
-                      onClick={e => { e.stopPropagation(); setPositions(positions.filter(p => p.accountId !== account.id)); }}
-                      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); setPositions(positions.filter(p => p.accountId !== account.id)); } }}
-                      className="text-xs text-muted-2 hover:text-danger hover:underline w-[69px] text-right cursor-pointer"
-                    >
-                      Clear
-                    </span>
-                  </span>
-                </button>
+interface AccountHoldingsProps {
+  account: Account;
+  /** Every position in the portfolio; edits are written back whole. */
+  positions: Position[];
+  setPositions: Props['setPositions'];
+}
 
-                {/* Position rows — hidden when collapsed */}
-                {isOpen && (
+export function AccountHoldings({ account, positions, setPositions }: AccountHoldingsProps) {
+  function save(next: Position[], done: () => void) { saveVia(setPositions, next, done); }
+  // Row keys follow a holding by ticker, and a row through a ticker edit, so neither a
+  // refresh nor the edit itself swaps the row under the pointer.
+  const renamedFrom = useRef(new Map<string, string>());
+  const rowKeys = (rows: { pos: Position }[]) => {
+    const used = new Set<string>();
+    return rows.map(({ pos }) => {
+      const natural = `${pos.accountId}:${pos.ticker}`;
+      let key = renamedFrom.current.get(natural) ?? natural;
+      while (used.has(key)) key += '+';
+      used.add(key);
+      return key;
+    });
+  };
+
+  // ── Per-account inline "+ Add position" affordance (issue #222) ────────────
+  // Which account groups currently have their inline add-row expanded, and
+  // each one's in-progress draft (ticker / market value / price), keyed by
+  // account id so several groups can be open independently.
+  const [inlineAddOpen,   setInlineAddOpen]   = useState<Set<string>>(new Set());
+  const [inlineAddDrafts, setInlineAddDrafts] = useState<Record<string, { ticker: string; marketValue: string; price: string }>>({});
+
+  const blankInlineDraft = { ticker: '', marketValue: '', price: '' };
+
+  function openInlineAdd(id: string) {
+    setInlineAddOpen(prev => new Set(prev).add(id));
+    setInlineAddDrafts(prev => (prev[id] ? prev : { ...prev, [id]: blankInlineDraft }));
+  }
+  function closeInlineAdd(id: string) {
+    setInlineAddOpen(prev => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  }
+  function updateInlineAddDraft(id: string, patch: Partial<{ ticker: string; marketValue: string; price: string }>) {
+    setInlineAddDrafts(prev => ({ ...prev, [id]: { ...(prev[id] ?? blankInlineDraft), ...patch } }));
+  }
+  // Enter commits and clears the draft but leaves the row open, for rapid
+  // entry of several positions in a row.
+  function commitInlineAdd(id: string) {
+    const draft = inlineAddDrafts[id] ?? blankInlineDraft;
+    const next = withAddedPosition(positions, id, draft);
+    if (next) save(next, () => setInlineAddDrafts(prev => ({ ...prev, [id]: blankInlineDraft })));
+  }
+
+  // Update one position by its index in the master `positions` array.
+  // `markEdited` is true for content edits (so the row gets a manual-edit indicator
+  // and a fresh lastUpdatedAt stamp, issue #212), false for non-content toggles like
+  // lock/unlock — those don't represent the user confirming the data is current.
+  function updatePositionByIdx(idx: number, patch: Partial<Position>, markEdited: boolean) {
+    setPositions(positions.map((p, i) =>
+      i === idx ? { ...p, ...patch, ...(markEdited ? { edited: true, lastUpdatedAt: Date.now() } : {}) } : p
+    ));
+  }
+  const rows = positions
+    .map((pos, posIdx) => ({ pos, posIdx }))
+    .filter(({ pos }) => pos.accountId === account.id);
+  // Derived freshness (issue #212): max lastUpdatedAt across the account's positions.
+  const freshest = accountFreshness(positions, account.id);
+  const keys = rowKeys(rows);
+  const adding = inlineAddOpen.has(account.id);
+
+  return (
+    <div>
+      {rows.length === 0 && !adding && (
+        <p className="m-0 py-2 pl-8 text-xs text-muted-2">
+          No positions yet. Add them one at a time here, or use Add holdings above to import or link.
+        </p>
+      )}
                   <div className="overflow-x-auto"><table className="w-full text-[12.5px]">
                     <tbody className="divide-y divide-line-3">
                       {rows.map(({ pos: p, posIdx }, n) => (
@@ -1263,14 +1125,100 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
                       )}
                     </tbody>
                   </table></div>
-                )}
-              </div>
-            );
-          })}
-            </div>
-          </Card>
-        </>
-      )}
+      <div className="flex items-center gap-4 pl-8 py-1.5">
+        <span
+          role="button"
+          tabIndex={0}
+          aria-label={`Add position to ${account.name}`}
+          onClick={() => openInlineAdd(account.id)}
+          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openInlineAdd(account.id); } }}
+          className="text-xs text-muted-2 hover:text-brand-600 hover:underline cursor-pointer whitespace-nowrap"
+        >
+          + Position
+        </span>
+        {rows.length > 0 && (
+          <span
+            role="button"
+            tabIndex={0}
+            aria-label={`Clear positions in ${account.name}`}
+            onClick={() => setPositions(positions.filter(p => p.accountId !== account.id))}
+            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPositions(positions.filter(p => p.accountId !== account.id)); } }}
+            className="text-xs text-muted-2 hover:text-danger hover:underline cursor-pointer"
+          >
+            Clear
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── Per-account totals and the two pies ───────────────────────────────────────
+
+export interface AccountSummary {
+  /** Sum of the account's positions' market value. */
+  total: number;
+  /** Share of the household total, 0–100. */
+  pct: number;
+  count: number;
+  /** Series colour, by the account's place in the list. */
+  color: string;
+  /** Latest import or edit (issue #212); undefined when nothing is tracked. */
+  freshest: number | undefined;
+}
+
+/** Value, share, colour and freshness for every account, keyed by account id. */
+export function summariseAccounts(accounts: Account[], positions: Position[]): Map<string, AccountSummary> {
+  const totals = new Map<string, { total: number; count: number }>();
+  for (const p of positions) {
+    const t = totals.get(p.accountId) ?? { total: 0, count: 0 };
+    t.total += p.marketValue;
+    t.count += 1;
+    totals.set(p.accountId, t);
+  }
+  const grand = accounts.reduce((s, a) => s + (totals.get(a.id)?.total ?? 0), 0);
+  return new Map(accounts.map((a, idx) => {
+    const t = totals.get(a.id) ?? { total: 0, count: 0 };
+    return [a.id, {
+      total: t.total,
+      count: t.count,
+      pct: grand > 0 ? (t.total / grand) * 100 : 0,
+      color: ACCOUNT_COLORS[idx % ACCOUNT_COLORS.length],
+      freshest: accountFreshness(positions, a.id),
+    }];
+  }));
+}
+
+/** "Updated …" label for an account's freshness. */
+export const freshnessLabel = (freshest: number | undefined) => formatRelativeUpdate(Date.now(), freshest);
+
+/** Household value by account and by account type. Nothing until there are positions. */
+export function HoldingsCharts({ accounts, positions }: { accounts: Account[]; positions: Position[] }) {
+  const summary = summariseAccounts(accounts, positions);
+  const held = accounts.filter(a => (summary.get(a.id)?.count ?? 0) > 0);
+  if (held.length === 0) return null;
+  // Slices for the "by account type" pie — aggregate across accounts sharing the same type.
+  const typeMap = new Map<string, number>();
+  for (const a of held) typeMap.set(a.type, (typeMap.get(a.type) ?? 0) + summary.get(a.id)!.total);
+  const typeSlices = [...typeMap.entries()]
+    .filter(([, v]) => v > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([type, value]) => ({
+      label: ACCT_TYPE_LABEL[type] ?? type,
+      value,
+      color: ACCT_TYPE_COLOR[type] ?? '#9ca3af',
+    }));
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="border border-line rounded-xl bg-white p-4 shadow-[0_1px_2px_rgba(8,40,85,.04)]">
+        <PieChart
+          title="By account"
+          slices={held.map(a => ({ label: a.name, value: summary.get(a.id)!.total, color: summary.get(a.id)!.color }))}
+        />
+      </div>
+      <div className="border border-line rounded-xl bg-white p-4 shadow-[0_1px_2px_rgba(8,40,85,.04)]">
+        <PieChart title="By account type" slices={typeSlices} />
+      </div>
     </div>
   );
 }

@@ -32,7 +32,8 @@ describe('labels and suggestions', () => {
 
   it.each([
     ['401K', null, 'FOUR_OH_ONE_K'], ['401(k)', null, 'FOUR_OH_ONE_K'], ['x', 'My Roth IRA', 'ROTH_IRA'],
-    ['investmentAccount', 'Individual', null], [null, null, null], ['x', 'Roth 401(k)', null],
+    ['investmentAccount', 'Individual', 'TAXABLE'], [null, null, null], ['x', 'Roth 401(k)', null],
+    ['401K', 'Roth 401(k)', null], ['investmentAccount', 'Rollover IRA', 'TRADITIONAL_IRA'], ['x', 'Account 7', null],
   ])('%s / %s suggests %s', (accountType, name, want) => {
     expect(suggestedType({ accountType, name })).toBe(want);
   });

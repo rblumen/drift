@@ -37,7 +37,7 @@ export function defaultAllowedClasses(type: AccountType): AssetClass[] | undefin
   return type === 'FOUR_OH_ONE_K' ? PLACEABLE_CLASSES.filter(c => c !== 'ALTERNATIVES') : undefined;
 }
 
-// Ordered: the first match wins, so "Roth 401(k)" is a 401(k) and "Roth IRA" is a Roth.
+// Ordered: the first match wins.
 const TYPE_PATTERNS: [RegExp, AccountType][] = [
   [/\b(401\s*\(?k\)?|403\s*\(?b\)?|457\s*\(?b\)?|tsp|thrift savings)/, 'FOUR_OH_ONE_K'],
   [/\b(hsa|health savings)\b/, 'HSA'],
@@ -54,6 +54,9 @@ const TYPE_PATTERNS: [RegExp, AccountType][] = [
  */
 export function suggestAccountType(name: string | null | undefined): AccountType | null {
   const text = (name ?? '').toLowerCase().replace(/[_\-.]+/g, ' ');
+  // A Roth account inside an employer plan has no type of its own here, and the
+  // 401(k) type is treated as tax-deferred: guessing either way would be wrong.
+  if (/\broth\b/.test(text) && TYPE_PATTERNS[0][0].test(text)) return null;
   for (const [pattern, type] of TYPE_PATTERNS) {
     if (pattern.test(text)) return type;
   }

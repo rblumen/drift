@@ -1,11 +1,12 @@
-import { useState } from 'react';
-import type { Account, AccountType, AssetClass } from '../engine/types';
+import { useState, type ReactNode } from 'react';
+import type { Account, AccountType, AssetClass, Position } from '../engine/types';
 import { defaultWithdrawalPriority, withdrawalPriorityOf } from '../engine/rebalance';
 import { ACCT_TYPE_COLOR, ACCT_TYPE_LABEL, ACCT_TYPE_TAG_LABEL, AC_LABEL, fmtUsd } from './fmt';
 import { HelpBox, HelpDef, HelpSection, HelpTip } from './HelpBox';
 import { ConfirmDialog } from './ConfirmDialog';
-import { IconLock, IconLockOpen, IconPencil, IconX } from './icons';
-import { Card, Stat, AcctTypeTag } from './card';
+import { IconChevronDown, IconChevronRight, IconLock, IconLockOpen, IconPencil, IconX } from './icons';
+import { Card, Stat, AcctTypeTag, StatusChip } from './card';
+import { AccountHoldings, AddHoldings, HoldingsCharts, freshnessLabel, summariseAccounts } from './Holdings';
 import { btnPrimaryCompact, btnGhostCompact, btnTintedInfo } from './buttons';
 import type { Person } from '../ingest/schema';
 import { INSTITUTIONS, PLACEABLE_CLASSES } from '../ingest/newAccount';
@@ -58,8 +59,24 @@ interface Props {
   plannedWithdrawal: number;
   setPlannedWithdrawal: (v: number) => void;
   onLoadSample: () => void;
-  /** Go to the import step, where a broker file can create accounts (#354). */
-  onImport?: () => void;
+  /**
+   * The portfolio's positions and how to change them (#355). With these the
+   * screen also shows each account's holdings and the ways to add them; without,
+   * it is the account list alone.
+   */
+  positions?: Position[];
+  /** False: not applied yet (a question is open); `onApplied` runs if it is. */
+  setPositions?: (p: Position[], onApplied?: () => void) => boolean | void;
+  /** Adds accounts created while importing or linking. */
+  addAccounts?: (created: Account[]) => void;
+  /** Linked accounts: whether the rows shown are the synced set or the user's own. */
+  linkedSource?: ReadonlyMap<string, 'synced' | 'manual'>;
+  /** The "Link a brokerage" source, shown inside Add holdings (signed in only). */
+  linkSource?: ReactNode;
+  /** Open Add holdings on linking (back from a brokerage's connection portal). */
+  startOnLink?: boolean;
+  /** The linked brokerages card, shown below the accounts. */
+  connections?: ReactNode;
 }
 
 const ACCOUNT_TYPES: AccountType[] = [
@@ -67,9 +84,8 @@ const ACCOUNT_TYPES: AccountType[] = [
   'FIVE_TWENTY_NINE', 'HSA', 'OTHER',
 ];
 
-// Shared column template for the accounts kit-table (design 3a): Account (grows)
-// · Type · New cash (right) · Deposits · Withdrawals · actions.
-const ACCT_GRID = 'grid grid-cols-[1.4fr_6.2rem_5.6rem_8.4rem_11.4rem_4.6rem]';
+// Label of one setting in an account's rules strip.
+const RULE_LABEL = 'flex items-center gap-0.5 font-mono text-[10px] tracking-[.06em] uppercase text-muted-3';
 
 const WITHDRAWAL_OPTS: { value: WithdrawalPolicy; label: string }[] = [
   { value: 'restricted', label: 'Restricted' },
@@ -365,7 +381,25 @@ function useDollarDraft(value: number): [string, (text: string) => void] {
   return [text, setText];
 }
 
-export function AccountsPanel({ accounts, setAccounts, people, setPeople, onDeleteAccount, freeCash, setFreeCash, plannedWithdrawal, setPlannedWithdrawal, onLoadSample, onImport }: Props) {
+export function AccountsPanel({
+  accounts, setAccounts, people, setPeople, onDeleteAccount, freeCash, setFreeCash,
+  plannedWithdrawal, setPlannedWithdrawal, onLoadSample,
+  positions, setPositions, addAccounts, linkedSource, linkSource, startOnLink, connections,
+}: Props) {
+  // Holdings are shown and edited here when the caller passes them (#355).
+  const holdings = positions && setPositions ? { positions, setPositions } : null;
+  const summary = holdings ? summariseAccounts(accounts, holdings.positions) : null;
+  // Add holdings starts open while there is nothing to show, and on the way back
+  // from a brokerage's portal; after that it is one click away.
+  const [showAddHoldings, setShowAddHoldings] = useState(() => !positions?.length || startOnLink === true);
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  function toggleCollapsed(id: string) {
+    setCollapsed(prev => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
   const [freeCashInput, setFreeCashInput] = useDollarDraft(freeCash);
   const [withdrawalInput, setWithdrawalInput] = useDollarDraft(plannedWithdrawal);
   const [showAdd, setShowAdd] = useState(false);
@@ -596,6 +630,420 @@ export function AccountsPanel({ accounts, setAccounts, people, setPeople, onDele
   return (
     <div className="flex flex-col gap-4">
 
+      <HelpBox label="About accounts">
+        <p>
+          Register every investment account in your household. The engine uses account type to determine
+          which asset classes belong here — this is how tax-efficient placement works.
+        </p>
+
+        <HelpSection title="Account types and tax treatment">
+          <HelpDef term="Taxable">Regular brokerage account (Schwab, Fidelity, etc.). Dividends and realized gains are taxable each year. The default strategy concentrates <em>muni bonds</em> here because muni interest is tax-exempt.</HelpDef>
+          <HelpDef term="Traditional IRA / 401(k) / HSA">Tax-advantaged accounts. Contributions reduce taxable income now; withdrawals are taxed. The engine concentrates equities and alternatives here so growth compounds tax-deferred.</HelpDef>
+          <HelpDef term="Roth IRA">Tax-advantaged. Contributions are after-tax; qualified withdrawals are tax-free. Excellent for high-growth equities.</HelpDef>
+          <HelpDef term="529">Education savings account. Separate placement bucket — not mixed with tax-advantaged.</HelpDef>
+        </HelpSection>
+
+        <HelpSection title="Advanced options">
+          <HelpDef term="Planned deposits">Household free cash not yet assigned to an account. Deployed into the deposit-eligible account with the most capacity first (spilling only when a contribution cap forces it). Enter it in the green bar above.</HelpDef>
+          <HelpDef term="New cash">Uninvested cash already sitting in a specific account (e.g. a dividend that landed). Counted in that account's value and deployed toward underweight classes.</HelpDef>
+          <HelpDef term="Deposits: Open / Closed">Whether an account can receive a share of household free cash. When Open, you can set an optional remaining-contribution cap in the Edit form. Closed accounts still rebalance their existing holdings.</HelpDef>
+          <HelpDef term="Additional withdrawal">Discretionary cash to raise by selling, on top of RMDs. Total withdrawals = Σ RMD (rolled up from accounts) + this amount. Enter it in the amber bar above.</HelpDef>
+          <HelpDef term="Withdrawals: Restricted / Eligible / Required">How much of a withdrawal an account funds by selling. <em>Eligible</em> funds any share; <em>Restricted</em> funds none (default for tax-advantaged accounts). <em>Required</em> means the account has an RMD — taken first, and it can also fund additional withdrawals.</HelpDef>
+          <HelpDef term="Drain priority">The order a withdrawal pulls from eligible accounts — lower drains first. Seeded from account type (taxable → traditional → Roth) and editable per account.</HelpDef>
+          <HelpDef term="Locked account">Counted in totals and weights but excluded from trade generation. Use when you're not actively managing the account right now (e.g. a 401k at a former employer).</HelpDef>
+          <HelpDef term="Restrict investable classes">Limits which asset classes the engine may place here. Useful for 401(k) plans with a fixed fund menu. The engine spills restricted classes to other eligible accounts.</HelpDef>
+          <HelpDef term="Concentrate here">Fills this account first for the listed classes before distributing proportionally to other accounts in the same bucket. Use to keep alternatives concentrated in a single IRA.</HelpDef>
+        </HelpSection>
+      </HelpBox>
+
+      {accounts.length === 0 && !showAdd && (
+        <div className="py-8 text-center border border-dashed border-line rounded-xl flex flex-col items-center gap-3">
+          <p className="text-sm text-muted-1">
+            {holdings
+              ? 'No accounts yet. Add holdings below and Drift creates the accounts from them, or add an account by hand.'
+              : 'No accounts yet. Add one.'}
+          </p>
+          <div className="flex flex-wrap justify-center gap-2">
+            <button onClick={() => { setShowAdd(true); setEditingId(null); }} className={btnTintedInfo}>
+              + Add account
+            </button>
+            <button onClick={onLoadSample} className={btnGhostCompact}>
+              Load sample portfolio
+            </button>
+          </div>
+        </div>
+      )}
+
+      {holdings && (accounts.length === 0 || showAddHoldings) && (
+        <AddHoldings
+          accounts={accounts}
+          positions={holdings.positions}
+          setPositions={holdings.setPositions}
+          addAccounts={addAccounts}
+          linkSource={linkSource}
+          startOnLink={startOnLink}
+        />
+      )}
+
+      {accounts.length > 0 && (
+        <Card
+          title={visibleAccounts.length === accounts.length
+            ? `Accounts · ${accounts.length}`
+            : `Accounts · ${visibleAccounts.length} of ${accounts.length}`}
+          meta={holdings ? 'Each account, its rules and what it holds' : undefined}
+          action={
+            <span className="flex items-center gap-2">
+              {people.length > 0 && (
+                <select
+                  value={ownerFilter}
+                  onChange={e => setOwnerFilter(e.target.value as OwnerFilter)}
+                  aria-label="Filter accounts by owner"
+                  className="border border-line rounded px-1.5 py-0.5 text-[11px] bg-white"
+                >
+                  <option value="all">All owners</option>
+                  {people.map(p => <option key={p.id} value={`person:${p.id}`}>{p.name}</option>)}
+                  <option value="joint">Joint</option>
+                  <option value="none">No owner</option>
+                </select>
+              )}
+              {holdings && (
+                <button
+                  type="button"
+                  onClick={() => setShowAddHoldings(v => !v)}
+                  aria-expanded={showAddHoldings}
+                  className={btnGhostCompact}
+                >
+                  {showAddHoldings ? 'Hide add holdings' : 'Add holdings'}
+                </button>
+              )}
+              <button onClick={() => { setShowAdd(true); setEditingId(null); }} className={btnTintedInfo}>
+                + Add account
+              </button>
+            </span>
+          }
+        >
+          <div className="px-4 pt-1 pb-2">
+            {visibleAccounts.length === 0 && (
+              <p className="py-4 text-center text-xs text-muted-2">No accounts match this owner.</p>
+            )}
+            {visibleAccounts.map((acct, i) => {
+              const s = summary?.get(acct.id);
+              const open = !collapsed.has(acct.id);
+              const source = linkedSource?.get(acct.id);
+              return editingId === acct.id ? (
+                <div key={acct.id} className="border-b border-line-3 last:border-b-0">
+                  <div className="bg-rail-active rounded-lg my-2 px-4 py-3 space-y-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      <div>
+                        <label className="block text-xs text-muted-2 mb-1">Name</label>
+                        <input
+                          value={editForm.name}
+                          onChange={e => setEditForm({ ...editForm, name: e.target.value })}
+                          aria-label="Account name"
+                          className="w-full border border-line rounded px-2 py-1 text-sm"
+                          autoFocus
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs text-muted-2 mb-1">Institution</label>
+                        <select
+                          value={editForm.institution}
+                          onChange={e => setEditForm({ ...editForm, institution: e.target.value })}
+                          aria-label="Institution"
+                          className="w-full border border-line rounded px-2 py-1 text-sm"
+                        >
+                          {INSTITUTIONS.map(i => <option key={i}>{i}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs text-muted-2 mb-1">Account type</label>
+                        <select
+                          value={editForm.type}
+                          onChange={e => setEditForm(applyTypeDefaults(editForm, e.target.value as AccountType))}
+                          aria-label="Account type"
+                          className="w-full border border-line rounded px-2 py-1 text-sm"
+                        >
+                          {ACCOUNT_TYPES.map(t => (
+                            <option key={t} value={t}>{ACCT_TYPE_LABEL[t]}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs text-muted-2 mb-1">
+                          New cash ($)
+                          <HelpTip>
+                            Uninvested cash already sitting in this account. Added to this
+                            account's capacity and steered toward underweight classes.
+                          </HelpTip>
+                        </label>
+                        <input
+                          type="number"
+                          value={editForm.newCash}
+                          onChange={e => setEditForm({ ...editForm, newCash: e.target.value })}
+                          placeholder="Optional"
+                          aria-label="New cash in account (dollars)"
+                          className="w-full border border-line rounded px-2 py-1 text-sm"
+                        />
+                      </div>
+                    </div>
+                    <EligibilityFormFields f={editForm} onChange={setEditForm} />
+                    <OwnerFields f={editForm} onChange={setEditForm} />
+                    <ConstraintFields f={editForm} onChange={setEditForm} />
+                    <div className="flex items-center gap-3 pt-1">
+                      <button onClick={() => saveEdit(acct.id)} className={btnPrimaryCompact}>Save</button>
+                      <button onClick={() => setEditingId(null)} className={btnGhostCompact}>Cancel</button>
+                      <span className="text-xs text-muted-3 ml-1">
+                        Lock:{' '}
+                        <span className="font-medium">{acct.locked ? 'on' : 'off'}</span>
+                        {' '}(toggle with the lock icon on the account's row)
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div key={acct.id} className={i < visibleAccounts.length - 1 ? 'border-b border-line-3' : ''}>
+                  {/* Account header: what it is, how fresh, how much, and its actions. */}
+                  <div className={`flex items-center flex-wrap gap-x-2.5 gap-y-1 py-2 text-[12.5px] ${acct.locked ? 'opacity-60' : ''}`}>
+                    <button
+                      type="button"
+                      onClick={() => toggleCollapsed(acct.id)}
+                      aria-expanded={open}
+                      aria-label={`${open ? 'Hide' : 'Show'} details for ${acct.name}`}
+                      className="inline-flex text-muted-2 hover:text-brand-600 transition-colors"
+                    >
+                      {open ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
+                    </button>
+                    {s && (
+                      <span className="inline-block w-2 h-2 rounded-full shrink-0" style={{ background: s.color }} aria-hidden="true" />
+                    )}
+                    <span className="flex flex-col gap-px min-w-0">
+                      <span className="font-semibold text-brand-ink truncate">{acct.name}</span>
+                      <AccountSubLine acct={acct} />
+                    </span>
+                    <AcctTypeTag
+                      label={ACCT_TYPE_TAG_LABEL[acct.type]}
+                      color={ACCT_TYPE_COLOR[acct.type] ?? '#8792a0'}
+                      taxable={acct.type === 'TAXABLE'}
+                    />
+                    {source === 'synced' && <StatusChip tone="ok">Synced</StatusChip>}
+                    {source === 'manual' && (
+                      <span title="The next sync with newer data replaces these rows"><StatusChip tone="info">Yours until next sync</StatusChip></span>
+                    )}
+                    {s?.freshest !== undefined && (
+                      <span
+                        className="font-mono text-[10.5px] text-faint"
+                        title="When this account's holdings were last imported or edited"
+                      >
+                        {freshnessLabel(s.freshest)}
+                      </span>
+                    )}
+                    <span className="ml-auto flex items-center gap-3">
+                      {s && (
+                        <>
+                          <span className="font-mono text-[12px] font-medium text-brand-ink tabular-nums">{fmtUsd(s.total)}</span>
+                          <span className="font-mono text-[10.5px] text-faint tabular-nums w-12 text-right" title="Share of household value">
+                            {s.pct.toFixed(1)}%
+                          </span>
+                        </>
+                      )}
+                      <span className="flex gap-2 items-center">
+                        <button
+                          onClick={() => setAccounts(accounts.map(a =>
+                            a.id === acct.id ? { ...a, locked: !a.locked } : a
+                          ))}
+                          title={acct.locked ? 'Unlock account (allow trades)' : 'Lock account (exclude from trades)'}
+                          aria-label={acct.locked ? 'Unlock account (allow trades)' : 'Lock account (exclude from trades)'}
+                          className={`inline-flex transition-colors ${acct.locked ? 'text-warn hover:text-faint' : 'text-faint-2 hover:text-warn'}`}
+                        >
+                          {acct.locked ? <IconLock size={14} /> : <IconLockOpen size={14} />}
+                        </button>
+                        <button
+                          onClick={() => startEdit(acct)}
+                          title="Edit account"
+                          aria-label={`Edit ${acct.name}`}
+                          className="inline-flex text-muted-2 hover:text-brand-600 transition-colors"
+                        ><IconPencil size={14} /></button>
+                        <button
+                          onClick={() => setRemoveTarget(acct)}
+                          title="Remove account"
+                          aria-label={`Remove ${acct.name}`}
+                          className="inline-flex text-faint-2 hover:text-danger transition-colors"
+                        ><IconX size={14} /></button>
+                      </span>
+                    </span>
+                  </div>
+
+                  {open && (
+                    <div className="pb-2">
+                      {/* Rules strip: the account's cash and eligibility settings. */}
+                      <div className="flex flex-wrap items-start gap-x-6 gap-y-2 pl-8 pr-2 pb-1.5">
+                        <span className="flex items-center gap-1.5">
+                          <span className={RULE_LABEL}>New cash</span>
+                          <span className={`font-mono text-[12px] tabular-nums ${acct.newCash ? 'text-brand-ink' : 'text-faint'}`}>
+                            {acct.newCash ? fmtUsd(acct.newCash) : '—'}
+                          </span>
+                        </span>
+                        <span className="flex items-center gap-1.5">
+                          <span className={RULE_LABEL}>
+                            Deposits
+                            <HelpTip>
+                              Whether this account can receive a share of household free cash.
+                              <strong> Open</strong> / <strong>Closed</strong>. Set an optional contribution
+                              cap in the Edit form. Closed accounts still rebalance internally.
+                            </HelpTip>
+                          </span>
+                          <DepositToggle
+                            open={accountDepositOpen(acct)}
+                            onChange={depositOpen => setAccounts(accounts.map(a =>
+                              a.id === acct.id ? { ...a, acceptsDeposits: depositOpen ? undefined : false } : a
+                            ))}
+                          />
+                        </span>
+                        <span className="flex items-start gap-1.5">
+                          <span className={`${RULE_LABEL} pt-[3px]`}>
+                            Withdrawals
+                            <HelpTip>
+                              How much of a withdrawal this account funds by selling.
+                              <strong> Eligible</strong> = any share; <strong>Restricted</strong> = none
+                              (default for tax-advantaged); <strong>Required</strong> = has an RMD, taken
+                              first and still able to fund more. Set drain priority in the Edit form.
+                            </HelpTip>
+                          </span>
+                          <WithdrawalCell
+                            key={`wd-${acct.id}`}
+                            initialPolicy={accountWithdrawalPolicy(acct)}
+                            initialRmd={acct.rmdDueUsd != null ? String(acct.rmdDueUsd) : ''}
+                            onChange={(policy, rmd) => setAccounts(accounts.map(a =>
+                              a.id === acct.id ? { ...a, ...withdrawalFields(policy, rmd) } : a
+                            ))}
+                          />
+                        </span>
+                      </div>
+                      {holdings && (
+                        <AccountHoldings account={acct} positions={holdings.positions} setPositions={holdings.setPositions} />
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
+
+      {/* Add form */}
+      {showAdd && (
+        <Card title="New account">
+          <div className="px-4 py-3 space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-muted-2 mb-1">Name</label>
+                <input
+                  value={form.name}
+                  onChange={e => setForm({ ...form, name: e.target.value })}
+                  placeholder="e.g. Schwab Brokerage"
+                  aria-label="Account name"
+                  className="w-full border border-line rounded px-2 py-1.5 text-sm"
+                  autoFocus
+                  onKeyDown={e => e.key === 'Enter' && handleAdd()}
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-muted-2 mb-1">Institution</label>
+                <select
+                  value={form.institution}
+                  onChange={e => setForm({ ...form, institution: e.target.value })}
+                  aria-label="Institution"
+                  className="w-full border border-line rounded px-2 py-1.5 text-sm"
+                >
+                  {INSTITUTIONS.map(i => <option key={i}>{i}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-muted-2 mb-1">Account type</label>
+                <select
+                  value={form.type}
+                  onChange={e => setForm(applyTypeDefaults(form, e.target.value as AccountType))}
+                  aria-label="Account type"
+                  className="w-full border border-line rounded px-2 py-1.5 text-sm"
+                >
+                  {ACCOUNT_TYPES.map(t => (
+                    <option key={t} value={t}>{ACCT_TYPE_LABEL[t]}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-muted-2 mb-1">
+                  New cash in account ($)
+                  <HelpTip>
+                    Uninvested cash already sitting in this account (e.g. a dividend). Added to this
+                    account's capacity and steered toward underweight classes.
+                  </HelpTip>
+                </label>
+                <input
+                  type="number"
+                  value={form.newCash}
+                  onChange={e => setForm({ ...form, newCash: e.target.value })}
+                  placeholder="Optional"
+                  aria-label="New cash in account (dollars)"
+                  className="w-full border border-line rounded px-2 py-1.5 text-sm"
+                />
+              </div>
+            </div>
+            <EligibilityFormFields f={form} onChange={setForm} />
+            <OwnerFields f={form} onChange={setForm} />
+            <ConstraintFields f={form} onChange={setForm} />
+            <div className="flex gap-2 pt-1">
+              <button onClick={handleAdd} disabled={!form.name.trim()} className={btnPrimaryCompact}>Add</button>
+              <button onClick={() => { setShowAdd(false); setForm(blankForm()); }} className={btnGhostCompact}>Cancel</button>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {(accounts.length > 0 || people.length > 0) && (
+        <Card title="Owners" meta="Labels only · never change trades">
+          <div className="px-4 py-3 flex flex-wrap items-center gap-2">
+            {people.length === 0 && (
+              <span className="text-xs text-muted-2">
+                Add the people in your household to label accounts as theirs or joint, then filter by owner.
+              </span>
+            )}
+            {people.map(p => (
+              <span
+                key={p.id}
+                className="inline-flex items-center gap-1 rounded-full border border-line bg-paper pl-2.5 pr-1.5 py-0.5 text-[12px] text-brand-ink"
+              >
+                {p.name}
+                <button
+                  type="button"
+                  onClick={() => handleRemovePerson(p.id)}
+                  title={`Remove ${p.name}`}
+                  aria-label={`Remove owner ${p.name}`}
+                  className="inline-flex text-faint-2 hover:text-danger transition-colors"
+                ><IconX size={12} /></button>
+              </span>
+            ))}
+            <span className="inline-flex items-center gap-1.5">
+              <input
+                value={newPersonName}
+                onChange={e => setNewPersonName(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && handleAddPerson()}
+                placeholder="Name, e.g. Alex"
+                aria-label="New owner name"
+                className="w-36 border border-line rounded px-2 py-1 text-xs"
+              />
+              <button
+                type="button"
+                onClick={handleAddPerson}
+                disabled={!newPersonName.trim()}
+                className={btnGhostCompact}
+              >Add person</button>
+            </span>
+          </div>
+        </Card>
+      )}
+
       {/* ── HOUSEHOLD CASH ──────────────────────────────────────────────────── */}
       <Card title="Household cash" meta="Applied across eligible accounts">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-px bg-tint-cell">
@@ -681,377 +1129,9 @@ export function AccountsPanel({ accounts, setAccounts, people, setPeople, onDele
         </div>
       </Card>
 
-      <HelpBox label="About accounts">
-        <p>
-          Register every investment account in your household. The engine uses account type to determine
-          which asset classes belong here — this is how tax-efficient placement works.
-        </p>
+      {holdings && <HoldingsCharts accounts={accounts} positions={holdings.positions} />}
 
-        <HelpSection title="Account types and tax treatment">
-          <HelpDef term="Taxable">Regular brokerage account (Schwab, Fidelity, etc.). Dividends and realized gains are taxable each year. The default strategy concentrates <em>muni bonds</em> here because muni interest is tax-exempt.</HelpDef>
-          <HelpDef term="Traditional IRA / 401(k) / HSA">Tax-advantaged accounts. Contributions reduce taxable income now; withdrawals are taxed. The engine concentrates equities and alternatives here so growth compounds tax-deferred.</HelpDef>
-          <HelpDef term="Roth IRA">Tax-advantaged. Contributions are after-tax; qualified withdrawals are tax-free. Excellent for high-growth equities.</HelpDef>
-          <HelpDef term="529">Education savings account. Separate placement bucket — not mixed with tax-advantaged.</HelpDef>
-        </HelpSection>
-
-        <HelpSection title="Advanced options">
-          <HelpDef term="Planned deposits">Household free cash not yet assigned to an account. Deployed into the deposit-eligible account with the most capacity first (spilling only when a contribution cap forces it). Enter it in the green bar above.</HelpDef>
-          <HelpDef term="New cash">Uninvested cash already sitting in a specific account (e.g. a dividend that landed). Counted in that account's value and deployed toward underweight classes.</HelpDef>
-          <HelpDef term="Deposits: Open / Closed">Whether an account can receive a share of household free cash. When Open, you can set an optional remaining-contribution cap in the Edit form. Closed accounts still rebalance their existing holdings.</HelpDef>
-          <HelpDef term="Additional withdrawal">Discretionary cash to raise by selling, on top of RMDs. Total withdrawals = Σ RMD (rolled up from accounts) + this amount. Enter it in the amber bar above.</HelpDef>
-          <HelpDef term="Withdrawals: Restricted / Eligible / Required">How much of a withdrawal an account funds by selling. <em>Eligible</em> funds any share; <em>Restricted</em> funds none (default for tax-advantaged accounts). <em>Required</em> means the account has an RMD — taken first, and it can also fund additional withdrawals.</HelpDef>
-          <HelpDef term="Drain priority">The order a withdrawal pulls from eligible accounts — lower drains first. Seeded from account type (taxable → traditional → Roth) and editable per account.</HelpDef>
-          <HelpDef term="Locked account">Counted in totals and weights but excluded from trade generation. Use when you're not actively managing the account right now (e.g. a 401k at a former employer).</HelpDef>
-          <HelpDef term="Restrict investable classes">Limits which asset classes the engine may place here. Useful for 401(k) plans with a fixed fund menu. The engine spills restricted classes to other eligible accounts.</HelpDef>
-          <HelpDef term="Concentrate here">Fills this account first for the listed classes before distributing proportionally to other accounts in the same bucket. Use to keep alternatives concentrated in a single IRA.</HelpDef>
-        </HelpSection>
-      </HelpBox>
-
-      {accounts.length === 0 && !showAdd && (
-        <div className="py-8 text-center border border-dashed border-line rounded-xl flex flex-col items-center gap-3">
-          <p className="text-sm text-muted-1">
-            No accounts yet. Add one{onImport ? ', or import a broker file to create them from it' : ''}.
-          </p>
-          <div className="flex flex-wrap justify-center gap-2">
-            <button onClick={() => { setShowAdd(true); setEditingId(null); }} className={btnTintedInfo}>
-              + Add account
-            </button>
-            {onImport && (
-              <button onClick={onImport} className={btnGhostCompact}>
-                Import from a file
-              </button>
-            )}
-            <button onClick={onLoadSample} className={btnGhostCompact}>
-              Load sample portfolio
-            </button>
-          </div>
-        </div>
-      )}
-
-      {(accounts.length > 0 || people.length > 0) && (
-        <Card title="Owners" meta="Labels only · never change trades">
-          <div className="px-4 py-3 flex flex-wrap items-center gap-2">
-            {people.length === 0 && (
-              <span className="text-xs text-muted-2">
-                Add the people in your household to label accounts as theirs or joint, then filter by owner.
-              </span>
-            )}
-            {people.map(p => (
-              <span
-                key={p.id}
-                className="inline-flex items-center gap-1 rounded-full border border-line bg-paper pl-2.5 pr-1.5 py-0.5 text-[12px] text-brand-ink"
-              >
-                {p.name}
-                <button
-                  type="button"
-                  onClick={() => handleRemovePerson(p.id)}
-                  title={`Remove ${p.name}`}
-                  aria-label={`Remove owner ${p.name}`}
-                  className="inline-flex text-faint-2 hover:text-danger transition-colors"
-                ><IconX size={12} /></button>
-              </span>
-            ))}
-            <span className="inline-flex items-center gap-1.5">
-              <input
-                value={newPersonName}
-                onChange={e => setNewPersonName(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && handleAddPerson()}
-                placeholder="Name, e.g. Alex"
-                aria-label="New owner name"
-                className="w-36 border border-line rounded px-2 py-1 text-xs"
-              />
-              <button
-                type="button"
-                onClick={handleAddPerson}
-                disabled={!newPersonName.trim()}
-                className={btnGhostCompact}
-              >Add person</button>
-            </span>
-          </div>
-        </Card>
-      )}
-
-      {accounts.length > 0 && (
-        <Card
-          title={visibleAccounts.length === accounts.length
-            ? `Accounts · ${accounts.length}`
-            : `Accounts · ${visibleAccounts.length} of ${accounts.length}`}
-          action={
-            <span className="flex items-center gap-2">
-              {people.length > 0 && (
-                <select
-                  value={ownerFilter}
-                  onChange={e => setOwnerFilter(e.target.value as OwnerFilter)}
-                  aria-label="Filter accounts by owner"
-                  className="border border-line rounded px-1.5 py-0.5 text-[11px] bg-white"
-                >
-                  <option value="all">All owners</option>
-                  {people.map(p => <option key={p.id} value={`person:${p.id}`}>{p.name}</option>)}
-                  <option value="joint">Joint</option>
-                  <option value="none">No owner</option>
-                </select>
-              )}
-              <button onClick={() => { setShowAdd(true); setEditingId(null); }} className={btnTintedInfo}>
-                + Add account
-              </button>
-            </span>
-          }
-        >
-          <div className="px-4 pt-1 pb-2 overflow-x-auto">
-            <div className="min-w-[820px]">
-              {/* Header row */}
-              <div className={`${ACCT_GRID} font-mono text-[10px] tracking-[.06em] uppercase text-muted-3 py-1.5 border-b border-line-2 items-center`}>
-                <span>Account</span>
-                <span>Type</span>
-                <span className="text-right">New cash</span>
-                <span className="flex items-center gap-0.5">
-                  Deposits
-                  <HelpTip dir="left">
-                    Whether this account can receive a share of household free cash.
-                    <strong> Open</strong> / <strong>Closed</strong>. Set an optional contribution
-                    cap in the Edit form. Closed accounts still rebalance internally.
-                  </HelpTip>
-                </span>
-                <span className="flex items-center gap-0.5">
-                  Withdrawals
-                  <HelpTip dir="left">
-                    How much of a withdrawal this account funds by selling.
-                    <strong> Eligible</strong> = any share; <strong>Restricted</strong> = none
-                    (default for tax-advantaged); <strong>Required</strong> = has an RMD, taken
-                    first and still able to fund more. Set drain priority in the Edit form.
-                  </HelpTip>
-                </span>
-                <span className="flex items-center justify-end gap-0.5">
-                  Lock
-                  <HelpTip dir="left">
-                    A locked account counts in household totals and weights but receives no trade
-                    suggestions. Use for accounts you're not actively managing right now — e.g. a
-                    401k at a former employer. Toggle with the lock icon; the pencil edits and the
-                    ✕ removes the account.
-                  </HelpTip>
-                </span>
-              </div>
-
-              {visibleAccounts.length === 0 && (
-                <p className="py-4 text-center text-xs text-muted-2">No accounts match this owner.</p>
-              )}
-              {visibleAccounts.map((acct, i) => (
-                editingId === acct.id ? (
-                  <div key={acct.id} className="border-b border-line-3 last:border-b-0">
-                    <div className="bg-rail-active rounded-lg my-2 px-4 py-3 space-y-3">
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        <div>
-                          <label className="block text-xs text-muted-2 mb-1">Name</label>
-                          <input
-                            value={editForm.name}
-                            onChange={e => setEditForm({ ...editForm, name: e.target.value })}
-                            aria-label="Account name"
-                            className="w-full border border-line rounded px-2 py-1 text-sm"
-                            autoFocus
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs text-muted-2 mb-1">Institution</label>
-                          <select
-                            value={editForm.institution}
-                            onChange={e => setEditForm({ ...editForm, institution: e.target.value })}
-                            aria-label="Institution"
-                            className="w-full border border-line rounded px-2 py-1 text-sm"
-                          >
-                            {INSTITUTIONS.map(i => <option key={i}>{i}</option>)}
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-xs text-muted-2 mb-1">Account type</label>
-                          <select
-                            value={editForm.type}
-                            onChange={e => setEditForm(applyTypeDefaults(editForm, e.target.value as AccountType))}
-                            aria-label="Account type"
-                            className="w-full border border-line rounded px-2 py-1 text-sm"
-                          >
-                            {ACCOUNT_TYPES.map(t => (
-                              <option key={t} value={t}>{ACCT_TYPE_LABEL[t]}</option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-xs text-muted-2 mb-1">
-                            New cash ($)
-                            <HelpTip>
-                              Uninvested cash already sitting in this account. Added to this
-                              account's capacity and steered toward underweight classes.
-                            </HelpTip>
-                          </label>
-                          <input
-                            type="number"
-                            value={editForm.newCash}
-                            onChange={e => setEditForm({ ...editForm, newCash: e.target.value })}
-                            placeholder="Optional"
-                            aria-label="New cash in account (dollars)"
-                            className="w-full border border-line rounded px-2 py-1 text-sm"
-                          />
-                        </div>
-                      </div>
-                      <EligibilityFormFields f={editForm} onChange={setEditForm} />
-                      <OwnerFields f={editForm} onChange={setEditForm} />
-                      <ConstraintFields f={editForm} onChange={setEditForm} />
-                      <div className="flex items-center gap-3 pt-1">
-                        <button onClick={() => saveEdit(acct.id)} className={btnPrimaryCompact}>Save</button>
-                        <button onClick={() => setEditingId(null)} className={btnGhostCompact}>Cancel</button>
-                        <span className="text-xs text-muted-3 ml-1">
-                          Lock:{' '}
-                          <span className="font-medium">{acct.locked ? 'on' : 'off'}</span>
-                          {' '}(toggle in the table view)
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div
-                    key={acct.id}
-                    className={`${ACCT_GRID} text-[12.5px] py-[7px] items-center hover:bg-paper ${
-                      i < visibleAccounts.length - 1 ? 'border-b border-line-3' : ''
-                    } ${acct.locked ? 'opacity-60' : ''}`}
-                  >
-                    {/* Account: name + institution/notes stacked */}
-                    <span className="flex flex-col gap-px min-w-0 pr-2">
-                      <span className="font-semibold text-brand-ink truncate">{acct.name}</span>
-                      <AccountSubLine acct={acct} />
-                    </span>
-                    {/* Type tag */}
-                    <span>
-                      <AcctTypeTag
-                        label={ACCT_TYPE_TAG_LABEL[acct.type]}
-                        color={ACCT_TYPE_COLOR[acct.type] ?? '#8792a0'}
-                        taxable={acct.type === 'TAXABLE'}
-                      />
-                    </span>
-                    {/* New cash */}
-                    <span className={`text-right font-mono text-[12px] tabular-nums ${acct.newCash ? 'text-brand-ink' : 'text-faint'}`}>
-                      {acct.newCash ? fmtUsd(acct.newCash) : '—'}
-                    </span>
-                    {/* Deposits */}
-                    <span>
-                      <DepositToggle
-                        open={accountDepositOpen(acct)}
-                        onChange={open => setAccounts(accounts.map(a =>
-                          a.id === acct.id ? { ...a, acceptsDeposits: open ? undefined : false } : a
-                        ))}
-                      />
-                    </span>
-                    {/* Withdrawals */}
-                    <span>
-                      <WithdrawalCell
-                        key={`wd-${acct.id}`}
-                        initialPolicy={accountWithdrawalPolicy(acct)}
-                        initialRmd={acct.rmdDueUsd != null ? String(acct.rmdDueUsd) : ''}
-                        onChange={(policy, rmd) => setAccounts(accounts.map(a =>
-                          a.id === acct.id ? { ...a, ...withdrawalFields(policy, rmd) } : a
-                        ))}
-                      />
-                    </span>
-                    {/* Actions: lock · edit · remove */}
-                    <span className="flex gap-2 justify-end items-center">
-                      <button
-                        onClick={() => setAccounts(accounts.map(a =>
-                          a.id === acct.id ? { ...a, locked: !a.locked } : a
-                        ))}
-                        title={acct.locked ? 'Unlock account (allow trades)' : 'Lock account (exclude from trades)'}
-                        aria-label={acct.locked ? 'Unlock account (allow trades)' : 'Lock account (exclude from trades)'}
-                        className={`inline-flex transition-colors ${acct.locked ? 'text-warn hover:text-faint' : 'text-faint-2 hover:text-warn'}`}
-                      >
-                        {acct.locked ? <IconLock size={14} /> : <IconLockOpen size={14} />}
-                      </button>
-                      <button
-                        onClick={() => startEdit(acct)}
-                        title="Edit account"
-                        aria-label={`Edit ${acct.name}`}
-                        className="inline-flex text-muted-2 hover:text-brand-600 transition-colors"
-                      ><IconPencil size={14} /></button>
-                      <button
-                        onClick={() => setRemoveTarget(acct)}
-                        title="Remove account"
-                        aria-label={`Remove ${acct.name}`}
-                        className="inline-flex text-faint-2 hover:text-danger transition-colors"
-                      ><IconX size={14} /></button>
-                    </span>
-                  </div>
-                )
-              ))}
-            </div>
-          </div>
-        </Card>
-      )}
-
-      {/* Add form */}
-      {showAdd && (
-        <Card title="New account">
-          <div className="px-4 py-3 space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs text-muted-2 mb-1">Name</label>
-                <input
-                  value={form.name}
-                  onChange={e => setForm({ ...form, name: e.target.value })}
-                  placeholder="e.g. Schwab Brokerage"
-                  aria-label="Account name"
-                  className="w-full border border-line rounded px-2 py-1.5 text-sm"
-                  autoFocus
-                  onKeyDown={e => e.key === 'Enter' && handleAdd()}
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-muted-2 mb-1">Institution</label>
-                <select
-                  value={form.institution}
-                  onChange={e => setForm({ ...form, institution: e.target.value })}
-                  aria-label="Institution"
-                  className="w-full border border-line rounded px-2 py-1.5 text-sm"
-                >
-                  {INSTITUTIONS.map(i => <option key={i}>{i}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs text-muted-2 mb-1">Account type</label>
-                <select
-                  value={form.type}
-                  onChange={e => setForm(applyTypeDefaults(form, e.target.value as AccountType))}
-                  aria-label="Account type"
-                  className="w-full border border-line rounded px-2 py-1.5 text-sm"
-                >
-                  {ACCOUNT_TYPES.map(t => (
-                    <option key={t} value={t}>{ACCT_TYPE_LABEL[t]}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs text-muted-2 mb-1">
-                  New cash in account ($)
-                  <HelpTip>
-                    Uninvested cash already sitting in this account (e.g. a dividend). Added to this
-                    account's capacity and steered toward underweight classes.
-                  </HelpTip>
-                </label>
-                <input
-                  type="number"
-                  value={form.newCash}
-                  onChange={e => setForm({ ...form, newCash: e.target.value })}
-                  placeholder="Optional"
-                  aria-label="New cash in account (dollars)"
-                  className="w-full border border-line rounded px-2 py-1.5 text-sm"
-                />
-              </div>
-            </div>
-            <EligibilityFormFields f={form} onChange={setForm} />
-            <OwnerFields f={form} onChange={setForm} />
-            <ConstraintFields f={form} onChange={setForm} />
-            <div className="flex gap-2 pt-1">
-              <button onClick={handleAdd} disabled={!form.name.trim()} className={btnPrimaryCompact}>Add</button>
-              <button onClick={() => { setShowAdd(false); setForm(blankForm()); }} className={btnGhostCompact}>Cancel</button>
-            </div>
-          </div>
-        </Card>
-      )}
+      {connections}
 
       <ConfirmDialog
         open={removeTarget != null}
