@@ -121,10 +121,9 @@ export default function App() {
   const loadFileRef = useRef<HTMLInputElement>(null);
   const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({} as Record<Tab, HTMLButtonElement | null>);
 
-  /** WAI-ARIA tabs pattern with roving tabindex — only the active tab is
-   *  tabbable. Both orientations are handled so the same routine drives the
-   *  vertical desktop rail (ArrowUp/Down) and the horizontal mobile tab bar
-   *  (ArrowLeft/Right); Home/End and wrap apply to both. */
+  /** WAI-ARIA tabs pattern with roving tabindex for the desktop rail — only the
+   *  active tab is tabbable; arrows (either orientation), Home/End and wrap. The
+   *  mobile tab bar (MobileTabBar) handles its own keys. */
   function handleTabKeyDown(e: React.KeyboardEvent, index: number) {
     let next = index;
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown')     next = (index + 1) % TABS.length;
