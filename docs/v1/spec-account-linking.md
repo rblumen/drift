@@ -592,6 +592,15 @@ One `waitlist` table serves two lists, told apart by `interest`:
 - "Last edited by <name>, <time>" from `updated_by`.
 - Offline saves queue and retry through the same merge path; a "Not synced"
   badge shows until they succeed.
+- **The cache leaves with the session** (#318). Signing out saves waiting edits,
+  then removes the cache (portfolio, backups, sync sidecar, linking keys). A
+  session that ends any other way (expired or revoked, signed out in another tab
+  or everywhere, another user signed in) removes it too and reloads "/", so no
+  later user sees it, in guest mode or in their own account; a page that opens
+  with no session left removes it before the app reads it. A session still
+  stored (offline with an expired token) keeps it. A guest's own portfolio that
+  never became an account's (an upload offer not answered) is kept. When a
+  different user's cache is found at sign-in, it is dropped, never backed up.
 - Network code lives in a new `src/sync/` (`supabaseClient.ts`,
   `remoteStore.ts`, `merge.ts`, `api.ts`). `src/store.ts` stays network-free.
 

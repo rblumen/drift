@@ -154,8 +154,8 @@ export function useLinking(o: Options): Linking {
           returnedUsed.current = true;
           await runSync('manual');
         } else if (latest.current.autoSync
-          && autoSyncDue(own.map(a => a.lastSyncedAt), readLastAutoSync(), Date.now())) {
-          writeLastAutoSync(Date.now());
+          && autoSyncDue(own.map(a => a.lastSyncedAt), readLastAutoSync(userId), Date.now())) {
+          writeLastAutoSync(userId, Date.now());
           await runSync('auto_on_open');
         }
       } catch {

@@ -122,9 +122,31 @@ describe('first sign-in (spec §5.3)', () => {
     const d = makeDevice(server, ALEX, LOCAL, { syncMeta: known('c-other', LOCAL, 3, SAM) });
     await d.store.start();
     expect(d.store.getSnapshot().prompt).toBeNull();
-    expect(d.backups).toEqual([LOCAL]);
+    // The other user's copy is dropped, never kept in this user's backups (#318).
+    expect(d.backups).toEqual([]);
+    expect(d.dropped).toBe(1);
     expect(d.state()).toEqual(DEFAULT_APP_STATE);
     expect([...server.portfolios.values()][0].state).toEqual(DEFAULT_APP_STATE);
+  });
+
+  it("another user's cached copy is replaced by this user's portfolio, not backed up (#318)", async () => {
+    const server = new FakeSupabase();
+    server.addPortfolio(personal(server), REMOTE, ALEX);
+    const d = makeDevice(server, ALEX, LOCAL, { syncMeta: known('c-other', LOCAL, 3, SAM) });
+    await d.store.start();
+    expect(d.store.getSnapshot().prompt).toBeNull();
+    expect(d.backups).toEqual([]);
+    expect(d.dropped).toBe(1);
+    expect(d.state()).toEqual(REMOTE);
+    expect(d.meta()).toMatchObject({ userId: ALEX });
+  });
+
+  it("the same user's cache is never dropped", async () => {
+    const server = new FakeSupabase();
+    const pid = server.addPortfolio(personal(server), REMOTE, ALEX);
+    const d = makeDevice(server, ALEX, REMOTE, { syncMeta: known(pid, REMOTE) });
+    await d.store.start();
+    expect(d.dropped).toBe(0);
   });
 
   it('a remote state this build cannot read is never overwritten', async () => {

@@ -188,6 +188,12 @@ export function loadState(): LoadResult | null {
 /** Wipe the primary slot and all backups, pinned included (used by "Reset / clear all"). */
 export function clearState(): void {
   try { localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
+  clearBackups();
+}
+
+/** Wipe the backup ring and the pinned slot, keeping the primary slot (another
+ *  user's backups on a shared browser, #318). */
+export function clearBackups(): void {
   try { localStorage.removeItem(BACKUP_KEY);  } catch { /* ignore */ }
   try { localStorage.removeItem(PINNED_KEY);  } catch { /* ignore */ }
 }

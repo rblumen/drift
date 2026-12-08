@@ -24,22 +24,36 @@ export function writeLinkedIds(ids: string[]): void {
   }
 }
 
-const AUTO_SYNC_KEY = 'drift-last-autosync-v1';
+/** When this device last started an automatic sync, per user: another user
+ *  signing in on the same browser starts from scratch (#318). */
+const AUTO_SYNC_PREFIX = 'drift-last-autosync-v1';
+const autoSyncKey = (userId: string) => `${AUTO_SYNC_PREFIX}:${userId}`;
 
-export function readLastAutoSync(): number | null {
+export function readLastAutoSync(userId: string): number | null {
   try {
-    const n = Number(globalThis.localStorage?.getItem(AUTO_SYNC_KEY) ?? NaN);
+    const n = Number(globalThis.localStorage?.getItem(autoSyncKey(userId)) ?? NaN);
     return Number.isFinite(n) && n > 0 ? n : null;
   } catch {
     return null;
   }
 }
 
-export function writeLastAutoSync(at: number): void {
-  try { globalThis.localStorage?.setItem(AUTO_SYNC_KEY, String(at)); } catch { /* blocked storage */ }
+export function writeLastAutoSync(userId: string, at: number): void {
+  try { globalThis.localStorage?.setItem(autoSyncKey(userId), String(at)); } catch { /* blocked storage */ }
 }
 
+/** Remove the linked-account IDs and every user's auto-sync time (and the
+ *  key used before it was per user). */
 export function clearLinkedIds(): void {
   writeLinkedIds([]);
-  try { globalThis.localStorage?.removeItem(AUTO_SYNC_KEY); } catch { /* blocked storage */ }
+  try {
+    const store = globalThis.localStorage;
+    if (!store) return;
+    const keys: string[] = [];
+    for (let i = 0; i < store.length; i++) {
+      const k = store.key(i);
+      if (k === AUTO_SYNC_PREFIX || k?.startsWith(`${AUTO_SYNC_PREFIX}:`)) keys.push(k);
+    }
+    for (const k of keys) store.removeItem(k);
+  } catch { /* blocked storage */ }
 }
