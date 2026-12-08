@@ -102,15 +102,18 @@ interface DetectResult {
   confidence: 'high' | 'estimated';
 }
 
-const CURRENT_YEAR = new Date().getFullYear();
-
 /**
  * Try to identify a target date fund and return its approximate composition.
  * Returns null if the ticker/description don't match any known pattern.
+ *
+ * `currentYear` sets how far a glide-path estimate is from its target year. It
+ * defaults to the year at the time of the call (#331): reading it once at module
+ * load froze it for a page left open across New Year. Pass it explicitly in tests.
  */
 export function detectTargetDateFund(
   ticker: string,
   description?: string,
+  currentYear: number = new Date().getFullYear(),
 ): DetectResult | null {
   const upper = ticker.toUpperCase();
 
@@ -139,7 +142,7 @@ export function detectTargetDateFund(
   if (!isTDF) return null;
 
   const year = parseInt(yearMatch[1]);
-  const yearsOut = year - CURRENT_YEAR;
+  const yearsOut = year - currentYear;
 
   const isFidelity = desc.includes('FIDELITY') || desc.includes('FID ') || desc.includes('FIDEL');
   const isVanguard = desc.includes('VANGUARD') || desc.includes('TARGET RETIREMENT');
