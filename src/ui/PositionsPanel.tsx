@@ -243,6 +243,7 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
     const acct = accounts.find(a => a.id === accountId);
     if (acct) setFileFormat(defaultFormat(acct.institution));
     resetImport();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- must re-seed and clear the import only when the selected account changes, not when the accounts list is edited
   }, [accountId]);
 
   // Keep accountId in sync if accounts list changes (e.g. first account added).
@@ -251,6 +252,7 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
       setAccountId(accounts[0].id);
       setFileFormat(defaultFormat(accounts[0].institution));
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only picks a default when the accounts list changes; reacting to accountId would re-select after the user clears it
   }, [accounts]);
 
   // Parse already-read CSV text with a specific format and route the result:

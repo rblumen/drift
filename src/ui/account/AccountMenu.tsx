@@ -52,7 +52,7 @@ export function AccountMenu({ placement }: Props) {
   const onMenuKey = (e: React.KeyboardEvent) => {
     const items = itemRefs.current.filter((el): el is HTMLButtonElement => el != null);
     const i = items.indexOf(document.activeElement as HTMLButtonElement);
-    let next = -1;
+    let next: number;
     if (e.key === 'ArrowDown') next = (i + 1) % items.length;
     else if (e.key === 'ArrowUp') next = (i - 1 + items.length) % items.length;
     else if (e.key === 'Home') next = 0;

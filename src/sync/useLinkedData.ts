@@ -95,6 +95,7 @@ export function useLinkedData({ portfolioId, remoteVersion, isDemoMode, accounts
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', onOnline);
     return () => {
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- `latest` is a request counter, not a DOM ref; the cleanup must bump the current value to cancel in-flight loads
       latest.current++;
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', onOnline);

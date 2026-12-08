@@ -151,8 +151,7 @@ describe('offline queue replay (spec §9)', () => {
   // Saves are whole-state, so a queue of offline edits collapses to the newest
   // local state; replaying it is one merge against what the server has now.
   it('a chain of offline edits replays as one merge against a newer remote', () => {
-    let local = BASE;
-    local = with_({ freeCash: 10 });
+    let local = with_({ freeCash: 10 });
     local = { ...local, tickerOverrides: { ABCD: 'CASH' } };
     local = { ...local, freeCash: 20 };
     const remote = with_({ reminder: { intervalMonths: 3 } });

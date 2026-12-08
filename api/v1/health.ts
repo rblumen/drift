@@ -84,7 +84,7 @@ export function createHealthHandler(deps: HealthDeps) {
       }
     }
 
-    let db: HealthBody['db'] = 'error';
+    let db: HealthBody['db'];
     try {
       db = (await deps.pingDb()) ? 'ok' : 'error';
     } catch {

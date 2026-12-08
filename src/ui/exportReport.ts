@@ -216,7 +216,7 @@ function script(reportId: string): string {
   });
   updateProgress();
 })();
-<\/script>`;
+</script>`;
 }
 
 // ── Main builder ──────────────────────────────────────────────────────────────

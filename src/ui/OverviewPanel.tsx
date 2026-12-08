@@ -66,9 +66,9 @@ export function OverviewPanel({
   const hasPositions = positions.length > 0;
 
   // Next action CTA — same labels/logic as the retired stepper's primary CTA.
-  let nextTab: AppTab = 'accounts';
-  let nextLabel = 'Get started';
-  let nextDesc = 'Add your accounts to begin — name each one and set its tax type.';
+  let nextTab: AppTab;
+  let nextLabel: string;
+  let nextDesc: string;
   if (!hasAccounts) {
     nextTab = 'accounts'; nextLabel = 'Get started';
     nextDesc = 'Add your accounts to begin — name each one and set its tax type.';
