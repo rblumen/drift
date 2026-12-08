@@ -6,8 +6,7 @@
 //   • Results tab badge: brand-100/700 replaces indigo-100/700
 //   • "How it works" hover: brand-200/brand-50 replaces indigo-200/indigo-50
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import type { Account, AssetClass, FundDecomposition, Position, Strategy } from './engine/types';
-import { DEFAULT_STRATEGY } from './engine/strategy';
+import type { Position } from './engine/types';
 import { rebalance } from './engine/rebalance';
 import { resolveTradeVehicles } from './engine/resolve';
 import { makeClassifier } from './engine/classify';
@@ -18,20 +17,20 @@ import { ClassifyPanel } from './ui/ClassifyPanel';
 import { StrategyPanel } from './ui/StrategyPanel';
 import { ResultsPanel } from './ui/ResultsPanel';
 import { fmtUsd, rollupFamilies, ALLOCATION_FAMILIES } from './ui/fmt';
-import { DriftWordmark } from './ui/Logo';
 import { HowItWorksDrawer } from './ui/HowItWorksDrawer';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { LandingPage } from './ui/LandingPage';
-import { FooterPrivacyNote } from './ui/privacyCopy';
 import { WorkflowRail, type RailStep } from './ui/WorkflowRail';
-import { IconX, IconInfo, IconDownload, IconUpload } from './ui/icons';
+import { AppBanners } from './ui/shell/AppBanners';
+import { AppFooter, ContextBar, MobileHeader, MobileTabBar, TABS, type Tab } from './ui/shell/AppChrome';
 import {
   buildState, clearState, DEFAULT_APP_STATE, saveJson, loadJson,
   loadState, saveState, saveIntervalBackup, savePinnedBackup, type AppState,
   acknowledgeRevision, isStateStale, isForeignSaveEvent, stateMatchesStored,
   hasUnreadableState, downloadUnreadableState, discardUnreadableState,
 } from './store';
-import { appStateSchema, type LinkedPositionOverride, type Person, type Reminder } from './ingest/schema';
+import { appStateSchema } from './ingest/schema';
+import { emptyAppState, usePortfolioState } from './usePortfolioState';
 import SAMPLE_PORTFOLIO from './data/sample-portfolio.json';
 import {
   composePositions, editedAccounts, editPositions, moveLocks, replacedRows, sameRows, syncedAccounts, type PositionEdit,
@@ -45,19 +44,7 @@ import { LinkedWarnings } from './ui/linked/LinkedWarnings';
 import { LinkedNotice } from './ui/sync/LinkedNotice';
 import { SyncStatusBadge } from './ui/sync/SyncStatusBadge';
 import { SyncDialogs } from './ui/sync/SyncDialogs';
-import { AccountMenu } from './ui/account/AccountMenu';
 import { getSessionState, isLeavingAccount, useSession } from './sync/session';
-
-type Tab = 'overview' | 'accounts' | 'positions' | 'classify' | 'strategy' | 'results';
-
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'accounts', label: 'Accounts' },
-  { id: 'positions', label: 'Positions' },
-  { id: 'classify', label: 'Classify' },
-  { id: 'strategy', label: 'Strategy' },
-  { id: 'results',  label: 'Results' },
-];
 
 // Plain localStorage flag (not part of the AppState schema/rebalancer-v1
 // slot) recording that the user dismissed the beta banner (#152).
@@ -83,20 +70,19 @@ const saved: AppState = (_isDemoInit && _demoParsed?.success)
   : (loadResult?.state ?? DEFAULT_APP_STATE);
 
 export default function App() {
-  const [accounts,          setAccounts]          = useState<Account[]>(saved.accounts);
-  const [positions,         setPositions]          = useState<Position[]>(saved.positions);
-  const [strategy,          setStrategy]          = useState<Strategy>(saved.strategy);
-  const [tickerOverrides,   setTickerOverrides]   = useState<Record<string, AssetClass>>(saved.tickerOverrides);
-  const [decompositions,    setDecompositions]    = useState<Record<string, FundDecomposition>>(saved.decompositions ?? {});
-  const [freeCash,          setFreeCash]          = useState<number>(saved.freeCash ?? 0);
-  const [plannedWithdrawal, setPlannedWithdrawal] = useState<number>(saved.plannedWithdrawal ?? 0);
-  const [reminder,          setReminder]          = useState<Reminder>(saved.reminder ?? {});
-  const [people,            setPeople]            = useState<Person[]>(saved.people ?? []);
-  // Locks on linked accounts' positions (not edited yet; #286); carried through
-  // so a save never drops overrides that came in with a loaded file.
-  const [linkedPositionOverrides, setLinkedPositionOverrides] =
-    useState<Record<string, LinkedPositionOverride>>(saved.linkedPositionOverrides ?? {});
-  const [linking,           setLinking]           = useState<AppState['linking']>(saved.linking);
+  // The saved portfolio, in one reducer (#329). linkedPositionOverrides holds the
+  // locks on linked accounts' positions (#286); it is carried through so a save
+  // never drops overrides that came in with a loaded file.
+  const portfolio = usePortfolioState(saved);
+  const {
+    setAccounts, setPositions, setStrategy, setTickerOverrides, setDecompositions, setFreeCash,
+    setPlannedWithdrawal, setReminder, setPeople, setLinkedPositionOverrides, setLinking,
+  } = portfolio;
+  const state = portfolio.state;
+  const {
+    accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal,
+    reminder, people, linkedPositionOverrides, linking,
+  } = state;
   const [activeTab,         setActiveTab]         = useState<Tab>(_linkedReturn ? 'positions' : 'overview');
   const [howItWorksOpen,    setHowItWorksOpen]    = useState(false);
   const [resetConfirmOpen,  setResetConfirmOpen]  = useState(false);
@@ -152,10 +138,10 @@ export default function App() {
     tabRefs.current[nextTab]?.focus();
   }
 
-  const stateRef = useRef({ accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking, isDemoMode });
+  const stateRef = useRef({ state, isDemoMode });
   useEffect(() => {
-    stateRef.current = { accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking, isDemoMode };
-  }, [accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking, isDemoMode]);
+    stateRef.current = { state, isDemoMode };
+  }, [state, isDemoMode]);
 
   // Signed-in mode only (no-op for guests and in demo mode): also save the
   // portfolio to the account and follow other devices' saves (src/sync/).
@@ -163,10 +149,7 @@ export default function App() {
   const signedIn = session.status === 'signedIn';
   const sync = usePortfolioSync({
     isDemoMode,
-    getState: () => {
-      const s = stateRef.current;
-      return buildState(s.accounts, s.positions, s.strategy, s.tickerOverrides, s.decompositions, s.freeCash, s.plannedWithdrawal, s.reminder, s.people, s.linkedPositionOverrides, s.linking);
-    },
+    getState: () => buildState(stateRef.current.state),
     applyState,
   });
 
@@ -188,7 +171,7 @@ export default function App() {
     const gone = replacedRows({ accounts, positions, linkedPositionOverrides }, linked.times, linked.completeIds);
     if (gone.length === 0) return;
     // Pinned: the 5-minute ring would rotate the pre-removal copy out (#313).
-    savePinnedBackup(buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking));
+    savePinnedBackup(buildState(state));
     // Updaters: another device's version may have arrived since this render.
     // If one has, neither changes; this runs again for the new one.
     setPositions(cur => (cur === positions ? cur.filter(p => !gone.includes(p)) : cur));
@@ -273,7 +256,7 @@ export default function App() {
   const notices = linked.data ? resultNotices(linked.data, new Set(accounts.map(a => a.id)), syncedIds, Date.now()) : [];
   /** The user agreed to drop manual rows an incomplete sync replaced. */
   function removeOldRows(id: string) {
-    savePinnedBackup(buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking));
+    savePinnedBackup(buildState(state));
     const gone = replacedRows({ accounts, positions, linkedPositionOverrides }, linked.times, new Set([id]));
     setPositions(positions.filter(p => !gone.includes(p)));
     setLinkedPositionOverrides(moveLocks(linkedPositionOverrides, gone));
@@ -290,7 +273,7 @@ export default function App() {
     if (isDemoMode) return;
     // The session ended and the page is reloading: its data was just removed (#318).
     if (isLeavingAccount()) return;
-    const next = buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking);
+    const next = buildState(state);
     // Paused until the user picks Reload or Keep this tab's (#332), unless this tab
     // has since arrived at the same state (e.g. both tabs received the same sync).
     if (staleTab) {
@@ -300,7 +283,7 @@ export default function App() {
     if (saveState(next) === 'conflict') { setStaleTab(true); return; }
     sync.schedule(next);
     setLastSavedAt(new Date());
-  }, [accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking, isDemoMode, staleTab]);
+  }, [state, isDemoMode, staleTab]);
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -309,7 +292,7 @@ export default function App() {
       // real portfolio out of the 3-slot backup ring (#112). Unchanged or default
       // state is skipped too, so idle time can't fill the ring with copies (#313).
       if (s.isDemoMode || isLeavingAccount() || isStateStale()) return;
-      saveIntervalBackup(buildState(s.accounts, s.positions, s.strategy, s.tickerOverrides, s.decompositions, s.freeCash, s.plannedWithdrawal, s.reminder, s.people, s.linkedPositionOverrides, s.linking));
+      saveIntervalBackup(buildState(s.state));
     }, 5 * 60 * 1000);
     return () => clearInterval(id);
   }, []);
@@ -320,7 +303,7 @@ export default function App() {
       if (!isForeignSaveEvent(e)) return;
       const s = stateRef.current;
       // The other tab saved what this tab already has: nothing to resolve.
-      if (stateMatchesStored(buildState(s.accounts, s.positions, s.strategy, s.tickerOverrides, s.decompositions, s.freeCash, s.plannedWithdrawal, s.reminder, s.people, s.linkedPositionOverrides, s.linking))) {
+      if (stateMatchesStored(buildState(s.state))) {
         acknowledgeRevision();
         return;
       }
@@ -334,7 +317,7 @@ export default function App() {
     acknowledgeRevision();
     setStaleTab(false);
     const s = stateRef.current;
-    if (!s.isDemoMode) saveState(buildState(s.accounts, s.positions, s.strategy, s.tickerOverrides, s.decompositions, s.freeCash, s.plannedWithdrawal, s.reminder, s.people, s.linkedPositionOverrides, s.linking));
+    if (!s.isDemoMode) saveState(buildState(s.state));
   }
 
   const result = useMemo(
@@ -408,19 +391,9 @@ export default function App() {
   const fmtSavedTime = useCallback((d: Date) =>
     d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), []);
 
-  /** Replace every state slice from a validated AppState (load, demo, restore). */
+  /** Replace the whole portfolio from a validated AppState (load, demo, restore, sync). */
   function applyState(s: AppState) {
-    setAccounts(s.accounts);
-    setPositions(s.positions);
-    setStrategy(s.strategy);
-    setTickerOverrides(s.tickerOverrides);
-    setDecompositions(s.decompositions ?? {});
-    setFreeCash(s.freeCash ?? 0);
-    setPlannedWithdrawal(s.plannedWithdrawal ?? 0);
-    setReminder(s.reminder ?? {});
-    setPeople(s.people ?? []);
-    setLinkedPositionOverrides(s.linkedPositionOverrides ?? {});
-    setLinking(s.linking);
+    portfolio.replace(s);
   }
 
   function handleLoadSample() {
@@ -446,7 +419,7 @@ export default function App() {
   }
 
   function handleSave() {
-    saveJson(buildState(accounts, positions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal, reminder, people, linkedPositionOverrides, linking));
+    saveJson(buildState(state));
   }
 
   async function handleLoadFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -471,17 +444,7 @@ export default function App() {
     clearState();
     setStaleTab(false);
     setUnreadableKept(false);
-    setAccounts([]);
-    setPositions([]);
-    setStrategy(DEFAULT_STRATEGY);
-    setTickerOverrides({});
-    setDecompositions({});
-    setFreeCash(0);
-    setPlannedWithdrawal(0);
-    setReminder({});
-    setPeople([]);
-    setLinkedPositionOverrides({});
-    setLinking(undefined);
+    applyState(emptyAppState());
     setActiveTab('accounts');
     setLastSavedAt(null);
     setRestoredFromBackup(null);
@@ -505,131 +468,23 @@ export default function App() {
   // restored, load-error). All dismiss/persistence semantics unchanged — only
   // the mount point moved (#194 stage 2).
   const banners = (
-    <>
-      {/* Beta banner — dismissible + remembered via a plain localStorage flag,
-          separate from the AppState schema, so it stays gone once dismissed. */}
-      {!betaBannerDismissed && (
-        <div className="flex items-center justify-between gap-3 px-6 py-1.5 border-b border-line-2 bg-paper font-mono text-[11px] text-muted-1">
-          <span className="flex items-center gap-2.5 flex-wrap min-w-0">
-            <span className="font-semibold tracking-[0.1em] text-accent shrink-0">BETA</span>
-            <span>
-              Drift is in early beta — {' '}
-              <a
-                href={feedbackHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-info underline underline-offset-2 hover:text-brand-ink"
-              >
-                share your feedback
-              </a>
-              , it helps a lot.
-            </span>
-          </span>
-          <button
-            onClick={dismissBetaBanner}
-            aria-label="Dismiss beta banner"
-            className="text-muted-3 hover:text-ink flex-shrink-0"
-          >
-            <IconX size={11} />
-          </button>
-        </div>
-      )}
-
-      {/* Demo mode banner — neutral strip, info tag (#194 kit: the bold
-          tracking tag carries the semantic color, not a tinted box). */}
-      {isDemoMode && (
-        <div className="flex items-center justify-between gap-3 px-6 py-1.5 border-b border-line-2 bg-paper font-mono text-[11px] text-muted-1">
-          <span className="flex items-center gap-2.5 min-w-0">
-            <span className="font-semibold tracking-[0.1em] text-info shrink-0">DEMO</span>
-            <span>Synthetic 5-account sample portfolio. Your saved data is untouched.</span>
-          </span>
-          <div className="ml-3 flex items-center gap-3 flex-shrink-0">
-            <button
-              onClick={handleExitDemo}
-              className="font-semibold underline underline-offset-2 text-info hover:text-brand-ink"
-            >
-              Exit demo
-            </button>
-            <button
-              onClick={handleExitDemo}
-              aria-label="Exit demo and restore your saved portfolio"
-              className="text-muted-3 hover:text-ink"
-            >
-              <IconX size={11} />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Restored-from-backup banner — neutral strip, warn tag; the "recent
-          changes may be missing" caution keeps the warn tone. */}
-      {restoredFromBackup !== null && (
-        <div className="flex items-center justify-between gap-3 px-6 py-1.5 border-b border-line-2 bg-paper font-mono text-[11px] text-muted-1">
-          <span className="flex items-center gap-2.5 min-w-0">
-            <span className="font-semibold tracking-[0.1em] text-warn shrink-0">RESTORED</span>
-            <span>
-              Last save couldn't be read — restored from a backup taken{' '}
-              {new Date(restoredFromBackup).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
-              {', '}
-              {new Date(restoredFromBackup).toLocaleDateString([], { month: 'short', day: 'numeric' })}.
-              {' '}<span className="text-warn">Recent changes may be missing.</span> Save a copy to preserve what's here.
-            </span>
-          </span>
-          <button
-            onClick={() => setRestoredFromBackup(null)}
-            aria-label="Dismiss"
-            className="text-muted-3 hover:text-ink flex-shrink-0"
-          >
-            <IconX size={11} />
-          </button>
-        </div>
-      )}
-
-      {/* Another tab saved — this tab's autosave is paused (#332). */}
-      {staleTab && !isDemoMode && (
-        <div className="flex items-center justify-between gap-3 px-6 py-1.5 border-b border-line-2 bg-paper font-mono text-[11px] text-muted-1">
-          <span className="flex items-center gap-2.5 min-w-0">
-            <span className="font-semibold tracking-[0.1em] text-warn shrink-0">OUT OF DATE</span>
-            <span>
-              Drift was changed in another tab, so this tab has stopped saving to avoid overwriting it.
-              Reload to pick up the newer version, or keep this tab's version to replace it.
-            </span>
-          </span>
-          <span className="flex items-center gap-3 shrink-0">
-            <button onClick={() => window.location.reload()} className="text-ink underline">Reload</button>
-            <button onClick={keepThisTabsVersion} className="text-muted-1 underline">Keep this tab's</button>
-          </span>
-        </div>
-      )}
-
-      {/* Unreadable save kept aside (#323). */}
-      {unreadableKept && (
-        <div className="flex items-center justify-between gap-3 px-6 py-1.5 border-b border-line-2 bg-paper font-mono text-[11px] text-muted-1">
-          <span className="flex items-center gap-2.5 min-w-0">
-            <span className="font-semibold tracking-[0.1em] text-warn shrink-0">UNREADABLE SAVE</span>
-            <span>
-              Your last save couldn't be read (it may be from a newer version of Drift). A copy is kept in this browser
-              so it isn't lost when new changes save. Download it to keep it.
-            </span>
-          </span>
-          <span className="flex items-center gap-3 shrink-0">
-            <button onClick={downloadUnreadableState} className="text-ink underline">Download copy</button>
-            <button onClick={() => { discardUnreadableState(); setUnreadableKept(false); }} className="text-muted-1 underline">Discard</button>
-          </span>
-        </div>
-      )}
-
-      {/* Load error — neutral strip, danger tag. */}
-      {loadError && (
-        <div className="flex items-center justify-between gap-3 px-6 py-1.5 border-b border-line-2 bg-paper font-mono text-[11px] text-muted-1">
-          <span className="flex items-center gap-2.5 min-w-0">
-            <span className="font-semibold tracking-[0.1em] text-danger shrink-0">ERROR</span>
-            <span>{loadError}</span>
-          </span>
-          <button onClick={() => setLoadError(null)} aria-label="Dismiss" className="text-muted-3 hover:text-ink flex-shrink-0"><IconX size={11} /></button>
-        </div>
-      )}
-    </>
+    <AppBanners
+      feedbackHref={feedbackHref}
+      betaBannerDismissed={betaBannerDismissed}
+      onDismissBeta={dismissBetaBanner}
+      isDemoMode={isDemoMode}
+      onExitDemo={handleExitDemo}
+      restoredFromBackup={restoredFromBackup}
+      onDismissRestored={() => setRestoredFromBackup(null)}
+      staleTab={staleTab}
+      onReload={() => window.location.reload()}
+      onKeepThisTab={keepThisTabsVersion}
+      unreadableKept={unreadableKept}
+      onDownloadUnreadable={downloadUnreadableState}
+      onDiscardUnreadable={() => { discardUnreadableState(); setUnreadableKept(false); }}
+      loadError={loadError}
+      onDismissLoadError={() => setLoadError(null)}
+    />
   );
 
   return (
@@ -667,124 +522,30 @@ export default function App() {
           while the rail stays put. Mobile: plain block flow, page scrolls. */}
       <div className="flex-1 flex flex-col min-w-0 min-h-screen md:min-h-0 md:h-full md:overflow-y-auto">
 
-        {/* Mobile top header (< md): compact wordmark + the four actions, so
-            the rail's affordances stay reachable on phones (#142). */}
-        <div className="md:hidden flex items-center justify-between px-4 py-2.5 bg-white border-b border-line">
-          <button
-            onClick={() => setShowLanding(true)}
-            className="p-0 border-0 bg-transparent cursor-pointer flex items-center"
-            title="Back to Drift home"
-          >
-            <DriftWordmark height={26} />
-          </button>
-          <div className="flex items-center gap-1.5">
-            <AccountMenu placement="header" />
-            <button
-              onClick={handleSave}
-              title="Save portfolio as JSON"
-              aria-label="Save portfolio as JSON"
-              className="inline-flex items-center justify-center text-muted-1 bg-white border border-line rounded-md p-1.5 hover:border-muted-2 hover:text-ink transition-colors"
-            >
-              <IconDownload size={14} />
-            </button>
-            <button
-              onClick={() => loadFileRef.current?.click()}
-              title="Load portfolio from JSON"
-              aria-label="Load portfolio from JSON"
-              className="inline-flex items-center justify-center text-muted-1 bg-white border border-line rounded-md p-1.5 hover:border-muted-2 hover:text-ink transition-colors"
-            >
-              <IconUpload size={14} />
-            </button>
-            <button
-              onClick={handleReset}
-              title="Clear all data"
-              aria-label="Clear all data"
-              className="inline-flex items-center justify-center text-muted-2 bg-white border border-line rounded-md p-1.5 hover:border-danger-hover-border hover:text-danger transition-colors"
-            >
-              <IconX size={14} />
-            </button>
-            <button
-              onClick={() => setHowItWorksOpen(true)}
-              title="How Drift works"
-              aria-label="How it works"
-              className="inline-flex items-center justify-center text-info bg-info-bg border border-info-border rounded-md p-1.5 hover:bg-brand-100 transition-colors"
-            >
-              <IconInfo size={14} />
-            </button>
-          </div>
-        </div>
+        <MobileHeader
+          onBackHome={() => setShowLanding(true)}
+          onSave={handleSave}
+          onLoad={() => loadFileRef.current?.click()}
+          onReset={handleReset}
+          onHowItWorks={() => setHowItWorksOpen(true)}
+        />
 
-        {/* Mobile horizontal scrollable tab bar (< md) — the legacy #142 pattern.
-            Its own tablist with mtab-* ids so it doesn't collide with the rail's
-            canonical tab-* ids that the panel's aria-labelledby references. */}
-        <nav
-          className="md:hidden flex gap-0 overflow-x-auto no-scrollbar bg-white border-b border-line"
-          role="tablist"
-          aria-label="Workflow sections"
-        >
-          {TABS.map((tab) => {
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                role="tab"
-                id={`mtab-${tab.id}`}
-                aria-selected={active}
-                aria-controls={`panel-${tab.id}`}
-                tabIndex={active ? 0 : -1}
-                onClick={() => setActiveTab(tab.id)}
-                className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0
-                  ${active
-                    ? tab.id === 'results'
-                      ? 'border-accent text-accent-ink'
-                      : 'border-brand-600 text-brand-600'
-                    : 'border-transparent text-muted-2 hover:text-ink hover:border-line'
-                  }`}
-              >
-                {tab.label}
-                {tab.id === 'classify' && unmappedCount > 0 && (
-                  <span className="ml-1.5 font-mono bg-warn-bg text-warn text-[11px] font-semibold px-1.5 py-0.5 rounded-full">
-                    {unmappedCount}
-                  </span>
-                )}
-                {tab.id === 'results' && resolvedTrades.length > 0 && (
-                  <span className={`ml-1.5 font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded-full ${
-                    active ? 'bg-accent-50 text-accent-ink' : 'bg-info-bg text-info'
-                  }`}>
-                    {resolvedTrades.length}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
+        <MobileTabBar
+          activeTab={activeTab}
+          onSelect={setActiveTab}
+          unmappedCount={unmappedCount}
+          tradeCount={resolvedTrades.length}
+        />
 
-        {/* ── Context bar (46px) ───────────────────────────────────────────── */}
-        <div className="flex items-center justify-between gap-3 px-6 h-[46px] bg-white border-b border-line flex-none">
-          <span className="flex items-baseline gap-2.5 min-w-0">
-            <span className="text-[15px] font-semibold tracking-tight text-brand-ink truncate">{activeTabLabel}</span>
-            <span className={`font-mono text-[10px] tracking-[.12em] uppercase truncate ${contextStatus.warn ? 'text-warn' : 'text-muted-3'}`}>
-              {contextStatus.text}
-            </span>
-          </span>
-          <span className="flex items-center gap-3.5 flex-none">
-            {result.householdValue > 0 && (
-              <span className="font-mono text-[13px] font-medium text-brand-ink tabular-nums">
-                {fmtUsd(result.householdValue)}
-              </span>
-            )}
-            {lastSavedAt && (accounts.length > 0 || positions.length > 0) && (
-              <span
-                className="inline-flex items-center gap-1.5 font-mono text-[11px] text-muted-2 tabular-nums"
-                title={`Last saved at ${lastSavedAt.toLocaleTimeString()}`}
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-ok flex-none" />
-                Saved {fmtSavedTime(lastSavedAt)}
-              </span>
-            )}
-            <SyncStatusBadge sync={sync} />
-          </span>
-        </div>
+        <ContextBar
+          title={activeTabLabel}
+          status={contextStatus}
+          value={result.householdValue > 0 ? fmtUsd(result.householdValue) : null}
+          savedAt={lastSavedAt && (accounts.length > 0 || positions.length > 0)
+            ? { label: fmtSavedTime(lastSavedAt), title: `Last saved at ${lastSavedAt.toLocaleTimeString()}` }
+            : null}
+          syncBadge={<SyncStatusBadge sync={sync} />}
+        />
 
         {/* ── Banners (relocated under the context bar) ────────────────────── */}
         <LinkedNotice linked={linked} />
@@ -889,30 +650,7 @@ export default function App() {
           )}
         </main>
 
-        {/* ── Footer ───────────────────────────────────────────────────────── */}
-        <footer className="flex items-center justify-between gap-3 px-6 py-2.5 border-t border-line bg-white font-mono text-[10.5px] text-muted-3 flex-none">
-          <span>© {new Date().getFullYear()} Drift · <FooterPrivacyNote /></span>
-          <span className="flex items-center gap-4">
-            <a
-              href={feedbackHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline underline-offset-2 hover:text-muted-1"
-            >
-              Share feedback
-            </a>
-            <span>Not investment advice</span>
-            {__IS_RELEASE__ ? (
-              (__APP_VERSION__ && __APP_VERSION__ !== '0.0.0') && (
-                <span>v{__APP_VERSION__}{__COMMIT_SHA__ && __COMMIT_SHA__ !== 'unknown' ? ` (${__COMMIT_SHA__})` : ''}</span>
-              )
-            ) : (
-              // #200: non-release builds (local dev, PR previews, `main`) must
-              // never claim a release version — show the SHA only, tagged "dev".
-              <span>dev{__COMMIT_SHA__ && __COMMIT_SHA__ !== 'unknown' ? ` (${__COMMIT_SHA__})` : ''}</span>
-            )}
-          </span>
-        </footer>
+        <AppFooter feedbackHref={feedbackHref} />
       </div>
 
       <HowItWorksDrawer open={howItWorksOpen} onClose={() => setHowItWorksOpen(false)} />

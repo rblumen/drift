@@ -41,7 +41,7 @@ describe('#323: unreadable saved state', () => {
 
   it('shows no banner for a readable save', async () => {
     const { saveState: save, buildState: build } = await import('./store');
-    save(build([{ id: 'a1', name: 'Sample', institution: 'X', type: 'TAXABLE' }], [], DEFAULT_STRATEGY, {}));
+    save(build({ accounts: [{ id: 'a1', name: 'Sample', institution: 'X', type: 'TAXABLE' }], positions: [], strategy: DEFAULT_STRATEGY, tickerOverrides: {} }));
     await renderApp();
     expect(container.textContent).not.toContain('UNREADABLE SAVE');
   });
@@ -49,12 +49,12 @@ describe('#323: unreadable saved state', () => {
 
 describe('#332: a save from another tab', () => {
   it('shows the out-of-date banner when another tab saves something different', async () => {
-    saveState(buildState([{ id: 'a1', name: 'Sample', institution: 'X', type: 'TAXABLE' }], [], DEFAULT_STRATEGY, {}));
+    saveState(buildState({ accounts: [{ id: 'a1', name: 'Sample', institution: 'X', type: 'TAXABLE' }], positions: [], strategy: DEFAULT_STRATEGY, tickerOverrides: {} }));
     await renderApp();
     expect(container.textContent).not.toContain('OUT OF DATE');
     // Another tab writes; storage events fire only in the other tabs.
     localStorage.setItem('rebalancer-v1', JSON.stringify(
-      buildState([{ id: 'a2', name: 'Other', institution: 'X', type: 'TAXABLE' }], [], DEFAULT_STRATEGY, {}),
+      buildState({ accounts: [{ id: 'a2', name: 'Other', institution: 'X', type: 'TAXABLE' }], positions: [], strategy: DEFAULT_STRATEGY, tickerOverrides: {} }),
     ));
     localStorage.setItem('rebalancer-v1-rev', 'other-tab');
     await act(async () => { window.dispatchEvent(new StorageEvent('storage', { key: 'rebalancer-v1' })); });
@@ -62,14 +62,14 @@ describe('#332: a save from another tab', () => {
   });
 
   it('opening the app does not re-save unchanged state, so other tabs are not disturbed', async () => {
-    saveState(buildState([{ id: 'a1', name: 'Sample', institution: 'X', type: 'TAXABLE' }], [], DEFAULT_STRATEGY, {}));
+    saveState(buildState({ accounts: [{ id: 'a1', name: 'Sample', institution: 'X', type: 'TAXABLE' }], positions: [], strategy: DEFAULT_STRATEGY, tickerOverrides: {} }));
     const rev = localStorage.getItem('rebalancer-v1-rev');
     await renderApp();
     expect(localStorage.getItem('rebalancer-v1-rev')).toBe(rev);
   });
 
   it('shows no banner when the other tab saved what this tab already has', async () => {
-    saveState(buildState([{ id: 'a1', name: 'Sample', institution: 'X', type: 'TAXABLE' }], [], DEFAULT_STRATEGY, {}));
+    saveState(buildState({ accounts: [{ id: 'a1', name: 'Sample', institution: 'X', type: 'TAXABLE' }], positions: [], strategy: DEFAULT_STRATEGY, tickerOverrides: {} }));
     await renderApp();
     localStorage.setItem('rebalancer-v1-rev', 'other-tab');
     await act(async () => { window.dispatchEvent(new StorageEvent('storage', { key: 'rebalancer-v1-rev' })); });

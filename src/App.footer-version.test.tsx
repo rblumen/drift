@@ -33,7 +33,7 @@ let container: HTMLDivElement;
 let root: Root | null = null;
 
 function seedRealPortfolio(): void {
-  saveState(buildState([REAL_ACCOUNT], [REAL_POSITION], DEFAULT_STRATEGY, {}));
+  saveState(buildState({ accounts: [REAL_ACCOUNT], positions: [REAL_POSITION], strategy: DEFAULT_STRATEGY, tickerOverrides: {} }));
 }
 
 async function renderApp(): Promise<void> {

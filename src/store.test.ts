@@ -10,7 +10,7 @@ import { DEFAULT_STRATEGY } from './engine/strategy';
 
 describe('buildState', () => {
   it('produces a valid AppState from slices', () => {
-    const state = buildState([], [], DEFAULT_STRATEGY, {});
+    const state = buildState({ accounts: [], positions: [], strategy: DEFAULT_STRATEGY, tickerOverrides: {} });
     expect(state.version).toBe(1);
     expect(state.accounts).toEqual([]);
     expect(state.positions).toEqual([]);
@@ -19,7 +19,7 @@ describe('buildState', () => {
   });
 
   it('round-trips freeCash and plannedWithdrawal', () => {
-    const state = buildState([], [], DEFAULT_STRATEGY, {}, {}, 5_000, 40_000);
+    const state = buildState({ accounts: [], positions: [], strategy: DEFAULT_STRATEGY, tickerOverrides: {}, decompositions: {}, freeCash: 5_000, plannedWithdrawal: 40_000 });
     expect(state.freeCash).toBe(5_000);
     expect(state.plannedWithdrawal).toBe(40_000);
     const parsed = parseAppState(state);
@@ -92,12 +92,7 @@ describe('localStorage round-trip', () => {
   });
 
   it('round-trips accounts and positions', () => {
-    const state = buildState(
-      [{ id: 'a1', name: 'IRA', institution: 'Fidelity', type: 'TRADITIONAL_IRA' }],
-      [{ accountId: 'a1', ticker: 'FZROX', marketValue: 100_000 }],
-      DEFAULT_STRATEGY,
-      { XYZ: 'ALTERNATIVES' },
-    );
+    const state = buildState({ accounts: [{ id: 'a1', name: 'IRA', institution: 'Fidelity', type: 'TRADITIONAL_IRA' }], positions: [{ accountId: 'a1', ticker: 'FZROX', marketValue: 100_000 }], strategy: DEFAULT_STRATEGY, tickerOverrides: { XYZ: 'ALTERNATIVES' } });
     saveState(state);
     const loaded = loadState();
     expect(loaded!.state.accounts[0].name).toBe('IRA');
@@ -239,44 +234,40 @@ describe('two-tab save guard (#332)', () => {
   it('refuses a stale tab write instead of overwriting the other tab', async () => {
     const a = await openTab();
     const b = await openTab();
-    const withAccount = a.buildState(
-      [{ id: 'a1', name: 'Acct', institution: 'Schwab', type: 'TAXABLE' }], [], DEFAULT_STRATEGY, {},
-    );
+    const withAccount = a.buildState({ accounts: [{ id: 'a1', name: 'Acct', institution: 'Schwab', type: 'TAXABLE' }], positions: [], strategy: DEFAULT_STRATEGY, tickerOverrides: {} });
     expect(a.saveState(withAccount)).toBe('ok');
     expect(b.isStateStale()).toBe(true);
-    expect(b.saveState(b.buildState([], [], DEFAULT_STRATEGY, {}))).toBe('conflict');
+    expect(b.saveState(b.buildState({ accounts: [], positions: [], strategy: DEFAULT_STRATEGY, tickerOverrides: {} }))).toBe('conflict');
     expect(a.loadState()!.state.accounts).toHaveLength(1);
   });
 
   it('a tab that reloaded the newer version can save again, and consecutive saves are fine', async () => {
     const a = await openTab();
     const b = await openTab();
-    a.saveState(a.buildState([], [], DEFAULT_STRATEGY, {}));
+    a.saveState(a.buildState({ accounts: [], positions: [], strategy: DEFAULT_STRATEGY, tickerOverrides: {} }));
     b.loadState();
     b.acknowledgeRevision();
-    expect(b.saveState(b.buildState([], [], DEFAULT_STRATEGY, {}, {}, 5))).toBe('ok');
-    expect(b.saveState(b.buildState([], [], DEFAULT_STRATEGY, {}, {}, 6))).toBe('ok');
+    expect(b.saveState(b.buildState({ accounts: [], positions: [], strategy: DEFAULT_STRATEGY, tickerOverrides: {}, decompositions: {}, freeCash: 5 }))).toBe('ok');
+    expect(b.saveState(b.buildState({ accounts: [], positions: [], strategy: DEFAULT_STRATEGY, tickerOverrides: {}, decompositions: {}, freeCash: 6 }))).toBe('ok');
     expect(a.isStateStale()).toBe(true);
   });
 
   it('opening a second tab and re-saving unchanged state does not mark the first out of date', async () => {
     const a = await openTab();
-    const state = a.buildState(
-      [{ id: 'a1', name: 'Acct', institution: 'Schwab', type: 'TAXABLE' }], [], DEFAULT_STRATEGY, {},
-    );
+    const state = a.buildState({ accounts: [{ id: 'a1', name: 'Acct', institution: 'Schwab', type: 'TAXABLE' }], positions: [], strategy: DEFAULT_STRATEGY, tickerOverrides: {} });
     a.saveState(state);
     const b = await openTab();
     // The app saves once on mount with what it just loaded.
     const l = b.loadState()!.state;
-    expect(b.saveState(b.buildState(l.accounts, l.positions, l.strategy, l.tickerOverrides))).toBe('ok');
+    expect(b.saveState(b.buildState({ accounts: l.accounts, positions: l.positions, strategy: l.strategy, tickerOverrides: l.tickerOverrides }))).toBe('ok');
     expect(a.isStateStale()).toBe(false);
-    expect(a.saveState(a.buildState(state.accounts, [], DEFAULT_STRATEGY, {}, {}, 7))).toBe('ok');
+    expect(a.saveState(a.buildState({ accounts: state.accounts, positions: [], strategy: DEFAULT_STRATEGY, tickerOverrides: {}, decompositions: {}, freeCash: 7 }))).toBe('ok');
   });
 
   it('a stale tab holding the same state as storage is not in conflict', async () => {
     const a = await openTab();
     const b = await openTab();
-    const same = a.buildState([], [], DEFAULT_STRATEGY, {}, {}, 9);
+    const same = a.buildState({ accounts: [], positions: [], strategy: DEFAULT_STRATEGY, tickerOverrides: {}, decompositions: {}, freeCash: 9 });
     a.saveState(same);
     expect(b.isStateStale()).toBe(true);
     expect(b.stateMatchesStored(same)).toBe(true);
@@ -286,7 +277,7 @@ describe('two-tab save guard (#332)', () => {
 
   it('clearBackups drops the kept-aside unreadable save but leaves the primary slot and its revision', async () => {
     const a = await openTab();
-    a.saveState(a.buildState([], [], DEFAULT_STRATEGY, {}, {}, 3));
+    a.saveState(a.buildState({ accounts: [], positions: [], strategy: DEFAULT_STRATEGY, tickerOverrides: {}, decompositions: {}, freeCash: 3 }));
     const rev = localStorage.getItem('rebalancer-v1-rev');
     localStorage.setItem('rebalancer-v1-unreadable', '{"version":99}');
     a.clearBackups();
