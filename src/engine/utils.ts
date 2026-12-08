@@ -1,4 +1,4 @@
-import type { AssetClass, Strategy } from './types';
+import type { AssetClass, FundDecomposition, Strategy } from './types';
 import { ALL_ASSET_CLASSES } from './types';
 
 // Dollar threshold below which a value difference is treated as floating-point noise.
@@ -25,4 +25,13 @@ export function effectiveTolerance(ac: AssetClass, strategy: Strategy): number {
 export function targetTolerance(ac: AssetClass, strategy: Strategy): number {
   const fraction = strategy.rebalanceTargetFraction ?? 0.5;
   return fraction * effectiveTolerance(ac, strategy);
+}
+
+/** A blended fund's decomposition by ticker, or undefined for a plain fund.
+ *  Decomposition maps are keyed by upper-case ticker; this does the case-folding. */
+export function decompositionFor(
+  decompositions: Record<string, FundDecomposition>,
+  ticker: string,
+): FundDecomposition | undefined {
+  return decompositions[ticker.toUpperCase()];
 }

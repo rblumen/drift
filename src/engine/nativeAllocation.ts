@@ -1,6 +1,6 @@
 import type { Account, AssetClass, FundDecomposition, Position, ResolvedTrade } from './types';
 import type { ClassifyFn } from './classify';
-import { zeroByClass } from './utils';
+import { decompositionFor, zeroByClass } from './utils';
 
 // ── Holdings lens (issue #78) ─────────────────────────────────────────────────
 //
@@ -35,7 +35,7 @@ function applyHolding(
   classify: ClassifyFn,
   decompositions: Record<string, FundDecomposition>,
 ): boolean {
-  const decomp = decompositions[ticker.toUpperCase()];
+  const decomp = decompositionFor(decompositions, ticker);
   if (decomp) {
     for (const [ac, w] of Object.entries(decomp) as [AssetClass, number][]) {
       bucket[ac] += value * w;

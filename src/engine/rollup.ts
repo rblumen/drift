@@ -1,7 +1,7 @@
 import type { Account, Position, AssetClass, FundDecomposition } from './types';
 import type { ClassifyFn } from './classify';
 import { CLASS_HIERARCHY } from './hierarchy';
-import { zeroByClass } from './utils';
+import { decompositionFor, zeroByClass } from './utils';
 
 interface RollupResult {
   // Only mapped positions + newCash. Unmapped positions are excluded so they
@@ -47,7 +47,7 @@ export function rollup(
 
   for (const pos of positions) {
     // Check for decomposition first (blended funds: target-date, balanced, etc.).
-    const decomp = decompositions[pos.ticker.toUpperCase()];
+    const decomp = decompositionFor(decompositions, pos.ticker);
     if (decomp) {
       // Split value across asset classes. The position is added to both
       // lockedValueByAccount and blendedValueByAccount (issue #40): rebalance.ts

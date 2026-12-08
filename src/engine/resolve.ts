@@ -1,6 +1,7 @@
 import type { AssetClass, FundDecomposition, Position, ResolvedTrade, Trade } from './types';
 import type { ClassifyFn } from './classify';
 import { CLASS_HIERARCHY, PARENT_CLASS, isChildClass, synthesizeImplicitDecompositions, normalizeDecompositions } from './hierarchy';
+import { decompositionFor } from './utils';
 
 // Returns every asset class a ticker can satisfy a trade for, accounting for the
 // hierarchy and explicit decompositions. A ticker covers its whole class *family*:
@@ -27,7 +28,7 @@ function coveredClasses(
     const parent = PARENT_CLASS[ac];
     if (parent) fam.add(parent);
   };
-  const decomp = decompositions[ticker.toUpperCase()];
+  const decomp = decompositionFor(decompositions, ticker);
   if (decomp) {
     // Expand each decomposed class through the hierarchy — a blended fund covers
     // the families of every sleeve it holds. This keeps an implicit total-market
@@ -144,7 +145,7 @@ export function resolveTradeVehicles(
       if (tickers.length > 1 && isChildClass(trade.assetClass)) {
         const exact = tickers.filter(t =>
           classify(t) === trade.assetClass &&
-          !decompositions[t.toUpperCase()] &&
+          !decompositionFor(decompositions, t) &&
           tradeable.has(t),
         );
         if (exact.length === 1) tickers = exact;

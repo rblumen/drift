@@ -14,7 +14,7 @@
 
 import type { Account, AccountType, AssetClass, FundDecomposition, Position, Strategy, Trade } from './types';
 import { ALL_ASSET_CLASSES } from './types';
-import { EPSILON, zeroByClass } from './utils';
+import { EPSILON, decompositionFor, zeroByClass } from './utils';
 import type { ClassifyFn } from './classify';
 import { isTaxableAccount } from './placementHierarchy';
 
@@ -145,7 +145,7 @@ export function taxableClassSaleIsKnownGain(
   let sawPosition = false;
   for (const p of positions) {
     if (p.accountId !== accountId) continue;
-    if (decompositions[p.ticker.toUpperCase()]) continue;   // blended — per-class basis unknown
+    if (decompositionFor(decompositions, p.ticker)) continue;   // blended — per-class basis unknown
     if (classify(p.ticker) !== assetClass) continue;
     if (p.marketValue <= 0) continue;
     const B = p.costBasis;

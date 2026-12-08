@@ -6,7 +6,7 @@ import type { Account, Position, Strategy, AssetClass, Flag, FundDecomposition, 
 import { ALL_ASSET_CLASSES } from './types';
 import { childrenOf, CLASS_HIERARCHY, PARENT_CLASS } from './hierarchy';
 import { isTaxableAccount } from './placementHierarchy';
-import { EPSILON, targetTolerance, zeroByClass } from './utils';
+import { EPSILON, decompositionFor, targetTolerance, zeroByClass } from './utils';
 import { correctAccountNets } from './taxAdjust';
 
 /**
@@ -75,7 +75,7 @@ export function synthesizeBlendedFundSells(
     if (A.locked) continue;
 
     const heldFunds = positions
-      .filter(p => p.accountId === A.id && decompositions[p.ticker.toUpperCase()] && !p.locked)
+      .filter(p => p.accountId === A.id && decompositionFor(decompositions, p.ticker) && !p.locked)
       .sort((a, b) => b.marketValue - a.marketValue);
     if (heldFunds.length === 0) continue;
 
@@ -91,7 +91,7 @@ export function synthesizeBlendedFundSells(
     // composite-sell candidate.
     const effByFund = new Map<string, Partial<Record<AssetClass, number>>>();
     const blendedFunds = heldFunds.filter(B => {
-      const eff = effectiveDecomposition(decompositions[B.ticker.toUpperCase()]!, strategy.targets);
+      const eff = effectiveDecomposition(decompositionFor(decompositions, B.ticker)!, strategy.targets);
       const legs = (Object.keys(eff) as AssetClass[]).filter(ac => (eff[ac] ?? 0) > 0);
       if (legs.length < 2) return false;
       effByFund.set(B.ticker.toUpperCase(), eff);
@@ -374,7 +374,7 @@ export function synthesizeCompositeBuys(
       .filter(p => {
         const key = p.ticker.toUpperCase();
         if (p.accountId !== A.id || p.locked) return false;
-        if (!decompositions[key] || soldHere.has(key) || seen.has(key)) return false;
+        if (!decompositionFor(decompositions, p.ticker) || soldHere.has(key) || seen.has(key)) return false;
         seen.add(key);
         return true;
       })
@@ -389,7 +389,7 @@ export function synthesizeCompositeBuys(
       let best: Fit | null = null;
 
       for (const ticker of candidates) {
-        const raw = effectiveDecomposition(decompositions[ticker.toUpperCase()]!, strategy.targets);
+        const raw = effectiveDecomposition(decompositionFor(decompositions, ticker)!, strategy.targets);
         const wTotal = Object.values(raw).reduce((s, v) => s + (v ?? 0), 0);
         if (wTotal <= EPSILON) continue;
         const w: Partial<Record<AssetClass, number>> = {};

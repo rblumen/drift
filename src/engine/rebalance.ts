@@ -9,7 +9,7 @@ import { greedyPlace, redirectTaxableSells } from './placement';
 import { isTaxableAccount } from './placementHierarchy';
 import { fillOrdered } from './cashfill';
 import { deriveAdvisoryFlags } from './advisoryFlags';
-import { EPSILON, effectiveTolerance, zeroByClass } from './utils';
+import { EPSILON, decompositionFor, effectiveTolerance, zeroByClass } from './utils';
 import { checkAccountNets, checkDriftNotWorse } from './selfCheck';
 import {
   findMissingCostBasis,
@@ -103,7 +103,7 @@ export function rebalance(
       if (pos.locked) continue;
       const acct = accounts.find(a => a.id === pos.accountId);
       if (!acct || acct.locked) continue;
-      if (decompositions[pos.ticker.toUpperCase()]) {
+      if (decompositionFor(decompositions, pos.ticker)) {
         // Blended fund — sellable as a whole; Step 8.7 enforces proportionality.
         sellable[pos.accountId] += pos.marketValue;
         continue;
@@ -423,7 +423,7 @@ export function rebalance(
     if (pos.locked) (lockedPositionsByAccount[pos.accountId] ??= []).push(pos);
   }
   const tickerMapsToClass = (ticker: string, ac: AssetClass): boolean => {
-    const decomp = decompositions[ticker.toUpperCase()];
+    const decomp = decompositionFor(decompositions, ticker);
     const base = decomp ? (Object.keys(decomp) as AssetClass[]) : [classify(ticker)];
     return base.some(c => c !== null && (c === ac || PARENT_CLASS[c] === ac || PARENT_CLASS[ac] === c));
   };
@@ -565,7 +565,7 @@ export function rebalance(
       for (const ticker of acct.availableTickers) {
         const ac = classify(ticker);
         if (ac !== null) listed.add(ac);
-        const decomp = decompositions[ticker.toUpperCase()];
+        const decomp = decompositionFor(decompositions, ticker);
         if (decomp) {
           for (const [dac, w] of Object.entries(decomp) as [AssetClass, number][]) {
             if (w > 0) listed.add(dac);
