@@ -46,7 +46,7 @@ export function rollup(
   }
 
   for (const pos of positions) {
-    // Check for decomposition first (blended funds: TDFs, balanced funds, etc.).
+    // Check for decomposition first (blended funds: target-date, balanced, etc.).
     const decomp = decompositions[pos.ticker.toUpperCase()];
     if (decomp) {
       // Split value across asset classes. The position is added to both

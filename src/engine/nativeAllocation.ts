@@ -9,13 +9,13 @@ import { zeroByClass } from './utils';
 // consolidateParentClasses() folds them back, gated on the household *target*
 // granularity. That lens is correct for trade sizing but wrong for per-account
 // *display*: it can render a single parent-level fund as invented leaf sub-classes
-// (a TDF's US_TOTAL_MARKET sliver shown as US_LARGE/MID/SMALL_CAP via default
+// (a blended fund's US_TOTAL_MARKET sliver shown as US_LARGE/MID/SMALL_CAP via default
 // weights we don't actually have).
 //
 // The holdings lens below pins each position to the class(es) it is *classified*
 // as, at that holding's natural hierarchy level, and never invents a sub-class:
 //   • a blended fund (has a decomposition) → its decomposition keys, wherever they
-//     sit (a TDF stays at US_TOTAL_MARKET / DEVELOPED_INTL / FIXED_INCOME);
+//     sit (a blended fund stays at US_TOTAL_MARKET / DEVELOPED_INTL / FIXED_INCOME);
 //   • any other fund → its single classify() class (VTI → US_TOTAL_MARKET,
 //     VOO → US_LARGE_CAP, BND → FIXED_INCOME).
 //
@@ -81,7 +81,7 @@ export function nativeAllocationByAccount(
  * execute. Starts from `before` and applies each resolved trade at *its holding's*
  * pinned class, so granularity emerges from holdings + trades rather than a
  * heuristic:
- *   • a trade routed to a blended fund (a proportional TDF sale) spreads across
+ *   • a trade routed to a blended fund (a proportional sale) spreads across
  *     that fund's decomposition → parent buckets shrink, staying parent-level;
  *   • a trade routed to a leaf-classified fund (e.g. VOO) lands at the leaf class;
  *   • a greenfield buy with no ticker lands at the trade's assetClass, which the

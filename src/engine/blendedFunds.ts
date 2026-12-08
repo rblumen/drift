@@ -12,7 +12,30 @@ import { correctAccountNets } from './taxAdjust';
 /**
  * Step 8.7 — Composite-sell synthesis for blended funds (issue #40).
  *
- * See the call site in `rebalance` for the high-level intent. Implementation notes:
+ * The engine emits per-(account, sub-class) deltas. A blended fund is a single
+ * position whose composition is fixed — selling N% of it sells N% of every
+ * sub-class proportionally — so sub-class trades that route to it must reflect
+ * that, or the user can't execute them.
+ *
+ * The 5/25 tolerance band gates "should we act at all?" and the non-blended-first
+ * attribution below gates "do we need to touch the fund?", so a fund is only sold
+ * when household drift exceeds tolerance AND non-blended positions can't absorb
+ * the required sell (e.g. a large blended position that no longer fits the
+ * target strategy).
+ *
+ * For each non-locked account A with non-locked blended funds in it:
+ *   1. Attribute existing sell demand per sub-class to non-blended positions first
+ *      (they have no composition lock).
+ *   2. For each blended fund B, compute the rate r at which B must be sold to
+ *      satisfy the binding sub-class (the one whose residual / w_B[ac] is largest).
+ *   3. Emit per-sub-class sells tagged with forceTicker = B.ticker for B's share.
+ *      The resolver merges these into a single "sell N% of B" ResolvedTrade.
+ *   4. Where r forces selling more of a sub-class than the engine wanted (over-sell),
+ *      emit a compensating buy tagged with excludeTickers = [B.ticker] so the
+ *      buy-back routes to another ticker in A. Net per-account delta is preserved.
+ *   5. If A can't hold the over-sold class, emit BLENDED_FUND_OVERSELL instead.
+ *
+ * Implementation notes:
  *
  *  • `nonBlendedSellable[ac]` is what non-blended unlocked positions in A can
  *    absorb for sub-class `ac`. It equals `unlockedCurrent[A][ac]` minus the
@@ -59,15 +82,13 @@ export function synthesizeBlendedFundSells(
     // Express each fund in the engine's EFFECTIVE class vocabulary — the same lens
     // rollup + consolidateParentClasses put holdings and sell demand through (issue
     // #215). A parent-level slice (an implicit total-market fund's US_TOTAL_MARKET,
-    // a TDF's US_TOTAL_MARKET sleeve) fans out to its cap children when they are
-    // targeted individually; a child-level slice folds back to its parent when the
-    // parent is targeted. Reasoning in the RAW vocabulary made this step silently
-    // no-op for parent-level slices — the per-cap sell demand is keyed at the leaf,
-    // so residual computed to 0 (the #215 bug, and the identical latent gap for
-    // TDFs). A fund whose effective composition collapses to a SINGLE class has no
-    // composition to preserve — the ordinary sell path already routes it to the fund
-    // correctly — so it is not a composite-sell candidate (this keeps a broad bond
-    // fund targeted at the parent level byte-identical to pre-#215 behavior).
+    // a blended fund's US_TOTAL_MARKET sleeve) fans out to its cap children when
+    // they are targeted individually; a child-level slice folds back to its parent
+    // when the parent is targeted. Sell demand is keyed in that vocabulary, so the
+    // fund must be too or its residual would read as 0. A fund whose effective
+    // composition collapses to a SINGLE class has no composition to preserve — the
+    // ordinary sell path already routes it to the fund — so it is not a
+    // composite-sell candidate.
     const effByFund = new Map<string, Partial<Record<AssetClass, number>>>();
     const blendedFunds = heldFunds.filter(B => {
       const eff = effectiveDecomposition(decompositions[B.ticker.toUpperCase()]!, strategy.targets);
@@ -166,7 +187,7 @@ export function synthesizeBlendedFundSells(
         // Re-route the residual portion of the engine's existing sell trade to B
         // (so the resolver pins it to B's ticker rather than guessing). If the
         // existing sell trade is fully satisfied by non-blended capacity, no
-        // re-route is needed — it routes to a non-blended ticker as before.
+        // re-route is needed — it routes to a non-blended ticker.
         if (blendedPart > EPSILON) {
           const nonBlendedPart = Math.max(0, sellDemand[ac] - blendedPart);
           // Find the engine's plain sell trade for this slot (one or none — Step 8
@@ -248,7 +269,7 @@ export function synthesizeBlendedFundSells(
  * composite buy's per-class deltas line up with the classes the trade list and
  * projected-value maps actually use.
  *
- *  • A parent-level slice (e.g. a TDF's US_TOTAL_MARKET sleeve) is redistributed
+ *  • A parent-level slice (e.g. a blended fund's US_TOTAL_MARKET sleeve) is redistributed
  *    into its children by defaultWeights when targeting is at the child level
  *    (mirror of rollup's redistribution).
  *  • A child-level slice folds into its parent when the strategy targets the
@@ -296,7 +317,7 @@ export function effectiveDecomposition(
  *    uniformly scaled by `λ = (B − s) / Σr` so total spend stays exactly B —
  *    the substitution is spend-neutral and per-account nets are untouched.
  *  • Classes the fund delivers beyond their demand (over-buys, including
- *    zero-demand slices like a TDF's cash sleeve) and classes whose residual
+ *    zero-demand slices like a blended fund's cash sleeve) and classes whose residual
  *    buys get scaled down are both checked against the Step 8.6 target band:
  *    the class's projected household weight must stay within
  *    targetTolerance, OR move toward target, OR deviate from target by less

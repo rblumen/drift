@@ -6,9 +6,11 @@
 //   • TAXABLE                         → per-position: 1 − LTCG × max(0, 1 − B/V)
 //   • OTHER                           → 1.0  (no tax treatment defined; conservative)
 //
-// All functions are pure, side-effect-free, and safe to call when the feature is
-// disabled (they return 1.0 / unaltered values). The engine guards on
-// strategy.taxAdjustment?.enabled before invoking the scaling pipeline.
+// The factor functions are pure and safe to call when the feature is disabled
+// (they return 1.0 / unaltered values). The engine guards on
+// strategy.taxAdjustment?.enabled before invoking the scaling pipeline, whose
+// glue (context, TA→nominal conversion, per-account net correction) is at the
+// end of this file. correctAccountNets mutates the trade list it is given.
 
 import type { Account, AccountType, AssetClass, FundDecomposition, Position, Strategy, Trade } from './types';
 import { ALL_ASSET_CLASSES } from './types';
@@ -265,11 +267,11 @@ export function convertTradeToNominal(trade: Trade, ctx: TaxAdjustContext): Trad
 }
 
 /**
- * Per-account balance correction (extracted, #126).
+ * Per-account balance correction (#126).
  *
- * Shared by Step 8.5 (post-minTradeUsd-filter correction) and the tax-adjustment
- * nominal re-balance pass — the two call sites ran byte-identical copies of this
- * loop, differing only in how each account's expected net is sourced.
+ * Shared by Step 8.5 (post-minTradeUsd-filter correction), Step 8.7 (a capped
+ * blended-fund sale) and the tax-adjustment nominal re-balance pass; callers
+ * differ only in how each account's expected net is sourced.
  *
  * For each account: compute net = Σ deltaUsd across all kept trades. A non-zero
  * net means small trades were filtered asymmetrically (Step 8.5), or TA→nominal

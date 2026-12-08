@@ -37,14 +37,12 @@ export function rebalance(
 ): RebalanceResult {
   const classify = makeClassifier(tickerOverrides);
 
-  // Issue #215 — treat a held broad fund (total-market, broad bond, developed-intl,
-  // alternatives) as an implicit single-sleeve blended fund so it flows through the
-  // existing blended-fund machinery instead of having a lone cap/sector sleeve trade
-  // pinned to it with a misleading label. Explicit decompositions always win; leaf
-  // classifications get nothing. No-ops (same reference) for portfolios that hold no
-  // parent-classified funds, so simple portfolios are unchanged. Uses the original
-  // (pre-tax-scaling) positions — synthesis keys on ticker, not value.
-  // Blended-fund weights are normalized to sum to 1 first (#321).
+  // A held broad fund (total-market, broad bond, developed-intl, alternatives) is
+  // treated as an implicit single-sleeve blended fund, so its sleeve trades go
+  // through the blended-fund path and carry the fund's own label (#215). Explicit
+  // decompositions win; leaf-classified funds get none. Blended-fund weights are
+  // normalized to sum to 1 first (#321). Synthesis keys on ticker, not value, so
+  // it reads the original (pre-tax-scaling) positions.
   decompositions = synthesizeImplicitDecompositions(positions, normalizeDecompositions(decompositions), classify);
 
   // Normalize targets to a complete map over ALL_ASSET_CLASSES. A class omitted
@@ -186,12 +184,12 @@ export function rebalance(
   const ta = strategy.taxAdjustment;
   const taEnabled = ta?.enabled === true;
   let taCtx: TaxAdjustContext | null = null;
-  let originalAccounts: Account[] = accounts;
-  let originalPositions: Position[] = positions;
+  const originalAccounts: Account[] = accounts;
+  const originalPositions: Position[] = positions;
   let nominalCurrentValue: Record<AssetClass, number> | null = null;
   let nominalHouseholdValue: number | null = null;
   let nominalValueByAccount: Record<string, Record<AssetClass, number>> | null = null;
-  let originalNewCash: Record<string, number> = {};
+  const originalNewCash: Record<string, number> = {};
   if (taEnabled) {
     for (const a of accounts) originalNewCash[a.id] = a.newCash ?? 0;
     // Nominal snapshot for the result API (currentWeights, projectedWeights).
@@ -231,10 +229,9 @@ export function rebalance(
     taCtx.slotTaf = buildSlotTaf(accounts, nominalValueByAccount, currentValueByAccount, taCtx.contribTaf);
   }
 
-  // Blended-fund value (issue #40) is always tradeable as a whole. rollup adds
-  // it to lockedValueByAccount so callers that don't know about #40 still see
-  // immovability; we subtract it back out here so the engine's free-capacity
-  // math sees the value as available. The 5/25 tolerance band + non-blended-
+  // Blended-fund value (issue #40) is always tradeable as a whole. rollup counts
+  // it in lockedValueByAccount so other callers see it as immovable; subtract it
+  // back out here so the engine's free-capacity math sees the value as available. The 5/25 tolerance band + non-blended-
   // first attribution in Step 8.7 prevent gratuitous liquidation when the drift
   // doesn't actually demand it. pos.locked = true is the per-position escape
   // hatch for "don't touch this specific holding."
@@ -325,7 +322,7 @@ export function rebalance(
   // Skipped entirely in drawdown mode: raising cash means we must sell down to the
   // reduced post-withdrawal targets, so no class may be frozen as "close enough."
   // With withinTolerance empty, every class participates in placement and the net
-  // per account (= the negative newCash from Step 0.5) is realized as sells.
+  // per account (= the negative newCash from Step 0a) is realized as sells.
   const withinTolerance = new Set<AssetClass>();
   if (!inDrawdown) {
     for (const ac of ALL_ASSET_CLASSES) {
@@ -499,7 +496,7 @@ export function rebalance(
   //      OOT class absorbs the surplus only up to its target, never past it (#298);
   //   2. then underweight in-band classes, as buy-only top-ups capped at each one's
   //      shortfall (their frozen holdings are never sold) — `inBandBuys`;
-  //   3. anything left over, scaled across all OOT classes as before.
+  //   3. anything left over, scaled uniformly across all OOT classes.
   // Because Σ targets = 1, the surplus after tier 1 equals the in-band classes' net
   // shortfall, so tier 3 only sees rounding or a target set that misses 100%.
   // With no OOT target at all (every class in band, or only a 0%-target class out of
@@ -690,52 +687,17 @@ export function rebalance(
   // Step 8.6 — Trade-count minimization (backlog #16). See minimizeTrades.
   minimizeTrades(trades, currentValue, householdValue, strategy);
 
-  // Step 8.7 — Composite-sell synthesis for blended funds (issue #40).
-  //
-  // The engine emits per-(account, sub-class) deltas. A blended fund (TDF, balanced
-  // fund) is a single position whose composition is fixed — selling N% of it sells
-  // N% of every sub-class proportionally. Sub-class trades that route to a blended
-  // fund must therefore reflect that constraint, or the user can't execute them.
-  //
-  // Runs on every rebalance. The 5/25 tolerance band gates "should we act at all?"
-  // and the non-blended-first attribution below gates "do we need to touch the
-  // fund?" — so the fund only gets liquidated when the household drift exceeds
-  // tolerance AND non-blended positions can't absorb the required sell. This
-  // covers the realistic scenario where a user holds a large blended position
-  // that no longer fits their target strategy and the only way to fix the
-  // allocation is to sell it.
-  //
-  // For each non-locked account A with non-locked blended funds in it:
-  //   1. Attribute existing sell demand per sub-class to non-blended positions first
-  //      (the engine prefers selling them — they have no composition lock).
-  //   2. For each blended fund B, compute the rate r at which B must be sold to
-  //      satisfy the binding sub-class (the one whose residual / w_B[ac] is largest).
-  //   3. Emit per-sub-class sells tagged with forceTicker = B.ticker for B's share.
-  //      The resolver merges these into a single "sell N% of B" ResolvedTrade.
-  //   4. Where r forces selling more of a sub-class than the engine wanted (over-sell),
-  //      emit a compensating buy tagged with excludeTickers = [B.ticker] so the
-  //      buy-back routes to another ticker in A. Net per-account delta is preserved.
-  //   5. If A's effectiveAllowed excludes the over-sold class, no in-place buy-back
-  //      is possible — emit BLENDED_FUND_OVERSELL and let the over-sell stand.
+  // Step 8.7 — Composite-sell synthesis for blended funds (issue #40): a blended
+  // fund sells proportionally across its sub-classes. See synthesizeBlendedFundSells.
   flags.push(...synthesizeBlendedFundSells(
     accounts, positions, decompositions, trades,
     unlockedCurrent, effectiveAllowed, strategy,
   ));
 
-  // Step 8.8 — Composite-buy substitution for blended funds (issue #49).
-  //
-  // The buy-side mirror of Step 8.7, resolving the sell/buy asymmetry PR #47
-  // disclosed: when an account's per-class buys point in the same direction as
-  // the composition of a blended fund the account already holds, one purchase
-  // of the fund replaces several individual buys. Substitutions are
-  // spend-neutral (per-account nets untouched), gated by the Step 8.6 target
-  // band on every perturbed class, and only accepted when they collapse at
-  // least two buy legs — every composite strictly reduces trade count.
-  //
-  // Runs after 8.6 (minimization can't drop a lone composite leg) and after
-  // 8.7 (funds force-sold this run are excluded as buy candidates, and 8.7's
-  // compensating buy-backs keep their excludeTickers routing). Disable with
-  // strategy.preferCompositeBuys = false.
+  // Step 8.8 — Composite-buy substitution for blended funds (issue #49): one buy of
+  // a held blended fund replaces several per-class buys. Runs after 8.6 (so
+  // minimization can't drop a lone composite leg) and after 8.7 (funds sold this
+  // run are not buy candidates). See synthesizeCompositeBuys.
   flags.push(...synthesizeCompositeBuys(
     accounts, positions, decompositions, trades,
     currentValue, householdValue, strategy,
@@ -782,11 +744,10 @@ export function rebalance(
   }
 
   // Trade-derived advisory flags (#128): TAXABLE_SALE, 529 rebalance-limit,
-  // WASH_SALE_RISK, and TAXABLE_REBALANCE_AVOIDABLE. Extracted into deriveAdvisoryFlags
-  // so the early returns share the exact same derivation (see advisoryFlags.ts) — the
-  // structural guard that prevents a future flag from being skipped on a result path,
-  // which is how bug #114 happened. Wash-sale gain detection reads originalPositions
-  // (nominal basis); the trade list here is the final corrected/nominal one.
+  // WASH_SALE_RISK, and TAXABLE_REBALANCE_AVOIDABLE. Every result path derives them
+  // through deriveAdvisoryFlags so none can be skipped on one path (#114).
+  // Wash-sale gain detection reads originalPositions (nominal basis); the trade list
+  // here is the final corrected/nominal one.
   flags.push(...deriveAdvisoryFlags({
     trades, accounts, originalPositions, classify, decompositions, avoidableSells,
   }));
@@ -835,14 +796,10 @@ export function rebalance(
   // tolerance and untouchable. That is not a hard constraint, so it must not raise
   // the "target not reachable" banner (issue #57).
   //
-  // #117 refines that baseline for classes carrying immovable (locked) value: when a
-  // class is locked *below* its target, the stranded lock plus the frozen-class scale
-  // shortfall lands it at immovable + (target − immovable) × scale, which differs from
-  // the plain target × scale by immovable × (1 − scale). Using target × scale there
-  // spuriously raised or masked the flag in portfolios that mix locked positions with
-  // frozen classes. A class locked *above* target keeps the target × scale baseline so
-  // its un-reducible overage still flags. See the per-regime derivation at the
-  // reachableValue computation below.
+  // A class carrying immovable (locked) value below its target rests at
+  // immovable + (target − immovable) × scale instead (#117); a class locked *above*
+  // target keeps the target × scale baseline so its un-reducible overage still
+  // flags. See the per-regime derivation at the reachableValue computation below.
   //
   // A deviation only flags when it is BOTH out of band AND large enough to act on:
   //   1. |projected − reachableTarget| exceeds the per-class 5/25 effective band, and
@@ -894,18 +851,15 @@ export function rebalance(
     //   • Underweight lock (immovable ≤ target): the locked value is stranded BELOW
     //     target and the engine can only top up the movable remainder. Step 5 sizes
     //     that remainder as (target − immovable) × scale, so the class rests at
-    //     immovable + (target − immovable) × scale. This is the #117 correction: the
-    //     pre-#117 baseline of target × scale ignored the immovable, differing from
-    //     the true resting point by immovable × (1 − scale) and spuriously flagging a
-    //     class whose only "drift" is a low lock plus the frozen-class scale shortfall.
+    //     immovable + (target − immovable) × scale. A plain target × scale baseline
+    //     would be off by immovable × (1 − scale) and flag a class whose only
+    //     "drift" is a low lock plus the frozen-class scale shortfall.
     //
     //   • Overweight lock (immovable > target): the locked value already EXCEEDS
     //     target and cannot be reduced. Here the reachable target stays the scaled
-    //     nominal target (target × scale) — we deliberately give NO credit for the
-    //     stuck overage, so the "can't reduce below the lock" miss still flags (this
-    //     is the documented locked-above-target constraint, and preserves issue #57's
-    //     locked-cash-above-a-0%-target flag, which a naive immovable credit — up to
-    //     the full lock when scale = 0 — would have silenced).
+    //     nominal target (target × scale) — deliberately NO credit for the stuck
+    //     overage, so the "can't reduce below the lock" miss still flags, including
+    //     locked cash above a 0% target (#57), which crediting the lock would silence.
     //
     // Divide by householdValue to a weight — both are in the same (possibly TA-scaled)
     // space as checkProjected.

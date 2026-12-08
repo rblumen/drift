@@ -183,7 +183,7 @@ export interface Strategy {
    *  surface TAXABLE_REBALANCE_AVOIDABLE flags showing the gains that could be saved. */
   preferTaxAdvantagedRebalance?: boolean;
   /** When true (default), Step 8.8 may collapse several per-class buys in an account
-   *  into a single purchase of a blended fund (TDF, balanced fund) the account
+   *  into a single purchase of a blended fund the account
    *  already holds, when the fund's known composition covers the buy direction
    *  (issue #49). Only funds currently held in the account with a decomposition are
    *  candidates — the engine never invents a fund the user doesn't own. Set false
@@ -259,7 +259,7 @@ export interface RebalanceResult {
   currentValueByAccount: Record<string, Record<AssetClass, number>>;
   /** Per-account current value in the *holdings* lens — each position pinned to its
    *  classified class, no parent→child redistribution (issue #78). Granularity matches
-   *  what the user holds (a parent-level TDF stays at the parent level), so this drives
+   *  what the user holds (a parent-level blended fund stays at the parent level), so this drives
    *  the per-account "Before" display. Per-account totals match currentValueByAccount.
    *  Each account's idle/free cash (newCash + its share of distributed freeCash) is
    *  included under CASH so the breakdown reconciles with household value (issue #83). */
@@ -365,7 +365,7 @@ export type Flag =
    *  capacity. amountUsd is the un-raisable remainder. */
   | { kind: 'WITHDRAWAL_SHORTFALL'; amountUsd: number }
   /** Blended funds (#40): a sub-class sale forced a proportional sale of a
-   *  blended fund (TDF, balanced fund), over-selling another sub-class. The engine
+   *  blended fund, over-selling another sub-class. The engine
    *  tried to compensate by routing a buy elsewhere; this flag fires when no
    *  eligible destination existed for the over-sold portion, so the household
    *  allocation drifts. amountUsd is the uncompensated over-sell. */
