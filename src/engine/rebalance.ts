@@ -252,27 +252,63 @@ export function rebalance(
     flags.push({ kind: 'UNMAPPED_HOLDING', ticker });
   }
 
-  if (householdValue === 0) {
-    const zeros = zeroByClass();
+  // Every result path ends here. Holdings-lens per-account maps for display (issue
+  // #78) are built from the nominal originals so their granularity matches what the
+  // user holds; `trades` must already be nominal, so resolving them against the
+  // original positions yields the post-trade holdings. With `surfaceCash`, idle and
+  // deposited cash is surfaced as CASH so the breakdowns reconcile (#83/#84/#87),
+  // and projected weights default to those cash-adjusted current weights.
+  const finish = (r: {
+    householdValue: number;
+    currentWeights: Record<AssetClass, number>;
+    projectedWeights?: Record<AssetClass, number>;
+    currentValueByAccount: Record<string, Record<AssetClass, number>>;
+    trades: Trade[];
+    flags: Flag[];
+    surfaceCash: boolean;
+    taxAdjusted?: RebalanceResult['taxAdjusted'];
+  }): RebalanceResult => {
     const nativeValueByAccount = nativeAllocationByAccount(originalAccounts, originalPositions, classify, decompositions);
+    const resolvedForDisplay = resolveTradeVehicles(r.trades, originalPositions, decompositions, classify, strategy.targets);
+    const projectedNativeValueByAccount = projectedNativeAllocationByAccount(
+      nativeValueByAccount, resolvedForDisplay, classify, decompositions,
+    );
+    const resultCurrentWeights = r.surfaceCash
+      ? surfaceIdleCash(
+          originalAccounts, idleCashByAccount, depositByAccount,
+          nativeValueByAccount, projectedNativeValueByAccount,
+          r.currentValueByAccount, resolvedForDisplay, r.currentWeights, r.householdValue,
+        )
+      : r.currentWeights;
     return buildResult({
       strategy,
-      householdValue: 0,
-      currentWeights: zeros,
+      householdValue: r.householdValue,
+      currentWeights: resultCurrentWeights,
       targetWeights: strategy.targets,
-      projectedWeights: zeros,
-      currentValueByAccount,
+      projectedWeights: r.projectedWeights ?? resultCurrentWeights,
+      currentValueByAccount: r.currentValueByAccount,
       nativeValueByAccount,
-      projectedNativeValueByAccount: projectedNativeAllocationByAccount(nativeValueByAccount, [], classify, decompositions),
+      projectedNativeValueByAccount,
       withdrawalByAccount,
       depositByAccount,
+      trades: r.trades,
+      flags: r.flags,
+      taxAdjusted: r.taxAdjusted,
+    });
+  };
+
+  if (householdValue === 0) {
+    return finish({
+      householdValue: 0,
+      currentWeights: zeroByClass(),
+      currentValueByAccount,
       trades: [],
-      // Shared advisory-flag derivation (#128). Empty trades → no trade-derived
-      // advisories, but routing every path through deriveAdvisoryFlags keeps the
-      // early returns from silently skipping a future flag (the #114 failure mode).
+      // Every path derives advisory flags through deriveAdvisoryFlags (#128), so an
+      // early return can't silently skip a future flag (#114).
       flags: [...flags, ...deriveAdvisoryFlags({
         trades: [], accounts, originalPositions, classify, decompositions, avoidableSells: [],
       })],
+      surfaceCash: false,
     });
   }
 
@@ -315,31 +351,15 @@ export function rebalance(
     // No trades, but idle/free cash still belongs in the breakdowns (issue #83).
     // With nothing to deploy (cash below the minimum trade), projected == before —
     // the cash stays visible as CASH.
-    const nativeValueByAccount = nativeAllocationByAccount(originalAccounts, originalPositions, classify, decompositions);
-    const projectedNativeValueByAccount = projectedNativeAllocationByAccount(nativeValueByAccount, [], classify, decompositions);
-    const adjustedWeights = surfaceIdleCash(
-      originalAccounts, idleCashByAccount, depositByAccount,
-      nativeValueByAccount, projectedNativeValueByAccount,
-      currentValueByAccount, [], currentWeights, householdValue,
-    );
-    return buildResult({
-      strategy,
+    return finish({
       householdValue,
-      currentWeights: adjustedWeights,
-      targetWeights: strategy.targets,
-      projectedWeights: adjustedWeights,
+      currentWeights,
       currentValueByAccount,
-      nativeValueByAccount,
-      projectedNativeValueByAccount,
-      withdrawalByAccount,
-      depositByAccount,
       trades: [],
-      // Shared advisory-flag derivation (#128). No trades here, so this yields no
-      // trade-derived advisories — but going through the same function as the main
-      // path is the structural guarantee against a dropped flag (#114).
       flags: [...flags, ...deriveAdvisoryFlags({
         trades: [], accounts, originalPositions, classify, decompositions, avoidableSells: [],
       })],
+      surfaceCash: true,
     });
   }
 
@@ -938,36 +958,14 @@ export function rebalance(
     resultCurrentValueByAccount = nomRoll.currentValueByAccount;
   }
 
-  // Holdings-lens per-account maps for display (issue #78). Always built from the
-  // nominal originals so the granularity matches what the user holds — independent
-  // of the engine's allocation-lens redistribution. `trades` are nominal here, so
-  // resolving them against the original positions yields the post-trade holdings.
-  const nativeValueByAccount = nativeAllocationByAccount(originalAccounts, originalPositions, classify, decompositions);
-  const resolvedForDisplay = resolveTradeVehicles(trades, originalPositions, decompositions, classify, strategy.targets);
-  const projectedNativeValueByAccount = projectedNativeAllocationByAccount(
-    nativeValueByAccount, resolvedForDisplay, classify, decompositions,
-  );
-
-  // Surface idle / free cash as CASH so the breakdowns reconcile (issues #83/#84/#87).
-  nominalCurrentWeights = surfaceIdleCash(
-    originalAccounts, idleCashByAccount, depositByAccount,
-    nativeValueByAccount, projectedNativeValueByAccount,
-    resultCurrentValueByAccount, resolvedForDisplay, nominalCurrentWeights, resultHouseholdValue,
-  );
-
-  return buildResult({
-    strategy,
+  return finish({
     householdValue: resultHouseholdValue,
     currentWeights: nominalCurrentWeights,
-    targetWeights: strategy.targets,
     projectedWeights: nominalProjectedWeights,
     currentValueByAccount: resultCurrentValueByAccount,
-    nativeValueByAccount,
-    projectedNativeValueByAccount,
-    withdrawalByAccount,
-    depositByAccount,
     trades,
     flags,
+    surfaceCash: true,
     taxAdjusted: taEnabled && taCurrentWeights && taProjectedWeights ? {
       householdValue: householdValue, // engine's householdValue is in TA dollars
       currentWeights: taCurrentWeights,
