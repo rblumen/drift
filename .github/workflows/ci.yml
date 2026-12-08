@@ -34,6 +34,10 @@ jobs:
       - name: Type check
         run: npx tsc -b
 
+      # ESLint (typescript-eslint recommended + react-hooks). Zero warnings allowed.
+      - name: Lint
+        run: npm run lint
+
       # D9 (spec-account-linking): src/engine/ must import nothing
       # environment-specific (React, DOM, Supabase, Node built-ins, fetch,
       # storage). Also part of `npm test`; a separate step for a clear label.
