@@ -20,6 +20,8 @@ import { withdrawalPriorityOf, isWithdrawalEligible } from '../engine/rebalance'
 import { isTaxableSale } from '../engine/taxableSale';
 import { AC_COLOR, AC_LABEL, ACCT_TYPE_LABEL, fmtUsd, fmtPct, fmtDelta } from './fmt';
 import { spilloverReason } from './spilloverCopy';
+import { annularPath, slicePath } from './chartGeometry';
+import { localIsoDate } from './dates';
 import { orderFlags } from './flagOrder';
 
 function esc(s: string): string {
@@ -30,25 +32,9 @@ function esc(s: string): string {
     .replace(/"/g, '&quot;');
 }
 
-// ── SVG pie chart (mirrors PieChart.tsx math) ─────────────────────────────────
+// ── SVG pie chart (shared geometry: chartGeometry.ts) ─────────────────────────
 
 interface Slice { label: string; value: number; color: string; }
-
-function polarXY(cx: number, cy: number, r: number, deg: number) {
-  const rad = (deg - 90) * (Math.PI / 180);
-  return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
-}
-
-function arcPath(cx: number, cy: number, r: number, start: number, end: number): string {
-  if (end - start >= 359.999) {
-    // Full circle: can't draw a single arc to the same point.
-    return `M ${cx} ${cy - r} A ${r} ${r} 0 1 1 ${(cx - 0.001).toFixed(3)} ${cy - r} Z`;
-  }
-  const s = polarXY(cx, cy, r, start);
-  const e = polarXY(cx, cy, r, end);
-  const large = end - start > 180 ? 1 : 0;
-  return `M ${cx} ${cy} L ${s.x.toFixed(2)} ${s.y.toFixed(2)} A ${r} ${r} 0 ${large} 1 ${e.x.toFixed(2)} ${e.y.toFixed(2)} Z`;
-}
 
 function pieSvg(slices: Slice[], size = 88): string {
   const total = slices.reduce((s, sl) => s + sl.value, 0);
@@ -57,9 +43,8 @@ function pieSvg(slices: Slice[], size = 88): string {
   let cursor = 0;
   const paths = slices.map(sl => {
     const deg  = (sl.value / total) * 360;
-    const d    = arcPath(cx, cy, r, cursor, cursor + deg);
-    const pct  = ((sl.value / total) * 100).toFixed(1);
-    const tip  = `${esc(sl.label)}: ${esc(fmtUsd(sl.value))} (${pct}%)`;
+    const d    = slicePath(cx, cy, r, cursor, cursor + deg, 2);
+    const tip  = `${esc(sl.label)}: ${esc(fmtUsd(sl.value))} (${fmtPct(sl.value / total)})`;
     cursor += deg;
     return `<path d="${d}" fill="${sl.color}" stroke="white" stroke-width="1.5"><title>${tip}</title></path>`;
   }).join('');
@@ -70,11 +55,11 @@ function pieBlock(title: string, slices: Slice[]): string {
   if (slices.length === 0) return '';
   const total = slices.reduce((s, sl) => s + sl.value, 0);
   const legend = slices.map(sl => {
-    const pct = ((sl.value / total) * 100).toFixed(1);
+    const pct = fmtPct(sl.value / total);
     return `<div style="display:flex;align-items:center;gap:5px;margin-bottom:4px">
       <span style="width:8px;height:8px;border-radius:2px;background:${sl.color};flex-shrink:0"></span>
       <span style="color:#374151;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(sl.label)}</span>
-      <span style="color:#9ca3af;font-variant-numeric:tabular-nums;margin-left:6px">${pct}%</span>
+      <span style="color:#9ca3af;font-variant-numeric:tabular-nums;margin-left:6px">${pct}</span>
     </div>`;
   }).join('');
   return `<div style="flex:1;min-width:0">
@@ -107,19 +92,7 @@ function concentricDonutSvg(
   const innerOutR = Math.round(outerR * 0.62);
   const innerInR  = Math.round(outerR * 0.30);
 
-  function pt(deg: number, r: number) {
-    const rad = (deg - 90) * (Math.PI / 180);
-    return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
-  }
-  function annular(oR: number, iR: number, s: number, e: number): string {
-    if (e - s >= 359.999) {
-      const oT = pt(0, oR), oB = pt(180, oR), iT = pt(0, iR), iB = pt(180, iR);
-      return `M${oT.x} ${oT.y} A${oR} ${oR} 0 1 1 ${oB.x} ${oB.y} A${oR} ${oR} 0 1 1 ${oT.x} ${oT.y} M${iT.x} ${iT.y} A${iR} ${iR} 0 1 0 ${iB.x} ${iB.y} A${iR} ${iR} 0 1 0 ${iT.x} ${iT.y} Z`;
-    }
-    const oS = pt(s, oR), oE = pt(e, oR), iS = pt(s, iR), iE = pt(e, iR);
-    const lg = e - s > 180 ? 1 : 0;
-    return `M${oS.x.toFixed(2)} ${oS.y.toFixed(2)} A${oR} ${oR} 0 ${lg} 1 ${oE.x.toFixed(2)} ${oE.y.toFixed(2)} L${iE.x.toFixed(2)} ${iE.y.toFixed(2)} A${iR} ${iR} 0 ${lg} 0 ${iS.x.toFixed(2)} ${iS.y.toFixed(2)} Z`;
-  }
+  const annular = (oR: number, iR: number, s: number, e: number) => annularPath(cx, cy, oR, iR, s, e);
   function toSegs(weights: Record<AssetClass, number>) {
     const total = ALL_ASSET_CLASSES.reduce((s, ac) => s + (weights[ac] ?? 0), 0);
     if (total === 0) return [];
@@ -260,7 +233,7 @@ export function buildHtml(result: RebalanceResult, accounts: Account[], resolved
     year: 'numeric', month: 'long', day: 'numeric',
   });
   const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-  const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const localDate = localIsoDate(now);
   const reportId = `rebalance-${localDate}-${Math.round(householdValue)}`;
   const versionTag = `v${__APP_VERSION__} · ${__COMMIT_SHA__}`;
 
@@ -536,14 +509,14 @@ export function buildHtml(result: RebalanceResult, accounts: Account[], resolved
     // Holdings table: asset class → current value → % of account
     const acctTotal = before.reduce((s, sl) => s + sl.value, 0);
     const holdingsRows = before.map(sl => {
-      const pct = acctTotal > 0 ? ((sl.value / acctTotal) * 100).toFixed(1) : '0.0';
+      const pct = acctTotal > 0 ? fmtPct(sl.value / acctTotal) : '0.0%';
       return `<tr>
         <td style="display:flex;align-items:center;gap:6px">
           <span style="width:8px;height:8px;border-radius:2px;background:${sl.color};flex-shrink:0"></span>
           ${esc(sl.label)}
         </td>
         <td class="num">${esc(fmtUsd(sl.value))}</td>
-        <td class="num" style="color:#6b7280">${pct}%</td>
+        <td class="num" style="color:#6b7280">${pct}</td>
       </tr>`;
     }).join('');
     const holdingsHtml = before.length > 0 ? `
@@ -643,8 +616,7 @@ export function downloadReport(result: RebalanceResult, accounts: Account[], res
   const url  = URL.createObjectURL(blob);
   const a    = document.createElement('a');
   a.href     = url;
-  const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  a.download = `rebalance-report-${localDate}.html`;
+  a.download = `rebalance-report-${localIsoDate(now)}.html`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

@@ -7,3 +7,8 @@
  */
 
 export const DRIFT_URL = 'https://drift-rebalance.vercel.app/';
+
+/** The feedback form, prefilled with the build's commit. One copy for the
+ *  header link and the Results feedback section (#343). */
+export const FEEDBACK_FORM_URL =
+  `https://docs.google.com/forms/d/e/1FAIpQLSdG-V4Zq4X-fwal9ThhM4PQSFSwinrFo8fyWpZLCWu7mGXHlA/viewform?usp=pp_url&entry.715582229=${__COMMIT_SHA__}`;

@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Keyboard focus stays inside open dialogs** — in the sign-out and portfolio-sync dialogs and the How it works panel, Tab and Shift+Tab now cycle within the dialog instead of moving to the page behind it, focus moves into the dialog when it opens, and returns to the button that opened it when it closes ([#344](https://github.com/rblumen/drift/issues/344)).
 - **An unreadable saved portfolio is no longer overwritten** — if your last save can't be read (for example it came from a newer version of Drift), a copy is kept aside in this browser and a banner offers to download it, instead of the next autosave replacing it with an empty portfolio ([#323](https://github.com/rblumen/drift/issues/323)).
 - **Two open tabs no longer overwrite each other** — when another tab saves, this tab pauses its autosave and shows a banner to reload the newer version or keep this tab's. Everything stays in your browser ([#332](https://github.com/rblumen/drift/issues/332)).
 - **Target weights that sum to 99.9% no longer lose your saved portfolio** — the Strategy screen and the saved-file check now share one tolerance (±0.1 percentage points). A within-tolerance total is scaled to exactly 100% when saved, so the portfolio no longer fails to load on the next visit ([#325](https://github.com/rblumen/drift/issues/325)).

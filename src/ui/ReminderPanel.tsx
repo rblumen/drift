@@ -9,6 +9,7 @@ import {
 } from './ics';
 import { IconClock, IconCalendar, IconChevronDown } from './icons';
 import { GuestOnly } from './privacyCopy';
+import { daysUntil, localIsoDate } from './dates';
 
 interface Props {
   reminder: Reminder;
@@ -21,23 +22,9 @@ const INTERVAL_PRESETS: { label: string; months: number }[] = [
   { label: '12 months', months: 12 },
 ];
 
-/** Day count between two midnight-local timestamps, positive if `to` is in the future. */
-export function daysUntil(nowMs: number, targetMs: number): number {
-  const MS_PER_DAY = 24 * 60 * 60 * 1000;
-  const now = new Date(nowMs);
-  const target = new Date(targetMs);
-  const a = Date.UTC(target.getFullYear(), target.getMonth(), target.getDate());
-  const b = Date.UTC(now.getFullYear(),    now.getMonth(),    now.getDate());
-  return Math.round((a - b) / MS_PER_DAY);
-}
-
 /** Convert a unix ms timestamp to a YYYY-MM-DD string for <input type="date">. */
 function toDateInputValue(ms: number): string {
-  const d = new Date(ms);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  return localIsoDate(new Date(ms));
 }
 
 /** Parse a YYYY-MM-DD string (from <input type="date">) into a local-midnight unix ms. */

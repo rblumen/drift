@@ -12,7 +12,7 @@ import { RadarChart } from './RadarChart';
 import type { RadarDatum } from './RadarChart';
 import { BulletBars } from './BulletBars';
 import type { BulletDatum } from './BulletBars';
-import { fmtPct, fmtUsdCompact } from './fmt';
+import { fmtDriftPp, fmtPct, fmtUsdCompact } from './fmt';
 import { segmentedTrackStyle, segmentStyle } from './segmented';
 
 export type ChartView = 'donut' | 'radar' | 'bar';
@@ -151,10 +151,8 @@ interface DriftRow {
 function driftMarks(cur: number, tgt: number) {
   const drift = cur - tgt;
   const neutral = Math.abs(drift) < 0.001;
-  const arrow = neutral ? '' : drift > 0 ? '▲' : '▼';
-  const sign = drift >= 0 ? '+' : '−';
   const color = neutral ? NEUTRAL : drift > 0 ? OVER : UNDER;
-  return { text: `${arrow} ${sign}${Math.abs(drift * 100).toFixed(1)}`, color };
+  return { text: fmtDriftPp(drift, neutral, 'always'), color };
 }
 
 function DriftTable({ firstCol, rows, total }: { firstCol: string; rows: DriftRow[]; total: number }) {

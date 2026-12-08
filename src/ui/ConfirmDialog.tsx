@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { btnGhost, btnDanger, btnPrimary } from './buttons';
+import { Modal } from './Modal';
 
 interface Props {
   open: boolean;
@@ -13,122 +14,47 @@ interface Props {
   onCancel: () => void;
 }
 
-// Reusable styled replacement for window.confirm() (issue #151). Modeled on
-// HowItWorksDrawer's a11y pattern (scrim + inert-when-closed) but scoped to a
-// small centered dialog with role="alertdialog" — appropriate for a single
-// confirm/cancel decision rather than a navigable panel.
-//
-// Accessibility:
-//   - role="alertdialog", aria-modal, aria-labelledby the title
-//   - initial focus on Cancel (the safer default action)
-//   - Escape cancels; Tab is trapped within the dialog
-//   - backdrop click cancels
-//   - focus returns to the trigger element that was focused before open
+// Reusable styled replacement for window.confirm() (issue #151), built on the
+// shared Modal shell (#344): role="alertdialog", aria-modal, labelled title,
+// Tab trapped, focus restored to the trigger on close. Initial focus goes to
+// Cancel (the safer default); Escape and backdrop click cancel.
 export function ConfirmDialog({
   open, title, message,
   confirmLabel = 'Confirm', cancelLabel = 'Cancel',
   destructive = false,
   onConfirm, onCancel,
 }: Props) {
-  const dialogRef  = useRef<HTMLDivElement>(null);
-  const cancelRef  = useRef<HTMLButtonElement>(null);
-  const confirmRef = useRef<HTMLButtonElement>(null);
-  const triggerRef = useRef<HTMLElement | null>(null);
-  const titleId    = 'confirm-dialog-title';
-
-  // Remember the trigger and move focus to Cancel when the dialog opens;
-  // restore focus to the trigger when it closes.
-  useEffect(() => {
-    if (open) {
-      triggerRef.current = document.activeElement as HTMLElement | null;
-      cancelRef.current?.focus();
-    } else {
-      triggerRef.current?.focus();
-      triggerRef.current = null;
-    }
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onCancel();
-        return;
-      }
-      if (e.key !== 'Tab') return;
-
-      // Trap Tab within the dialog's two buttons. There are only ever two
-      // focusable elements here, so Tab/Shift+Tab always just toggles
-      // between them — handle it explicitly rather than relying on native
-      // tab order (which some test/DOM environments don't simulate).
-      const focusable = [cancelRef.current, confirmRef.current].filter(
-        (el): el is HTMLButtonElement => el != null
-      );
-      if (focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      const active = document.activeElement;
-
-      e.preventDefault();
-      if (e.shiftKey) {
-        active === first || !dialogRef.current?.contains(active) ? last.focus() : first.focus();
-      } else {
-        active === last || !dialogRef.current?.contains(active) ? first.focus() : last.focus();
-      }
-    }
-
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, onCancel]);
+  const cancelRef = useRef<HTMLButtonElement>(null);
 
   if (!open) return null;
 
   return (
-    <>
-      {/* Scrim — click cancels */}
-      <div
-        onClick={onCancel}
-        aria-hidden="true"
-        className="fixed inset-0 z-40 bg-[rgba(17,22,29,0.34)]"
-      />
-
-      <div className="fixed inset-0 z-50 flex items-center justify-center px-4" onClick={onCancel}>
-        <div
-          ref={dialogRef}
-          role="alertdialog"
-          aria-modal="true"
-          aria-labelledby={titleId}
-          onClick={e => e.stopPropagation()}
-          className="w-full max-w-sm bg-white rounded-[14px] shadow-[0_16px_40px_-16px_rgba(8,40,85,0.25)] overflow-hidden"
-        >
-          <div className="px-5 pt-[18px] pb-1.5">
-            <h2 id={titleId} className="font-semibold text-[15px] tracking-[-0.01em] text-brand-ink">
-              {title}
-            </h2>
-            <p className="text-[13px] text-muted-1 leading-[1.55] mt-1.5">
-              {message}
-            </p>
-          </div>
-          <div className="flex justify-end gap-2 px-5 pb-4 pt-3.5">
-            <button
-              ref={cancelRef}
-              onClick={onCancel}
-              className={btnGhost}
-            >
-              {cancelLabel}
-            </button>
-            <button
-              ref={confirmRef}
-              onClick={onConfirm}
-              className={destructive ? btnDanger : btnPrimary}
-            >
-              {confirmLabel}
-            </button>
-          </div>
-        </div>
-      </div>
-    </>
+    <Modal
+      role="alertdialog"
+      titleId="confirm-dialog-title"
+      title={title}
+      onClose={onCancel}
+      initialFocus={cancelRef}
+      cardClassName="max-w-sm overflow-hidden"
+      actions={
+        <>
+          <button
+            ref={cancelRef}
+            onClick={onCancel}
+            className={btnGhost}
+          >
+            {cancelLabel}
+          </button>
+          <button
+            onClick={onConfirm}
+            className={destructive ? btnDanger : btnPrimary}
+          >
+            {confirmLabel}
+          </button>
+        </>
+      }
+    >
+      <p>{message}</p>
+    </Modal>
   );
 }

@@ -1,4 +1,4 @@
-import { fmtUsd } from './fmt';
+import { fmtPct, fmtUsd } from './fmt';
 
 interface StackedSegment {
   /** Legend / tooltip label for this segment. */
@@ -67,7 +67,7 @@ export function StackedBars({ rows, legend, title }: Props) {
                     width:           `${(seg.value / row.total) * 100}%`,
                     backgroundColor: seg.color,
                   }}
-                  title={`${seg.label}: ${fmtUsd(seg.value)} (${((seg.value / row.total) * 100).toFixed(1)}%)`}
+                  title={`${seg.label}: ${fmtUsd(seg.value)} (${fmtPct(seg.value / row.total)})`}
                 />
               ))}
             </div>

@@ -10,7 +10,7 @@
 // plus an aria-label summarizing both series, since the per-vertex <title>s only
 // surface on hover.
 
-import { fmtPct, fmtUsdCompact } from './fmt';
+import { fmtDriftPp, fmtPct, fmtUsdCompact } from './fmt';
 
 export interface RadarDatum {
   /** Family label shown at the spoke tip (e.g. "US", "Bonds"). */
@@ -215,8 +215,6 @@ export function RadarChart({
         const over = drift >= 0;
         const neutral = Math.abs(drift) <= 0.002;
         const col = neutral ? NEUTRAL : over ? OVER : UNDER;
-        const arrow = neutral ? '' : over ? '▲ ' : '▼ ';
-        const sign = over ? '+' : '−';
         return (
           <g key={`ln${i}`}>
             <text
@@ -238,7 +236,7 @@ export function RadarChart({
               fontFamily="'IBM Plex Mono', monospace"
               fill={col}
             >
-              {`${arrow}${sign}${Math.abs(drift * 100).toFixed(1)}`}
+              {fmtDriftPp(drift, neutral, 'arrow')}
             </text>
           </g>
         );

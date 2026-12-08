@@ -29,6 +29,32 @@ export function fmtPct(n: number, decimals = 1): string {
   return (n * 100).toFixed(decimals) + '%';
 }
 
+/** A value already in percent units (0–100), e.g. a weights sum typed as
+ *  percentages: `pct.toFixed(decimals) + '%'`. Use fmtPct for fractions. */
+export function fmtPctValue(pct: number, decimals = 1): string {
+  return pct.toFixed(decimals) + '%';
+}
+
+/** Per-share price: "$" and two decimals, no thousands grouping (dense
+ *  positions-table cells). */
+export function fmtPrice(n: number): string {
+  return `$${n.toFixed(2)}`;
+}
+
+/**
+ * Signed drift label in percentage points, one decimal: "▲ +1.2", "▼−0.4".
+ * `drift` is a fraction (current − target). The caller decides `neutral`
+ * (its own dead-band) — a neutral drift gets no arrow. `gap` puts a space
+ * between the arrow and the sign: 'always' (even with no arrow), 'arrow'
+ * (only when there is an arrow) or 'none'.
+ */
+export function fmtDriftPp(drift: number, neutral: boolean, gap: 'always' | 'arrow' | 'none'): string {
+  const arrow = neutral ? '' : drift >= 0 ? '▲' : '▼';
+  const space = gap === 'always' || (gap === 'arrow' && arrow) ? ' ' : '';
+  const sign = drift >= 0 ? '+' : '−';
+  return `${arrow}${space}${sign}${Math.abs(drift * 100).toFixed(1)}`;
+}
+
 export function fmtDelta(n: number): string {
   return (n >= 0 ? '+' : '−') + fmtUsd(Math.abs(n));
 }
