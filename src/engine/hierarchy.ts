@@ -141,6 +141,27 @@ export function synthesizeImplicitDecompositions(
   return augmented ?? decompositions;
 }
 
+/** How far a blend's weights may be from 100% and still count as rounding: half a
+ *  percentage point, the same allowance the blend editor gives. */
+export const BLEND_SUM_TOLERANCE = 0.005;
+
+/** Sum of a blend's usable (finite, positive) weights. */
+export function blendWeightSum(decomp: FundDecomposition): number {
+  return (Object.values(decomp) as number[]).reduce((s, w) => s + (Number.isFinite(w) && w > 0 ? w : 0), 0);
+}
+
+/**
+ * True when a blend's weights are off 100% by more than rounding. That is not
+ * something to repair quietly: the gap may be a class left out of the blend, and
+ * scaling the rest up would spread its share over the wrong classes (#321).
+ */
+export function blendWeightsOff(decomp: FundDecomposition): boolean {
+  const sum = blendWeightSum(decomp);
+  // The small allowance keeps a sum of exactly 99.5% or 100.5% on the rounding side
+  // despite floating-point error.
+  return sum > 0 && Math.abs(sum - 1) > BLEND_SUM_TOLERANCE + 1e-9;
+}
+
 /**
  * Normalize every blended-fund decomposition so its weights sum to exactly 1
  * (#321). rollup adds the fund's full market value to the account but only
@@ -151,9 +172,14 @@ export function synthesizeImplicitDecompositions(
  *
  * Returns the SAME map reference when every decomposition already sums to 1, so
  * well-formed inputs keep their identity.
+ *
+ * The engine normalizes everything, so its arithmetic is always sound, and raises
+ * BLEND_WEIGHTS_OFF for a held blend that was off by more than rounding. With
+ * `roundingOnly` (saved state), such a blend is left untouched instead.
  */
 export function normalizeDecompositions(
   decompositions: Record<string, FundDecomposition>,
+  roundingOnly = false,
 ): Record<string, FundDecomposition> {
   let out: Record<string, FundDecomposition> | null = null;
   for (const [ticker, decomp] of Object.entries(decompositions)) {
@@ -161,6 +187,9 @@ export function normalizeDecompositions(
     const kept = entries.filter(([, w]) => Number.isFinite(w) && w > 0);
     const sum = kept.reduce((s, [, w]) => s + w, 0);
     if (kept.length === entries.length && Math.abs(sum - 1) < 1e-9) continue;
+    // Saved state keeps a blend that is off by more than rounding exactly as it
+    // was stored, so the person can be shown it and choose the fix (#321).
+    if (roundingOnly && blendWeightsOff(decomp)) continue;
     out ??= { ...decompositions };
     if (sum <= 0) {
       delete out[ticker];

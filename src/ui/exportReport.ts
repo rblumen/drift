@@ -266,6 +266,8 @@ export function buildHtml(result: RebalanceResult, accounts: Account[], resolved
       return `<div class="flag flag-blue"><strong>Blended fund sold:</strong> ${fmtUsd(f.amountUsd)} of <code>${esc(f.ticker)}</code> in <em>${esc(acctName(f.accountId))}</em> sold proportionally to fix the household allocation. Lock the position to preserve it.</div>`;
     if (f.kind === 'BLENDED_FUND_BOUGHT')
       return `<div class="flag flag-blue"><strong>Blended fund bought:</strong> ${fmtUsd(f.amountUsd)} of <code>${esc(f.ticker)}</code> in <em>${esc(acctName(f.accountId))}</em> — one composite purchase covering several asset-class buys that match the fund's composition.</div>`;
+    if (f.kind === 'BLEND_WEIGHTS_OFF')
+      return `<div class="flag flag-red"><strong>Blended fund mix doesn't add up:</strong> the weights for <code>${esc(f.ticker)}</code> add up to ${fmtPct(f.weightSum)}, not 100%. This plan scales them to 100%, but a class may be missing from the mix. Fix it in the Classify tab.</div>`;
     if (f.kind === 'BLENDED_FUND_OVERSELL')
       return `<div class="flag flag-red"><strong>Blended fund over-sell:</strong> Selling <code>${esc(f.ticker)}</code> in <em>${esc(acctName(f.accountId))}</em> forced an extra ${fmtUsd(f.amountUsd)} of ${esc(AC_LABEL[f.assetClass])} to be sold, with no non-blended ticker available to buy it back.</div>`;
     if (f.kind === 'PLACEMENT_SPILLOVER') {
