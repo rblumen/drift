@@ -70,6 +70,16 @@ describe('useLinkedData', () => {
     expect(localStorage.getItem(LINKED_META_KEY)).toBeNull();
   });
 
+  it('an empty synced set never removes manual rows without asking (#335)', async () => {
+    const holding = { account_id: 'roth', security_id: 's1', ticker: 'VTI', description: null, units: 1, price: 1, market_value: 1, cost_basis: null, currency: 'USD', as_of: '2026-12-01T00:00:00Z' };
+    fetchLinkedData.mockResolvedValueOnce(linkedTo('roth'));
+    await render('p1');
+    expect([latest.status, [...latest.times.keys()], [...latest.completeIds]]).toEqual(['ready', ['roth'], []]);
+    fetchLinkedData.mockResolvedValueOnce({ ...linkedTo('roth'), holdings: [holding as never] });
+    await act(async () => { await latest.refresh(); });
+    expect([...latest.completeIds]).toEqual(['roth']);
+  });
+
   it('a failed first load is withheld until a retry works', async () => {
     fetchLinkedData.mockRejectedValueOnce(new Error('x')).mockResolvedValue(linkedTo('roth'));
     await render('p1');

@@ -174,7 +174,7 @@ export default function App() {
   );
 
   // Manual rows a newer sync replaced are removed, so they can't come back. Not while
-  // a portfolio choice is open, and not when the sync left something out (PR 4 asks).
+  // a portfolio choice is open, and not when the sync left something out or came back empty (the card asks, #335).
   const settled = ['synced', 'pending', 'saving'].includes(sync.snapshot?.status ?? '');
   useEffect(() => {
     if (!settled || linked.status !== 'ready') return;

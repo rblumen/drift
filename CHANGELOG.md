@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A failed automatic brokerage sync is tried again next time you open Drift** ([#336](https://github.com/rblumen/drift/issues/336), signed-in alpha) — if the sync on open couldn't run (offline, or the server had a problem), the next open tries again instead of waiting an hour.
 - **The Linked accounts card always says where linked data is kept** ([#337](https://github.com/rblumen/drift/issues/337), signed-in alpha) — the note that what linking reads is stored on Drift's servers now stays at the bottom of the card after you connect a brokerage, not only before the first connection.
 - **An edit on a device whose clock runs fast no longer hides later brokerage syncs** ([#327](https://github.com/rblumen/drift/issues/327), signed-in alpha) — changing a synced account's positions now dates the change just after the newest sync Drift has seen rather than by this device's clock, so the next sync replaces it as intended. The edited account's "updated" time shows that sync's time.
+- **A brokerage sync that comes back empty no longer deletes the positions you entered** ([#335](https://github.com/rblumen/drift/issues/335), signed-in alpha) — the empty synced set still shows, but your older rows for that account are kept until you press "Remove older rows" on the Linked accounts card, as for a sync that left something out.
 
 ## [0.8.0] - 2026-12-06
 

@@ -484,7 +484,9 @@ export function composePositions(
 - **Replaced manual rows are removed** after a browser backup, so they can't come
   back. That backup goes in a pinned slot the 5-minute backup ring can't rotate out
   (#313). Their locks move to `linkedPositionOverrides`. Not while a sync choice is
-  open, and not when the synced set is incomplete (the UI asks, §5.5).
+  open, and not when the synced set is incomplete or empty (the UI asks, §5.5): an
+  empty set still replaces the rows on screen, but a sync that came back empty by
+  mistake must not delete them (#335).
 - **Changing a synced account** (edit, add, delete, CSV import) asks first, then
   stores a full copy of what is shown, with the change, as the manual set, every row
   dated just after the synced data it replaces, and never later than just after the
@@ -644,8 +646,8 @@ A new "Linked accounts" source in `src/ui/PositionsPanel.tsx`:
    them. Confirmed, the synced set replaces them whatever the dates say: one
    recently typed row must not make an old set look newer. The rows are removed in
    the same `save_portfolio` call as the mapping.
-9. **Incomplete syncs:** before removing manual rows the sync may have left out,
-   ask.
+9. **Incomplete or empty syncs:** before removing manual rows the sync may have left
+   out, or that a synced set with no holdings replaces, ask (#335).
 10. **Unlinking** asks for intent: "Unlink, keep last snapshot" (the last synced
     set becomes manual rows) or "Unlink and remove account". Unlinking a Drift
     account unlinks every linked account feeding it, and the prompt names each one

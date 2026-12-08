@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  composePositions as compose, combineSameTicker, editPositions, moveLocks, replacedRows, linkedHoldingKey, linkedOverrideKey, syncTimes,
+  composePositions as compose, combineSameTicker, editPositions, moveLocks, removableIds, replacedRows, linkedHoldingKey, linkedOverrideKey, syncTimes,
   type LinkedHolding, type SyncTimes,
 } from './compose';
 import { normalizeSnapTrade, type SnapTradeAccountData } from './adapters/snaptrade';
@@ -399,5 +399,18 @@ describe('combineSameTicker (#234, CSV import)', () => {
       { accountId: 'a', ticker: 'VTI', marketValue: 50, price: 11 },
     ]);
     expect(p).toEqual({ accountId: 'a', ticker: 'VTI', marketValue: 150 });
+  });
+});
+
+describe('removableIds (#335)', () => {
+  it('rows go without asking only when the synced set is complete and not empty', () => {
+    const times: SyncTimes = new Map([['roth', 1], ['ira', 1], ['k', 1]]);
+    const accounts = [
+      { accountId: 'roth', holdingsComplete: true },
+      { accountId: 'ira', holdingsComplete: true },
+      { accountId: 'k', holdingsComplete: false },
+    ];
+    const held = [{ account_id: 'roth' }, { account_id: 'k' }];
+    expect([...removableIds(times, accounts, held)]).toEqual(['roth']);
   });
 });

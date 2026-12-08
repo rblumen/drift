@@ -163,6 +163,20 @@ export function composePositions(state: ComposeState, linked: LinkedHolding[], t
   return out;
 }
 
+/** Linked Drift accounts whose replaced manual rows may be removed without asking:
+ *  every source was read in full, and the synced set isn't empty. An empty set still
+ *  replaces the rows on screen, but a sync that came back empty by mistake must not
+ *  delete them (#335); the user is asked instead, as for an incomplete sync. */
+export function removableIds(
+  times: SyncTimes,
+  accounts: { accountId: string | null; holdingsComplete: boolean }[],
+  holdings: { account_id: string | null }[],
+): Set<string> {
+  const held = new Set(holdings.map(h => h.account_id));
+  return new Set([...times.keys()].filter(id =>
+    held.has(id) && accounts.every(a => a.accountId !== id || a.holdingsComplete)));
+}
+
 /** Manual rows that a newer synced set replaced, in the accounts whose rows may go. */
 export function replacedRows(state: ComposeState, times: SyncTimes, ids: ReadonlySet<string>): Position[] {
   const synced = syncedAccounts(state, times);
