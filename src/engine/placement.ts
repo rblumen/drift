@@ -1,6 +1,7 @@
 import type { Account, AccountType, AssetClass, PlacementBucket, PlacementTarget, Strategy, Flag, SpilloverOccupant } from './types';
 import { ALL_ASSET_CLASSES } from './types';
-import { accountSatisfiesPlacement } from './placementHierarchy';
+import { accountSatisfiesPlacement, accountSatisfiesTarget } from './placementHierarchy';
+import { PARENT_CLASS } from './hierarchy';
 import { EPSILON, zeroByClass } from './utils';
 
 // Tiebreaker for classes with equal placement constraint counts.
@@ -16,6 +17,9 @@ const PLACEMENT_TIEBREAK_ORDER: AssetClass[] = [
   'US_SMALL_CAP',
   'CASH',
 ];
+
+const isFixedIncome = (ac: AssetClass): boolean =>
+  ac === 'FIXED_INCOME' || PARENT_CLASS[ac] === 'FIXED_INCOME';
 
 export function accountBucket(type: AccountType): PlacementBucket {
   switch (type) {
@@ -86,11 +90,13 @@ function distributeAnywhere(
   assetClass: AssetClass,
   remainingCapacity: Record<string, number>,
   targetLocation: Record<string, Record<AssetClass, number>>,
+  preferFirst?: (a: Account) => boolean,
 ): Map<PlacementBucket, number> {
   const placedByBucket = new Map<PlacementBucket, number>();
   const [conc, rest] = partition(eligible, a => !!a.concentrateClasses?.includes(assetClass));
+  const [preferred, others] = preferFirst ? partition(rest, preferFirst) : [rest, []];
   let remaining = toPlace;
-  for (const group of [conc, rest]) {
+  for (const group of [conc, preferred, others]) {
     if (group.length === 0 || remaining <= EPSILON) continue;
     const sorted = [...group].sort((a, b) => remainingCapacity[b.id] - remainingCapacity[a.id]);
     for (const acct of sorted) {
@@ -203,31 +209,22 @@ export function greedyPlace(
       ALL_ASSET_CLASSES.indexOf(a) - ALL_ASSET_CLASSES.indexOf(b),
   );
 
+  // Two phases over every class (#319). Phase 1 gives each class its preferred
+  // homes (pass 1) in constraint order; only then does phase 2 spill what is left
+  // anywhere (pass 2) and place no-preference classes. Running both passes per
+  // class let an early class that overflowed its home take another class's
+  // preferred space before that class had been placed at all.
+  const overflowedByClass = new Map<AssetClass, PlacementTarget[]>();
+  const targetsOf = (ac: AssetClass): PlacementTarget[] =>
+    strategy.placement[ac] ?? ['TAX_ADVANTAGED', 'TAXABLE'];
+
+  // Phase 1 — preferred targets only.
   for (const ac of sortedClasses) {
     if (remainingNeed[ac] <= EPSILON) continue;
 
-    const placementTargets = strategy.placement[ac] ?? ['TAX_ADVANTAGED', 'TAXABLE'];
-
-    // No preference (empty target list): the class has no required home, so place
-    // it freely across every eligible account wherever capacity is largest. No
-    // PLACEMENT_SPILLOVER flag — there is no preferred bucket to overflow from.
-    // A genuine NO_ELIGIBLE_ACCOUNT still fires if no account can hold the class.
-    if (placementTargets.length === 0) {
-      const eligible = accounts.filter(
-        a => effectiveAllowed[a.id].has(ac) && remainingCapacity[a.id] > EPSILON,
-      );
-      if (eligible.length > 0) {
-        const cap = eligible.reduce((s, a) => s + remainingCapacity[a.id], 0);
-        const toPlace = Math.min(remainingNeed[ac], cap);
-        distributeAnywhere(eligible, toPlace, ac, remainingCapacity, targetLocation);
-        remainingNeed[ac] -= toPlace;
-      }
-      if (remainingNeed[ac] > EPSILON) {
-        flags.push({ kind: 'NO_ELIGIBLE_ACCOUNT', assetClass: ac, amountUsd: remainingNeed[ac] });
-        remainingNeed[ac] = 0;
-      }
-      continue;
-    }
+    const placementTargets = targetsOf(ac);
+    // No preference: placed in phase 2, after every class with a home.
+    if (placementTargets.length === 0) continue;
 
     // Pass 1 — try preferred targets in order. A target may be a broad tax-treatment
     // bucket, an intermediate bucket (TAX_DEFERRED / TAX_FREE), or a specific account
@@ -289,33 +286,63 @@ export function greedyPlace(
       // the next target down is a spill destination.
       if (remainingNeed[ac] > EPSILON) overflowedTargets.push(target);
     } // end pass 1
+    overflowedByClass.set(ac, overflowedTargets);
+  }
 
-    // Pass 2 — spill into any eligible account (any bucket).
-    if (remainingNeed[ac] > EPSILON) {
-      const anyEligible = accounts.filter(
+  // Phase 2 — leftovers, same class order.
+  for (const ac of sortedClasses) {
+    if (remainingNeed[ac] <= EPSILON) continue;
+
+    // No preference (empty target list): the class has no required home, so place
+    // it freely across every eligible account wherever capacity is largest. No
+    // PLACEMENT_SPILLOVER flag — there is no preferred bucket to overflow from.
+    // A genuine NO_ELIGIBLE_ACCOUNT still fires if no account can hold the class.
+    if (targetsOf(ac).length === 0) {
+      const eligible = accounts.filter(
         a => effectiveAllowed[a.id].has(ac) && remainingCapacity[a.id] > EPSILON,
       );
-
-      if (anyEligible.length === 0) {
+      if (eligible.length > 0) {
+        const cap = eligible.reduce((s, a) => s + remainingCapacity[a.id], 0);
+        const toPlace = Math.min(remainingNeed[ac], cap);
+        distributeAnywhere(eligible, toPlace, ac, remainingCapacity, targetLocation);
+        remainingNeed[ac] -= toPlace;
+      }
+      if (remainingNeed[ac] > EPSILON) {
         flags.push({ kind: 'NO_ELIGIBLE_ACCOUNT', assetClass: ac, amountUsd: remainingNeed[ac] });
         remainingNeed[ac] = 0;
-        continue;
       }
+      continue;
+    }
 
-      // Fill concentrated accounts first, then the rest — largest-capacity first
-      // within each group (concentrate-then-spill, backlog #17). Every dollar
-      // placed here is a spillover out of the preferred buckets, so flag it.
-      const cap = anyEligible.reduce((s, a) => s + remainingCapacity[a.id], 0);
-      const toPlace = Math.min(remainingNeed[ac], cap);
-      const spillByBucket = distributeAnywhere(anyEligible, toPlace, ac, remainingCapacity, targetLocation);
-      remainingNeed[ac] -= toPlace;
+    // Pass 2 — spill into any eligible account (any bucket).
+    const anyEligible = accounts.filter(
+      a => effectiveAllowed[a.id].has(ac) && remainingCapacity[a.id] > EPSILON,
+    );
 
-      // All destination buckets share the same overflow story: the pass-1
-      // targets that existed but filled up. Compute the occupancy once.
-      const occupancy = occupantsOf(overflowedTargets, ac);
-      for (const [bucket, amountUsd] of spillByBucket) {
-        flags.push({ kind: 'PLACEMENT_SPILLOVER', assetClass: ac, bucket, amountUsd, ...occupancy });
-      }
+    if (anyEligible.length === 0) {
+      flags.push({ kind: 'NO_ELIGIBLE_ACCOUNT', assetClass: ac, amountUsd: remainingNeed[ac] });
+      remainingNeed[ac] = 0;
+      continue;
+    }
+
+    // Fill concentrated accounts first, then the rest — largest-capacity first
+    // within each group (concentrate-then-spill, backlog #17). Spilled bonds try
+    // tax-deferred space before the rest (#319): ordinary-income coupons are
+    // sheltered there without spending Roth growth room. Every dollar placed
+    // here is a spillover out of the preferred buckets, so flag it.
+    const cap = anyEligible.reduce((s, a) => s + remainingCapacity[a.id], 0);
+    const toPlace = Math.min(remainingNeed[ac], cap);
+    const spillByBucket = distributeAnywhere(
+      anyEligible, toPlace, ac, remainingCapacity, targetLocation,
+      isFixedIncome(ac) ? a => accountSatisfiesTarget(a.type, 'TAX_DEFERRED') : undefined,
+    );
+    remainingNeed[ac] -= toPlace;
+
+    // All destination buckets share the same overflow story: the pass-1
+    // targets that existed but filled up. Compute the occupancy once.
+    const occupancy = occupantsOf(overflowedByClass.get(ac) ?? [], ac);
+    for (const [bucket, amountUsd] of spillByBucket) {
+      flags.push({ kind: 'PLACEMENT_SPILLOVER', assetClass: ac, bucket, amountUsd, ...occupancy });
     }
   }
 
