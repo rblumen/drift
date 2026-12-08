@@ -579,6 +579,7 @@ export default function App() {
               plannedWithdrawal={plannedWithdrawal}
               setPlannedWithdrawal={setPlannedWithdrawal}
               onLoadSample={handleLoadSample}
+              onImport={() => setActiveTab('positions')}
             />
           )}
           {activeTab === 'positions' && (
@@ -586,6 +587,7 @@ export default function App() {
               accounts={accounts}
               positions={enginePositions}
               setPositions={handleEditPositions}
+              addAccounts={created => setAccounts(prev => [...prev, ...created])}
               linkedSource={linkedSource}
               linkedCard={link.available && (
                 <LinkedAccountsCard

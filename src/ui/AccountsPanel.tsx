@@ -8,6 +8,7 @@ import { IconLock, IconLockOpen, IconPencil, IconX } from './icons';
 import { Card, Stat, AcctTypeTag } from './card';
 import { btnPrimaryCompact, btnGhostCompact, btnTintedInfo } from './buttons';
 import type { Person } from '../ingest/schema';
+import { INSTITUTIONS, PLACEABLE_CLASSES } from '../ingest/newAccount';
 import {
   addPerson, matchesOwnerFilter, ownerIdsForSave, ownerLabel, removePerson, type OwnerFilter,
 } from './owners';
@@ -57,6 +58,8 @@ interface Props {
   plannedWithdrawal: number;
   setPlannedWithdrawal: (v: number) => void;
   onLoadSample: () => void;
+  /** Go to the import step, where a broker file can create accounts (#354). */
+  onImport?: () => void;
 }
 
 const ACCOUNT_TYPES: AccountType[] = [
@@ -64,19 +67,9 @@ const ACCOUNT_TYPES: AccountType[] = [
   'FIVE_TWENTY_NINE', 'HSA', 'OTHER',
 ];
 
-const INSTITUTIONS = ['Schwab', 'Fidelity', 'Empower', 'Vanguard', 'Other'];
-
 // Shared column template for the accounts kit-table (design 3a): Account (grows)
 // · Type · New cash (right) · Deposits · Withdrawals · actions.
 const ACCT_GRID = 'grid grid-cols-[1.4fr_6.2rem_5.6rem_8.4rem_11.4rem_4.6rem]';
-
-// Asset classes that can actually be placed (US_TOTAL_MARKET is always redistributed
-// to sub-classes by the engine, so it never appears in placement decisions).
-const PLACEABLE_CLASSES: AssetClass[] = [
-  'US_LARGE_CAP', 'US_MID_CAP', 'US_SMALL_CAP',
-  'DEVELOPED_INTL', 'EMERGING_INTL',
-  'FIXED_INCOME', 'ALTERNATIVES', 'CASH',
-];
 
 const WITHDRAWAL_OPTS: { value: WithdrawalPolicy; label: string }[] = [
   { value: 'restricted', label: 'Restricted' },
@@ -372,7 +365,7 @@ function useDollarDraft(value: number): [string, (text: string) => void] {
   return [text, setText];
 }
 
-export function AccountsPanel({ accounts, setAccounts, people, setPeople, onDeleteAccount, freeCash, setFreeCash, plannedWithdrawal, setPlannedWithdrawal, onLoadSample }: Props) {
+export function AccountsPanel({ accounts, setAccounts, people, setPeople, onDeleteAccount, freeCash, setFreeCash, plannedWithdrawal, setPlannedWithdrawal, onLoadSample, onImport }: Props) {
   const [freeCashInput, setFreeCashInput] = useDollarDraft(freeCash);
   const [withdrawalInput, setWithdrawalInput] = useDollarDraft(plannedWithdrawal);
   const [showAdd, setShowAdd] = useState(false);
@@ -716,11 +709,18 @@ export function AccountsPanel({ accounts, setAccounts, people, setPeople, onDele
 
       {accounts.length === 0 && !showAdd && (
         <div className="py-8 text-center border border-dashed border-line rounded-xl flex flex-col items-center gap-3">
-          <p className="text-sm text-muted-1">No accounts yet. Add one to get started.</p>
+          <p className="text-sm text-muted-1">
+            No accounts yet. Add one{onImport ? ', or import a broker file to create them from it' : ''}.
+          </p>
           <div className="flex flex-wrap justify-center gap-2">
             <button onClick={() => { setShowAdd(true); setEditingId(null); }} className={btnTintedInfo}>
               + Add account
             </button>
+            {onImport && (
+              <button onClick={onImport} className={btnGhostCompact}>
+                Import from a file
+              </button>
+            )}
             <button onClick={onLoadSample} className={btnGhostCompact}>
               Load sample portfolio
             </button>

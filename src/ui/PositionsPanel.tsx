@@ -1,12 +1,13 @@
 import { useRef, useState, useEffect, type ReactNode } from 'react';
-import type { Account, AssetClass, Position } from '../engine/types';
+import type { Account, AccountType, AssetClass, Position } from '../engine/types';
 import { parseSchwabMultiCsv } from '../ingest/adapters/schwab';
 import { parseFidelityMultiCsv } from '../ingest/adapters/fidelity';
 import { parseVanguardMultiCsv } from '../ingest/adapters/vanguard';
 import { parseMerrillMultiCsv } from '../ingest/adapters/merrill';
 import { parseEtradeCsv } from '../ingest/adapters/etrade';
 import { detectFormat } from '../ingest/detect';
-import type { CsvParseResult, DiscoveredAccount, MultiAccountResult } from '../ingest/csv';
+import type { CsvParseResult, MultiAccountResult } from '../ingest/csv';
+import { buildNewAccount, institutionForFormat, suggestAccountType } from '../ingest/newAccount';
 import { parseEmpowerCsv, parseEmpowerTotals, SUPPORTED_EMPOWER_CLASSES } from '../ingest/adapters/empower';
 import { AC_LABEL, ACCT_TYPE_COLOR, ACCT_TYPE_LABEL, ACCT_TYPE_TAG_LABEL, ACCOUNT_SERIES_COLORS, fmtPctValue, fmtPrice, fmtUsd } from './fmt';
 import { PieChart } from './PieChart';
@@ -35,6 +36,9 @@ interface Props {
   /** Signed-in mode: the Linked accounts card, and what linked accounts show. */
   linkedCard?: ReactNode;
   linkedSource?: ReadonlyMap<string, 'synced' | 'manual'>;
+  /** Adds accounts created in the import review step. Absent: import can only
+   *  go into accounts that already exist. */
+  addAccounts?: (created: Account[]) => void;
 }
 
 const FORMAT_META: { id: FileFormat; label: string; hint: string }[] = [
@@ -66,6 +70,26 @@ const SINGLE_PARSERS: Partial<Record<FileFormat, (text: string, accountId: strin
   etrade:  parseEtradeCsv,
   empower: parseEmpowerCsv,
 };
+
+/** Mapping value for "create a new account from this one". */
+const NEW = '__new__';
+
+/** One account's worth of positions found in an import file. */
+interface ImportGroup {
+  key: string;
+  /** The file's name for the account, or a stand-in when it has none. */
+  label: string;
+  /** Account number as the file shows it, when that isn't already the label. */
+  number?: string;
+  positions: Position[];
+}
+
+interface NewAccountDraft {
+  id: string;
+  name: string;
+  /** '' until the user (or a suggestion they can see) picks one. */
+  type: AccountType | '';
+}
 
 // Colours assigned round-robin to accounts in the order they appear — the
 // brand-derived series palette (#194 kit), not bright Tailwind defaults.
@@ -104,6 +128,12 @@ function mergePositions(existing: Position[], incoming: Position[], accountId: s
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n !== 1 ? 's' : ''}`;
+
+/** The file's name for an account points at a different account type than `account` has. */
+function typeDisagrees(label: string, account: Account): boolean {
+  const guess = suggestAccountType(label);
+  return guess !== null && guess !== account.type;
+}
 
 // What confirming an import does to one account: an import replaces every row
 // the account has (#304), so say so before the user confirms.
@@ -179,7 +209,7 @@ function EditableCell({
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export function PositionsPanel({ accounts, positions, setPositions, linkedCard, linkedSource }: Props) {
+export function PositionsPanel({ accounts, positions, setPositions, linkedCard, linkedSource, addAccounts }: Props) {
   const firstAccountId = accounts[0]?.id ?? '';
   const [accountId,     setAccountId]     = useState(firstAccountId);
   const [method,        setMethod]        = useState<InputMethod>('file');
@@ -191,16 +221,15 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
   // re-parse the same file without re-uploading.
   const [fileText,      setFileText]      = useState<string | null>(null);
   const [fileName,      setFileName]      = useState<string | null>(null);
-  const [preview,       setPreview]       = useState<Position[] | null>(null);
-  // The account in the file a preview came from, when a multi-account format
-  // found exactly one — shown so the user can check it is the right account.
-  const [previewSource, setPreviewSource] = useState<DiscoveredAccount | null>(null);
   const [parseErrors,   setParseErrors]   = useState<string[]>([]);
   const [manualRow,     setManualRow]     = useState({ ticker: '', marketValue: '', price: '' });
   const [empowerTotals, setEmpowerTotals] = useState<Partial<Record<AssetClass, string>>>({});
-  // Multi-account flow (Fidelity / Schwab / Vanguard / Merrill exports).
-  const [multiAccount,  setMultiAccount]  = useState<MultiAccountResult | null>(null);
-  const [accountMapping, setAccountMapping] = useState<Record<string, string>>({});
+  // Review step (issue #354): the accounts found in the loaded file, where each
+  // one goes (an account id, NEW, or '' to skip), and the new-account drafts.
+  const [groups,  setGroups]  = useState<ImportGroup[] | null>(null);
+  const [mapping, setMapping] = useState<Record<string, string>>({});
+  const [drafts,  setDrafts]  = useState<Record<string, NewAccountDraft>>({});
+  const canCreate = addAccounts !== undefined;
   // The combination the user has agreed to, as a signature of the mapping (#234).
   const [combineAgreed, setCombineAgreed] = useState('');
   // Set of account IDs whose position rows are collapsed.
@@ -228,24 +257,23 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
     });
   }
 
-  // Clear any in-progress import (preview, mapping, loaded file, errors).
+  // Clear any in-progress import (review step, loaded file, errors).
   function resetImport() {
-    setPreview(null);
+    setGroups(null);
+    setMapping({}); setDrafts({}); setCombineAgreed('');
     setParseErrors([]);
-    setMultiAccount(null);
-    setAccountMapping({}); setCombineAgreed('');
     setFileText(null);
     setFileName(null);
     setDetected(false);
   }
 
-  // When the user switches account, re-seed the format guess and clear any
-  // in-progress import.
+  // When the selected account changes, re-seed the format guess. A loaded file
+  // is left alone: its accounts are chosen in the review step, and the selection
+  // also changes when that step creates the first account (issue #354).
   useEffect(() => {
     const acct = accounts.find(a => a.id === accountId);
-    if (acct) setFileFormat(defaultFormat(acct.institution));
-    resetImport();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- must re-seed and clear the import only when the selected account changes, not when the accounts list is edited
+    if (acct && fileText === null) setFileFormat(defaultFormat(acct.institution));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- must re-seed only when the selected account changes, not when the accounts list is edited or a file loads
   }, [accountId]);
 
   // Keep accountId in sync if accounts list changes (e.g. first account added).
@@ -257,61 +285,85 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only picks a default when the accounts list changes; reacting to accountId would re-select after the user clears it
   }, [accounts]);
 
-  // Parse already-read CSV text with a specific format and route the result:
-  // multi-account formats discover-and-map (or preview directly when a single
-  // account is found); single-account formats preview against the selected
-  // account.
+  // Parse already-read CSV text with a specific format into the review step:
+  // one group per account found in the file (a single-account format yields one
+  // group), each defaulted to an existing account, a new one, or skip (#354).
   function parseText(fmt: FileFormat, text: string) {
+    const formatLabel = FORMAT_META.find(m => m.id === fmt)?.label ?? 'Imported';
     const multiParser = MULTI_PARSERS[fmt];
+    let found: ImportGroup[];
+    let errors: string[];
     if (multiParser) {
-      const multiResult = multiParser(text);
-      setParseErrors(multiResult.errors);
-
-      if (multiResult.discovered.length <= 1) {
-        // Single account — assign all positions to the currently-selected account.
-        const num = multiResult.discovered[0]?.accountNumber;
-        const raw = num ? (multiResult.positionsByNumber[num] ?? []) : [];
-        setPreview(raw.map(p => ({ ...p, accountId })));
-        setPreviewSource(multiResult.discovered[0] ?? null);
-        setMultiAccount(null);
-      } else {
-        // Multiple accounts — show the mapping step.
-        // Auto-match by name similarity so common cases need no manual selection.
-        // An account with nothing to import is never pre-selected: mapping it
-        // would empty the target account (#304).
-        const initMapping: Record<string, string> = {};
-        for (const disc of multiResult.discovered) {
-          if ((multiResult.positionsByNumber[disc.accountNumber]?.length ?? 0) === 0) {
-            initMapping[disc.accountNumber] = '';
-            continue;
-          }
-          const nameLower = disc.accountName.toLowerCase();
-          const matches = accounts.filter(a =>
-            a.name.toLowerCase().includes(nameLower) ||
-            nameLower.includes(a.name.toLowerCase())
-          );
-          // Only an unambiguous name match is pre-selected (#234).
-          initMapping[disc.accountNumber] = matches.length === 1 ? matches[0].id : '';
-        }
-        // Two file accounts may feed one app account (they are combined, #234),
-        // but only by the user's choice: leave every contested auto-match blank.
-        const picked = Object.values(initMapping).filter(Boolean);
-        for (const [num, id] of Object.entries(initMapping)) {
-          if (id && picked.indexOf(id) !== picked.lastIndexOf(id)) initMapping[num] = '';
-        }
-        setPreview(null);
-        setMultiAccount(multiResult);
-        setAccountMapping(initMapping);
-      }
+      const result = multiParser(text);
+      errors = result.errors;
+      found = result.discovered.map(d => ({
+        key: d.accountNumber,
+        label: d.accountName || d.accountNumber,
+        number: d.accountName && d.accountName !== d.accountNumber ? d.accountNumber : undefined,
+        positions: result.positionsByNumber[d.accountNumber] ?? [],
+      }));
     } else {
-      // Single-account CSV formats (E*TRADE, Empower).
+      // Single-account CSV formats (E*TRADE, Empower) carry no account name. The
+      // account is chosen in the review step; the parser only needs a non-empty id.
       const singleParser = SINGLE_PARSERS[fmt] ?? parseEmpowerCsv;
-      const result = singleParser(text, accountId);
-      setParseErrors(result.errors);
-      setMultiAccount(null);
-      setPreview(result.positions);
-      setPreviewSource(null);
+      const result = singleParser(text, 'import');
+      errors = result.errors;
+      found = [{ key: 'file', label: `${formatLabel} account`, positions: result.positions }];
     }
+    setCombineAgreed('');
+    if (found.every(g => g.positions.length === 0)) {
+      // Nothing to import: a review step could only empty an account (#304).
+      setParseErrors([
+        ...errors,
+        'No positions found in this file, so there is nothing to import. Check the format, or export the file again.',
+      ]);
+      setGroups(null);
+      return;
+    }
+
+    const institution = institutionForFormat(fmt);
+    const sameInstitution = accounts.filter(a => a.institution === institution);
+    const initMapping: Record<string, string> = {};
+    const initDrafts: Record<string, NewAccountDraft> = {};
+    for (const g of found) {
+      initDrafts[g.key] = { id: crypto.randomUUID(), name: g.label, type: suggestAccountType(g.label) ?? '' };
+      // An account with nothing to import is never pre-selected: mapping it
+      // would empty the target account (#304).
+      if (g.positions.length === 0) { initMapping[g.key] = ''; continue; }
+      // Auto-match by name similarity so common cases need no manual selection.
+      const nameLower = g.label.toLowerCase();
+      const matches = accounts.filter(a => {
+        const n = a.name.trim().toLowerCase();
+        return n !== '' && (n.includes(nameLower) || nameLower.includes(n));
+      });
+      if (matches.length === 1) {
+        // Only an unambiguous name match is pre-selected (#234).
+        initMapping[g.key] = matches[0].id;
+      } else if (matches.length > 1) {
+        initMapping[g.key] = '';
+      } else if (found.length === 1 && sameInstitution.length === 1 && !typeDisagrees(g.label, sameInstitution[0])) {
+        // A lone account in the file and a lone account at that institution:
+        // almost certainly a re-import of the same account, unless the file's
+        // name says it is another kind of account.
+        initMapping[g.key] = sameInstitution[0].id;
+      } else {
+        // Offer to create one (#354) only when there is no account at this
+        // institution yet. Where there is, this may be one of them under the
+        // broker's name for it, and a default of "new" would duplicate it in
+        // one click: the user chooses.
+        initMapping[g.key] = canCreate && sameInstitution.length === 0 ? NEW : '';
+      }
+    }
+    // Two file accounts may feed one app account (they are combined, #234),
+    // but only by the user's choice: leave every contested auto-match blank.
+    const picked = Object.values(initMapping).filter(id => id && id !== NEW);
+    for (const [key, id] of Object.entries(initMapping)) {
+      if (id && id !== NEW && picked.indexOf(id) !== picked.lastIndexOf(id)) initMapping[key] = '';
+    }
+    setParseErrors(errors);
+    setGroups(found);
+    setMapping(initMapping);
+    setDrafts(initDrafts);
   }
 
   // Shared file-ingest path for both the <input> picker and drag-drop.
@@ -351,10 +403,9 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
     if (fileText) {
       parseText(fmt, fileText);
     } else {
-      setPreview(null);
+      setGroups(null);
       setParseErrors([]);
-      setMultiAccount(null);
-      setAccountMapping({}); setCombineAgreed('');
+      setMapping({}); setDrafts({}); setCombineAgreed('');
     }
   }
 
@@ -370,41 +421,30 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
     if (setPositions(next, done) !== false) done();
   }
 
-  function confirmImport() {
-    // An empty preview would only delete the account's rows (#304).
-    if (!preview || preview.length === 0) return;
-    // One Date.now() for the whole import (issue #212) — every row in this
-    // confirm gets the same stamp, so a fresh import never self-flags as
-    // "lagging" (see isLagging) and doubles as an import-success confirmation
-    // via the account's "Updated just now" freshness reading.
-    const stampedAt = Date.now();
-    const stamped = preview.map(p => ({ ...p, lastUpdatedAt: stampedAt }));
-    save(mergePositions(positions, stamped, accountId), () => {
-      setPreview(null);
-      setParseErrors([]);
-    });
-  }
-
   const listNames = (names: string[]) =>
     names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 
-  // ── Multi-account confirm guards ──────────────────────────────────────────
+  // ── Import confirm guards ─────────────────────────────────────────────────
   const countIn = (id: string) => positions.filter(p => p.accountId === id).length;
-  const fileCount = (num: string) => multiAccount?.positionsByNumber[num]?.length ?? 0;
-  const mappedDiscovered = (multiAccount?.discovered ?? []).filter(d => accountMapping[d.accountNumber]);
+  const mappedGroups = (groups ?? []).filter(g => mapping[g.key]);
   // A file account with no positions, mapped to an app account, would only
-  // empty that account (#304).
-  const emptyMapped = new Set(mappedDiscovered.filter(d => fileCount(d.accountNumber) === 0).map(d => d.accountNumber));
+  // empty that account (#304); mapped to a new one, it would create an empty account.
+  const emptyMapped = new Set(mappedGroups.filter(g => g.positions.length === 0).map(g => g.key));
+  // Where a mapped group lands: the chosen account, or its draft's fixed id.
+  const targetIdOf = (g: ImportGroup) => (mapping[g.key] === NEW ? drafts[g.key]?.id ?? '' : mapping[g.key]);
+  const targetName = (id: string) =>
+    accounts.find(a => a.id === id)?.name
+    ?? (Object.values(drafts).find(d => d.id === id)?.name.trim() || 'the new account');
 
   // What the import writes to each target account. Several file accounts mapped
   // to one account are combined, same-ticker rows summed — the rule linked
   // accounts already follow (#234) — instead of the last one replacing the rest.
-  const importTargets = new Map<string, { from: DiscoveredAccount[]; rows: Position[] }>();
-  for (const d of mappedDiscovered) {
-    const id = accountMapping[d.accountNumber];
+  const importTargets = new Map<string, { from: ImportGroup[]; rows: Position[] }>();
+  for (const g of mappedGroups) {
+    const id = targetIdOf(g);
     const t = importTargets.get(id) ?? { from: [], rows: [] };
-    t.from.push(d);
-    t.rows.push(...(multiAccount?.positionsByNumber[d.accountNumber] ?? []).map(p => ({ ...p, accountId: id })));
+    t.from.push(g);
+    t.rows.push(...g.positions.map(p => ({ ...p, accountId: id })));
     importTargets.set(id, t);
   }
   for (const t of importTargets.values()) t.rows = combineSameTicker(t.rows);
@@ -415,22 +455,49 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
   // mapping, so changing any shared choice asks again.
   const sharedTargets = [...importTargets].filter(([, t]) => t.from.length > 1);
   const combineSignature = sharedTargets
-    .map(([id, t]) => `${id}:${t.from.map(d => d.accountNumber).join(',')}`)
+    .map(([id, t]) => `${id}:${t.from.map(g => g.key).join(',')}`)
     .join('|');
   const combineUnconfirmed = sharedTargets.length > 0 && combineAgreed !== combineSignature;
-  const multiBlocked = mappedDiscovered.length === 0 || emptyMapped.size > 0 || combineUnconfirmed;
+  // A new account needs a name and a type the user has seen (#354).
+  const draftsIncomplete = mappedGroups.some(g =>
+    mapping[g.key] === NEW && !(drafts[g.key]?.name.trim() && drafts[g.key]?.type));
+  // A new account may not take the name of an account that exists, or of another
+  // new one: two accounts with one name can't be told apart anywhere else.
+  const nameKey = (name: string | undefined) => (name ?? '').trim().toLowerCase();
+  const newNames = mappedGroups.filter(g => mapping[g.key] === NEW).map(g => nameKey(drafts[g.key]?.name));
+  const nameTaken = new Set(mappedGroups.filter(g => {
+    const n = nameKey(drafts[g.key]?.name);
+    return mapping[g.key] === NEW && n !== ''
+      && (accounts.some(a => nameKey(a.name) === n) || newNames.indexOf(n) !== newNames.lastIndexOf(n));
+  }).map(g => g.key));
+  const importBlocked = mappedGroups.length === 0 || emptyMapped.size > 0 || combineUnconfirmed
+    || draftsIncomplete || nameTaken.size > 0;
 
-  function confirmMultiImport() {
-    if (!multiAccount || multiBlocked) return;
+  function confirmImport() {
+    if (!groups || importBlocked) return;
+    // One Date.now() for the whole import (issue #212) — every row in this
+    // confirm gets the same stamp, so a fresh import never self-flags as
+    // "lagging" (see isLagging) and doubles as an import-success confirmation
+    // via the account's "Updated just now" freshness reading.
     const stampedAt = Date.now();
+    const created: Account[] = [];
+    for (const g of mappedGroups) {
+      const d = drafts[g.key];
+      if (mapping[g.key] !== NEW || !d || !d.type || accounts.some(a => a.id === d.id)) continue;
+      created.push(buildNewAccount({
+        id: d.id, name: d.name, institution: institutionForFormat(fileFormat), type: d.type,
+      }));
+    }
     let updated = positions;
     for (const [appId, { rows }] of importTargets) {
       updated = mergePositions(updated, rows.map(p => ({ ...p, lastUpdatedAt: stampedAt })), appId);
     }
+    // The accounts are created only once the positions are accepted. If the save
+    // stops to ask a question and the answer is no, nothing is left behind, and a
+    // later confirm builds the accounts from the drafts as they are then.
     save(updated, () => {
-      setMultiAccount(null);
-      setAccountMapping({}); setCombineAgreed('');
-      setParseErrors([]);
+      if (created.length > 0) addAccounts?.(created);
+      resetImport();
     });
   }
 
@@ -556,7 +623,7 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
 
   const formatHint = FORMAT_META.find(m => m.id === fileFormat)?.hint ?? '';
 
-  if (accounts.length === 0) {
+  if (accounts.length === 0 && !canCreate) {
     return (
       <div className="flex flex-col gap-4">
         {linkedCard}
@@ -573,12 +640,12 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
       <HelpBox label="About importing positions">
         <p>
           Load the current market value of each holding. Positions replace any existing data for the
-          selected account — re-importing an account always starts fresh for that account.
+          account they go into — re-importing an account always starts fresh for that account.
         </p>
 
         <HelpSection title="How importing works">
           <HelpDef term="Auto-detect">Choose <strong>Import from file</strong> and pick your broker's CSV export — the app reads the file and selects the matching format automatically. If it can't tell, set the format yourself from the dropdown below the file picker. Supported: Schwab, Fidelity, Vanguard, E*TRADE, Merrill Edge, and Empower.</HelpDef>
-          <HelpDef term="Multiple accounts in one file">Schwab, Fidelity, Vanguard, and Merrill exports may contain several accounts. The app detects each one and lets you map it to a registered account. (Vanguard's file has no account-name column, so its accounts appear by number.) E*TRADE and Empower export one account per file.</HelpDef>
+          <HelpDef term="Multiple accounts in one file">Schwab, Fidelity, Vanguard, and Merrill exports may contain several accounts. The app detects each one and lets you put it into an account you've added, create a new account for it, or skip it. A new account's name and type are suggested from the file; check the type before confirming. (Vanguard's file has no account-name column, so its accounts appear by number.) E*TRADE and Empower export one account per file.</HelpDef>
           <HelpDef term="Where to export">Schwab: Accounts → Positions → Export. Fidelity: Accounts &amp; Trade → Portfolio → Download. Vanguard: My Accounts → Transaction History → Download (use the brokerage holdings CSV, which includes tickers). E*TRADE: Portfolios → Positions → Download (Collapsed View, All Positions). Merrill: Accounts → Holdings → expand lot detail → Export as .CSV.</HelpDef>
           <HelpDef term="Class totals">If you only have asset-class totals (not individual funds — e.g. from Empower's allocation view), choose <strong>Class totals</strong> and enter dollar amounts per class. Trade recommendations will be at the asset-class level only.</HelpDef>
           <HelpDef term="Manual entry">Choose <strong>Manual entry</strong> to type ticker + market value directly — for any position a CSV doesn't cover, or a one-off holding.</HelpDef>
@@ -617,18 +684,21 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
           </div>
 
           <div className="flex gap-5 items-end flex-wrap">
-            {/* Into account */}
-            <label className="flex flex-col gap-1.5">
-              <span className="font-mono text-[9.5px] tracking-[.12em] uppercase text-muted-3">Into account</span>
-              <select
-                value={accountId}
-                onChange={e => setAccountId(e.target.value)}
-                aria-label="Import into account"
-                className="border border-line rounded-lg px-3 py-[7px] text-[13px] text-brand-ink font-medium bg-paper"
-              >
-                {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-              </select>
-            </label>
+            {/* Into account (class totals and manual entry; a file picks its
+                accounts in the review step) */}
+            {method !== 'file' && accounts.length > 0 && (
+              <label className="flex flex-col gap-1.5">
+                <span className="font-mono text-[9.5px] tracking-[.12em] uppercase text-muted-3">Into account</span>
+                <select
+                  value={accountId}
+                  onChange={e => setAccountId(e.target.value)}
+                  aria-label="Import into account"
+                  className="border border-line rounded-lg px-3 py-[7px] text-[13px] text-brand-ink font-medium bg-paper"
+                >
+                  {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </select>
+              </label>
+            )}
 
             {/* Format (file method only) */}
             {method === 'file' && (
@@ -656,7 +726,7 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
           </div>
 
           {/* Dashed drop zone wrapping the file picker (file method only) */}
-          {method === 'file' && !preview && !multiAccount && (
+          {method === 'file' && !groups && (
             <div
               // The hidden <input> is a descendant, so its programmatic .click()
               // bubbles back here — ignore that echo or every user click would
@@ -686,51 +756,130 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
         </div>
       )}
 
-      {/* Multi-account mapping step (Fidelity / Schwab all-accounts) */}
-      {multiAccount && (
-        <Card title={`Map accounts · ${multiAccount.discovered.length} found`}>
+      {method !== 'file' && accounts.length === 0 && (
+        <p className="text-sm text-warn bg-warn-bg border border-warn-banner-border rounded-lg px-4 py-3">
+          Class totals and manual entry go into an account you've already added. Add one in the
+          Accounts tab, or import a file to create accounts from it.
+        </p>
+      )}
+
+      {/* Review step (issue #354): each account found in the file goes into an
+          existing account, a new one created on confirm, or nowhere. */}
+      {groups && (
+        <Card title={groups.length === 1
+          ? `Review import · ${plural(groups[0].positions.length, 'position')}`
+          : `Review import · ${groups.length} accounts found`}>
           <div className="px-4 py-3 space-y-4">
             <p className="text-xs text-muted-1">
-              {multiAccount.discovered.length} accounts found in the file. Route each one to an account you've added, or skip it.
+              {groups.length === 1
+                ? 'Choose the account these positions go into.'
+                : `${groups.length} accounts found in the file. Choose where each one goes, or skip it.`}
+              {canCreate && ' New accounts are created when you confirm.'}
             </p>
-            <div className="space-y-2">
-              {multiAccount.discovered.map(disc => {
-                const posCount = multiAccount.positionsByNumber[disc.accountNumber]?.length ?? 0;
+            <div className="space-y-3">
+              {groups.map(g => {
+                const target = mapping[g.key] ?? '';
+                const draft = drafts[g.key];
                 return (
-                  <div key={disc.accountNumber} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <div key={g.key} className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                     <div className="flex-1 min-w-0">
-                      <div className="text-sm font-medium text-brand-ink truncate">{disc.accountName}</div>
+                      <div className="text-sm font-medium text-brand-ink truncate">{g.label}</div>
                       <div className="font-mono text-[10.5px] text-muted-3">
-                        {disc.accountNumber} · {posCount} position{posCount !== 1 ? 's' : ''}
+                        {[g.number, plural(g.positions.length, 'position')].filter(Boolean).join(' · ')}
                       </div>
                     </div>
                     <span className="text-muted-3 text-sm shrink-0" aria-hidden="true">→</span>
                     <select
-                      value={accountMapping[disc.accountNumber] ?? ''}
-                      onChange={e => setAccountMapping({ ...accountMapping, [disc.accountNumber]: e.target.value })}
-                      aria-label={`Map ${disc.accountName} to an account`}
+                      value={target}
+                      onChange={e => setMapping({ ...mapping, [g.key]: e.target.value })}
+                      aria-label={`Map ${g.label} to an account`}
                       className="border border-line rounded-lg px-2.5 py-1.5 text-sm bg-white min-w-44"
                     >
                       <option value="">— skip —</option>
                       {accounts.map(a => (
                         <option key={a.id} value={a.id}>{a.name}</option>
                       ))}
+                      {canCreate && <option value={NEW}>Create new account</option>}
                     </select>
-                    {emptyMapped.has(disc.accountNumber) && (
+                    {target === NEW && draft && !emptyMapped.has(g.key) && (
+                      <div className="basis-full flex items-center justify-end gap-2 flex-wrap">
+                        <input
+                          value={draft.name}
+                          onChange={e => setDrafts({ ...drafts, [g.key]: { ...draft, name: e.target.value } })}
+                          placeholder="Account name"
+                          aria-label={`New account name for ${g.label}`}
+                          className="border border-line rounded-lg px-2.5 py-1.5 text-sm bg-white w-56 max-w-full"
+                        />
+                        <select
+                          value={draft.type}
+                          onChange={e => setDrafts({ ...drafts, [g.key]: { ...draft, type: e.target.value as AccountType | '' } })}
+                          aria-label={`New account type for ${g.label}`}
+                          className={`border rounded-lg px-2.5 py-1.5 text-sm bg-white min-w-44 ${draft.type ? 'border-line' : 'border-warn-banner-border'}`}
+                        >
+                          <option value="">Choose a type</option>
+                          {(Object.keys(ACCT_TYPE_LABEL) as AccountType[]).map(t => (
+                            <option key={t} value={t}>{ACCT_TYPE_LABEL[t]}</option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    {target === NEW && draft && !draft.type && !emptyMapped.has(g.key) && (
+                      <p className="basis-full m-0 text-right text-xs text-warn">
+                        Choose the account type: it decides which asset classes belong here.
+                      </p>
+                    )}
+                    {nameTaken.has(g.key) && !emptyMapped.has(g.key) && (
+                      <p role="alert" className="basis-full m-0 text-right text-xs text-warn">
+                        Another account is already called {draft?.name.trim()}. If this is that
+                        account, choose it in the list instead; otherwise give this one a different name.
+                      </p>
+                    )}
+                    {emptyMapped.has(g.key) && (
                       <p role="alert" className="basis-full text-xs text-danger">
-                        Nothing to import from this account. Importing it would empty{' '}
-                        {accounts.find(a => a.id === accountMapping[disc.accountNumber])?.name}; choose skip.
+                        {target === NEW
+                          ? 'Nothing to import from this account, so there is no account to create; choose skip.'
+                          : <>Nothing to import from this account. Importing it would empty{' '}
+                            {accounts.find(a => a.id === target)?.name}; choose skip.</>}
                       </p>
                     )}
                   </div>
                 );
               })}
             </div>
+
+            {groups.length === 1 && (
+              <div className="overflow-x-auto">
+                <div className="min-w-[520px]">
+                  <div className="grid grid-cols-[5rem_1fr_6.4rem_5.6rem] font-mono text-[10px] tracking-[.06em] uppercase text-muted-3 py-1.5 border-b border-line-2">
+                    <span>Ticker</span><span>Description</span>
+                    <span className="text-right">Market value</span><span className="text-right">Price</span>
+                  </div>
+                  {groups[0].positions.map((p, i, all) => (
+                    <div
+                      key={i}
+                      className={`grid grid-cols-[5rem_1fr_6.4rem_5.6rem] text-[12.5px] py-[5px] items-center ${
+                        i < all.length - 1 ? 'border-b border-line-3' : ''
+                      }`}
+                    >
+                      <span className="font-mono font-semibold text-brand-ink">{p.ticker}</span>
+                      <span className="text-muted-1 text-[12px] truncate pr-2">{p.description ?? '—'}</span>
+                      <span className="text-right font-mono text-[12px] text-brand-ink tabular-nums">{fmtUsd(p.marketValue)}</span>
+                      <span className="text-right font-mono text-[12px] text-muted-1 tabular-nums">
+                        {p.price ? fmtPrice(p.price) : '—'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {importTargets.size > 0 && emptyMapped.size === 0 && (
               <ul className="text-xs text-muted-1 space-y-0.5">
                 {[...importTargets].map(([id, { rows }]) => (
                   <li key={id}>
-                    {replaceSummary(countIn(id), rows.length, accounts.find(a => a.id === id)?.name ?? id)}
+                    {accounts.some(a => a.id === id)
+                      ? replaceSummary(countIn(id), rows.length, targetName(id))
+                      : `Creates new account ${targetName(id)} with ${plural(rows.length, 'position')}.`}
                   </li>
                 ))}
               </ul>
@@ -739,8 +888,8 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
               <div role="alert" className="text-sm text-warn bg-warn-bg border border-warn-banner-border rounded-lg px-4 py-3 space-y-2">
                 {sharedTargets.map(([id, { from }]) => (
                   <p key={id} className="m-0">
-                    {listNames(from.map(d => d.accountName))} are {from.length === 2 ? 'both' : 'all'} mapped to{' '}
-                    <strong>{accounts.find(a => a.id === id)?.name ?? id}</strong>. Their holdings will be combined into
+                    {listNames(from.map(g => g.label))} are {from.length === 2 ? 'both' : 'all'} mapped to{' '}
+                    <strong>{targetName(id)}</strong>. Their holdings will be combined into
                     that one account, and holdings with the same ticker added together.
                   </p>
                 ))}
@@ -758,74 +907,16 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
               </div>
             )}
             <div className="flex gap-2">
-              <button
-                onClick={confirmMultiImport}
-                disabled={multiBlocked}
-                className={btnPrimaryCompact}
-              >
+              <button onClick={confirmImport} disabled={importBlocked} className={btnPrimaryCompact}>
                 Confirm import
               </button>
-              <button
-                onClick={() => { setMultiAccount(null); setAccountMapping({}); setCombineAgreed(''); setParseErrors([]); }}
-                className={btnGhostCompact}
-              >
-                Cancel
-              </button>
+              <button onClick={resetImport} className={btnGhostCompact}>Cancel</button>
             </div>
           </div>
         </Card>
       )}
 
-      {preview && (
-        <Card title={`Preview · ${preview.length} position${preview.length !== 1 ? 's' : ''} parsed`}>
-          <div className="px-4 pt-1 pb-3 overflow-x-auto">
-            <div className="min-w-[520px]">
-              <div className="grid grid-cols-[5rem_1fr_6.4rem_5.6rem] font-mono text-[10px] tracking-[.06em] uppercase text-muted-3 py-1.5 border-b border-line-2">
-                <span>Ticker</span><span>Description</span>
-                <span className="text-right">Market value</span><span className="text-right">Price</span>
-              </div>
-              {preview.map((p, i) => (
-                <div
-                  key={i}
-                  className={`grid grid-cols-[5rem_1fr_6.4rem_5.6rem] text-[12.5px] py-[5px] items-center ${
-                    i < preview.length - 1 ? 'border-b border-line-3' : ''
-                  }`}
-                >
-                  <span className="font-mono font-semibold text-brand-ink">{p.ticker}</span>
-                  <span className="text-muted-1 text-[12px] truncate pr-2">{p.description ?? '—'}</span>
-                  <span className="text-right font-mono text-[12px] text-brand-ink tabular-nums">{fmtUsd(p.marketValue)}</span>
-                  <span className="text-right font-mono text-[12px] text-muted-1 tabular-nums">
-                    {p.price ? fmtPrice(p.price) : '—'}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-          <div className="px-4 pb-3 space-y-2">
-            {previewSource && (
-              <p className="text-xs text-muted-1">
-                From {previewSource.accountName}
-                {previewSource.accountName !== previewSource.accountNumber && ` (${previewSource.accountNumber})`} in the file.
-              </p>
-            )}
-            {preview.length === 0 ? (
-              <p role="alert" className="text-xs text-danger">
-                No positions found in this file, so there is nothing to import. Check the format, or export the file again.
-              </p>
-            ) : (
-              <p className="text-xs text-muted-1">
-                {replaceSummary(countIn(accountId), preview.length, accounts.find(a => a.id === accountId)?.name ?? 'this account')}
-              </p>
-            )}
-          </div>
-          <div className="px-4 pb-3 flex gap-2">
-            <button onClick={confirmImport} disabled={preview.length === 0} className={btnPrimaryCompact}>Confirm import</button>
-            <button onClick={() => { setPreview(null); setParseErrors([]); }} className={btnGhostCompact}>Cancel</button>
-          </div>
-        </Card>
-      )}
-
-      {method === 'empower-totals' && (
+      {method === 'empower-totals' && accounts.length > 0 && (
         <Card title="Class totals">
           <div className="px-4 py-3 space-y-3">
             <p className="text-sm text-muted-1">Enter dollar totals per asset class from your provider's allocation view — e.g. Empower's Investments → Holdings → Allocation.</p>
@@ -848,7 +939,7 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
         </Card>
       )}
 
-      {method === 'manual' && (
+      {method === 'manual' && accounts.length > 0 && (
         <Card title="Manual entry">
           <div className="px-4 py-3">
             <div className="flex gap-2 items-end flex-wrap">
