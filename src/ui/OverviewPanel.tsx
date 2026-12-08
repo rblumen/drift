@@ -12,7 +12,7 @@
 //     "Edit accounts" secondary link.
 // The privacy footnote is preserved.
 import type { Account, Position } from '../engine/types';
-import { fmtUsd, FAMILY_COLOR, FAMILY_LABEL, type AllocationFamily } from './fmt';
+import { fmtDriftPp, fmtPct, fmtUsd, FAMILY_COLOR, FAMILY_LABEL, type AllocationFamily } from './fmt';
 import { btnPrimary, btnTextLink } from './buttons';
 import { Card, Stat } from './card';
 import { OverviewPrivacyNote } from './privacyCopy';
@@ -52,7 +52,7 @@ function DriftCell({ delta }: { delta: number }) {
   const over = rounded > 0;
   return (
     <span className={`text-right font-mono text-[12px] tabular-nums ${over ? 'text-accent' : 'text-brand-500'}`}>
-      {over ? '▲ +' : '▼ −'}{Math.abs(rounded).toFixed(1)}
+      {fmtDriftPp(rounded / 100, false, 'arrow')}
     </span>
   );
 }
@@ -88,8 +88,7 @@ export function OverviewPanel({
     : accounts.length <= 3 ? accounts.map((a) => a.name).join(' · ')
     : `${accounts.slice(0, 2).map((a) => a.name).join(', ')} +${accounts.length - 2} more`;
 
-  const driftPp = driftMaxAbs * 100;
-  const driftDisplay = hasPositions ? `${driftPp.toFixed(1)}%` : '—';
+  const driftDisplay = hasPositions ? fmtPct(driftMaxAbs) : '—';
   const driftTone: 'ink' | 'accent' | 'ok' | 'muted' =
     !hasPositions ? 'muted' : driftOutOfBand > 0 ? 'accent' : 'ok';
   const driftCaption = !hasPositions ? 'No positions'

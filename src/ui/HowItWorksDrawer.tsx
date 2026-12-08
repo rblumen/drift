@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useRef } from 'react';
+import { useModalFocus } from './Modal';
 
 interface Props {
   open: boolean;
@@ -85,13 +86,10 @@ const SectionLabel = ({ children }: { children: React.ReactNode }) => (
 );
 
 export function HowItWorksDrawer({ open, onClose }: Props) {
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
-    }
-    if (open) document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  // Shared modal focus contract (#344): focus moves to Close on open, Tab stays
+  // inside, Escape closes, focus returns to the opener.
+  const panelRef = useRef<HTMLElement>(null);
+  useModalFocus(panelRef, open, { onEscape: onClose });
 
   return (
     <>
@@ -113,6 +111,7 @@ export function HowItWorksDrawer({ open, onClose }: Props) {
           conditionally because React 18 doesn't treat it as a managed boolean
           (any value, including "false", activates it). */}
       <aside
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label="How it works"

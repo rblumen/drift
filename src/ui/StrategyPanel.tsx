@@ -3,7 +3,7 @@ import type { Strategy, Account, AssetClass, PlacementTarget } from '../engine/t
 import { ALL_ASSET_CLASSES } from '../engine/types';
 import { DEFAULT_STRATEGY } from '../engine/strategy';
 import { aggressiveness, diversification, herfindahl } from '../engine/metrics';
-import { CLASS_HIERARCHY, PARENT_CLASS, isParentClass, isChildClass, childrenOf } from '../engine/hierarchy';
+import { CLASS_HIERARCHY, PARENT_CLASS, isParentClass, childrenOf } from '../engine/hierarchy';
 import { accountTarget, isAccountTarget, accountIdOf, descendantAccountTypes } from '../engine/placementHierarchy';
 import { AC_COLOR, AC_LABEL, BUCKET_LABEL, fmtPct } from './fmt';
 import { WeightPie } from './WeightPie';
@@ -12,6 +12,11 @@ import { HelpBox, HelpDef, HelpSection, HelpTip } from './HelpBox';
 import { Card } from './card';
 import { parsePct, parseUsd } from './parseInput';
 import { targetSumOk } from '../ingest/schema';
+import {
+  PARENT_CLASSES, TOP_LEVEL_CLASSES, type Split,
+  deriveSplit, splitComposite, isDefaultSplit, buildTargets, normalizeTargets, normalizeToHundredWeights,
+  draftWeights, childPct as storedChildPct, draftComposite, effectiveLeaves as leavesOf, subTotalPct,
+} from './targetsDraft';
 import { IconChevronDown, IconChevronRight, IconCheck, IconLockSplit, IconLockSplitOpen } from './icons';
 
 // One selectable placement option: a value plus its display label and nesting depth.
@@ -91,93 +96,24 @@ function renderPlacementOptions(
   );
 }
 
-// Parent classes (US_TOTAL_MARKET, ALTERNATIVES, …) and the top-level rows shown
-// in the target/placement tables. Children are pulled in beneath their parent.
-const PARENT_CLASSES = Object.keys(CLASS_HIERARCHY) as AssetClass[];
-const CHILD_CLASSES = new Set<AssetClass>(Object.keys(PARENT_CLASS) as AssetClass[]);
-const TOP_LEVEL_CLASSES = ALL_ASSET_CLASSES.filter(ac => !CHILD_CLASSES.has(ac));
+// The pure draft helpers live in targetsDraft.ts (#347); re-exported for existing callers.
+export { buildTargets, normalizeTargets, normalizeToHundredWeights };
 
-// A proportion split over a parent's children (values sum to ~1).
-type Split = Record<string, number>;
-
-/** Normalised child proportions from current child weights (in percent). Falls back to the
- *  parent's declared default split (e.g. Russell cap weights) when all children are zero. */
-function deriveSplit(parent: AssetClass, vals: Record<string, number>): Split {
-  const children = childrenOf(parent);
-  const total = children.reduce((s, c) => s + (vals[c] || 0), 0);
-  if (total < 0.001) return { ...CLASS_HIERARCHY[parent]!.defaultWeights };
-  return Object.fromEntries(children.map(c => [c, (vals[c] || 0) / total]));
+// Compare-bar cell: track #f1f3f6, a 6px navy current fill, and a 2×12px
+// #2a3441 target tick. Widths are scaled so the busiest class (~45%) reads
+// near full — a 50% ceiling keeps small sleeves visible.
+function CompareBar({ currentPct, targetPct }: { currentPct: number; targetPct: number }) {
+  const SCALE = 50; // % that maps to full bar width
+  const cur = Math.min(currentPct / SCALE, 1) * 100;
+  const tgt = Math.min(targetPct / SCALE, 1) * 100;
+  return (
+    <span className="relative block h-3.5" aria-hidden="true">
+      <span className="absolute left-0 right-0 top-1 h-1.5 rounded-[3px]" style={{ background: '#f1f3f6' }} />
+      <span className="absolute left-0 top-1 h-1.5 rounded-[3px]" style={{ width: `${cur}%`, background: '#0d3e7a' }} />
+      <span className="absolute top-0 h-3 w-0.5" style={{ left: `calc(${tgt}% - 1px)`, background: '#2a3441' }} />
+    </span>
+  );
 }
-
-/** Distribute a composite total (percent) across a parent's children using a split.
- *  The last child absorbs any rounding remainder so the children always re-sum to the total. */
-function splitComposite(parent: AssetClass, totalPct: number, split: Split): Record<string, string> {
-  const children = childrenOf(parent);
-  const out: Record<string, string> = {};
-  let acc = 0;
-  children.forEach((c, i) => {
-    if (i < children.length - 1) {
-      const v = totalPct * (split[c] ?? 0);
-      out[c] = v.toFixed(1);
-      acc += v;
-    } else {
-      out[c] = Math.max(totalPct - acc, 0).toFixed(1);
-    }
-  });
-  return out;
-}
-
-// Pure so it can be unit-tested (#307). Weights are clamped to 0..100 by parsePct, so
-// a typed -20 or 120 can never reach the store.
-// Build the strategy.targets map from local weight strings and expansion state.
-// An expanded parent stores 0 (children carry); a collapsed parent carries its own
-// weight (children store 0); standalone classes store their weight directly.
-export function buildTargets(w: Record<AssetClass, string>, exp: Record<string, boolean>): Record<AssetClass, number> {
-  return Object.fromEntries(ALL_ASSET_CLASSES.map(ac => {
-    let v: number;
-    if (isParentClass(ac)) {
-      v = exp[ac] ? 0 : (parsePct(w[ac], 0)) / 100;
-    } else if (isChildClass(ac)) {
-      const parent = PARENT_CLASS[ac]!;
-      v = exp[parent] ? (parsePct(w[ac], 0)) / 100 : 0;
-    } else {
-      v = (parsePct(w[ac], 0)) / 100;
-    }
-    return [ac, v];
-  })) as Record<AssetClass, number>;
-}
-
-/** Rescale fractional targets so they sum to exactly 1; returned as-is when already there. */
-export function normalizeTargets(t: Record<AssetClass, number>, total: number): Record<AssetClass, number> {
-  if (total <= 0 || Math.abs(total - 1) < 1e-12) return t;
-  return Object.fromEntries(Object.entries(t).map(([k, v]) => [k, v / total])) as Record<AssetClass, number>;
-}
-
-/**
- * Proportionally rescale a set of percent weights so the given leaf keys sum to
- * exactly 100. Pure and exported for unit testing (#194 "Normalize to 100%").
- * Returns a new map with each leaf's value scaled by 100/total and formatted to
- * one decimal; non-leaf keys are passed through untouched. A total of 0 (nothing
- * to scale) returns the input unchanged.
- */
-export function normalizeToHundredWeights(
-  weights: Record<string, string>,
-  leaves: string[],
-): Record<string, string> {
-  const total = leaves.reduce((s, ac) => s + (parsePct(weights[ac], 0)), 0);
-  if (total <= 0) return { ...weights };
-  const factor = 100 / total;
-  const out = { ...weights };
-  for (const ac of leaves) out[ac] = ((parsePct(weights[ac], 0)) * factor).toFixed(1);
-  return out;
-}
-
-/** True when the split matches the parent's declared default weights (within rounding). */
-function isDefaultSplit(parent: AssetClass, split: Split): boolean {
-  const def = CLASS_HIERARCHY[parent]!.defaultWeights;
-  return childrenOf(parent).every(c => Math.abs((split[c] ?? 0) - (def[c] ?? 0)) < 0.005);
-}
-
 
 interface Props {
   strategy: Strategy;
@@ -391,21 +327,9 @@ export function StrategyPanel({ strategy, setStrategy, accounts, currentWeights,
     (strategy.targets[ac] ?? 0) > 1e-4 || (currentWeights[ac] ?? 0) > 1e-4;
   const forceExpanded = (parent: AssetClass) => childrenOf(parent).some(heldOrTargeted);
 
-  const initWeights = (): Record<AssetClass, string> =>
-    Object.fromEntries(
-      ALL_ASSET_CLASSES.map(ac => [ac, ((strategy.targets[ac] ?? 0) * 100).toFixed(1)]),
-    ) as Record<AssetClass, string>;
-
-  // Child weights (percent) as stored in the strategy — used to seed split proportions.
-  const childPct = (parent: AssetClass): Record<string, number> =>
-    Object.fromEntries(childrenOf(parent).map(c => [c, (strategy.targets[c] ?? 0) * 100]));
-
-  // Composite handle value for a parent: the children's subtotal when they carry the
-  // weight, else the parent's own target (so expanding distributes the parent amount).
-  const initComposite = (parent: AssetClass): string => {
-    const sub = childrenOf(parent).reduce((s, c) => s + (strategy.targets[c] ?? 0), 0) * 100;
-    return (sub > 0.001 ? sub : (strategy.targets[parent] ?? 0) * 100).toFixed(1);
-  };
+  const initWeights = () => draftWeights(strategy.targets);
+  const childPct = (parent: AssetClass) => storedChildPct(strategy.targets, parent);
+  const initComposite = (parent: AssetClass) => draftComposite(strategy.targets, parent);
 
   // Atomic targets for all classes (edit strings, committed on blur).
   const [weights, setWeights] = useState<Record<AssetClass, string>>(initWeights);
@@ -460,8 +384,7 @@ export function StrategyPanel({ strategy, setStrategy, accounts, currentWeights,
 
   // The classes that actually carry a target weight: an expanded parent's children,
   // a collapsed parent itself, or a standalone class. Parents never double-count.
-  const effectiveLeaves: AssetClass[] = TOP_LEVEL_CLASSES.flatMap(ac =>
-    isParentClass(ac) && expanded[ac] ? [...childrenOf(ac)] : [ac]);
+  const effectiveLeaves: AssetClass[] = leavesOf(expanded);
 
   const sum = effectiveLeaves.reduce((s, ac) => s + (parsePct(weights[ac], 0)), 0);
   const sumOk = targetSumOk(sum / 100);
@@ -538,7 +461,7 @@ export function StrategyPanel({ strategy, setStrategy, accounts, currentWeights,
   // Collapse an expanded parent back to a single handle: fold the children's subtotal
   // up into the parent. Only available when no child is independently held/targeted.
   function handleCollapse(parent: AssetClass) {
-    const subTotal = childrenOf(parent).reduce((s, c) => s + (parsePct(weights[c], 0)), 0);
+    const subTotal = subTotalPct(weights, parent);
     const nextWeights = { ...weights, [parent]: subTotal.toFixed(1) };
     for (const c of childrenOf(parent)) nextWeights[c] = '0.0';
     const nextExpanded = { ...expanded, [parent]: false };
@@ -633,8 +556,7 @@ export function StrategyPanel({ strategy, setStrategy, accounts, currentWeights,
 
   // Parent classes render with their sub-classes indented beneath; children are
   // injected as child rows, so iterate the top-level classes only.
-  const subTotalOf = (parent: AssetClass) =>
-    childrenOf(parent).reduce((s, c) => s + (parsePct(weights[c], 0)), 0);
+  const subTotalOf = (parent: AssetClass) => subTotalPct(weights, parent);
 
   // Current household weight (%) for a class or a parent's family. Parents show
   // their subtotal when expanded (children carry the weight); a standalone/
@@ -669,22 +591,6 @@ export function StrategyPanel({ strategy, setStrategy, accounts, currentWeights,
     return parsePct(weights[ac], 0);
   };
 
-  // Compare-bar cell: track #f1f3f6, a 6px navy current fill, and a 2×12px
-  // #2a3441 target tick. Widths are scaled so the busiest class (~45%) reads
-  // near full — a 50% ceiling keeps small sleeves visible.
-  function CompareBar({ currentPct, targetPct }: { currentPct: number; targetPct: number }) {
-    const SCALE = 50; // % that maps to full bar width
-    const cur = Math.min(currentPct / SCALE, 1) * 100;
-    const tgt = Math.min(targetPct / SCALE, 1) * 100;
-    return (
-      <span className="relative block h-3.5" aria-hidden="true">
-        <span className="absolute left-0 right-0 top-1 h-1.5 rounded-[3px]" style={{ background: '#f1f3f6' }} />
-        <span className="absolute left-0 top-1 h-1.5 rounded-[3px]" style={{ width: `${cur}%`, background: '#0d3e7a' }} />
-        <span className="absolute top-0 h-3 w-0.5" style={{ left: `calc(${tgt}% - 1px)`, background: '#2a3441' }} />
-      </span>
-    );
-  }
-
   // Normalize to 100% — proportionally rescale every effective-leaf weight so
   // the targets sum to exactly 100%. A NEW control from the #194 design. Uses
   // the same commit path as manual edits (skips write only if it can't reach
@@ -698,8 +604,7 @@ export function StrategyPanel({ strategy, setStrategy, accounts, currentWeights,
     const nextComposites = { ...composites };
     for (const p of PARENT_CLASSES) {
       if (expanded[p]) {
-        nextComposites[p] = childrenOf(p)
-          .reduce((s, c) => s + (parsePct(next[c], 0)), 0).toFixed(1);
+        nextComposites[p] = subTotalPct(next, p).toFixed(1);
       }
     }
     setWeights(next);
