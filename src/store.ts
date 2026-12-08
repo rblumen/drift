@@ -29,6 +29,8 @@ const STORAGE_KEY    = 'rebalancer-v1';
 const BACKUP_KEY     = 'rebalancer-v1-backups';
 const PINNED_KEY     = 'rebalancer-v1-backup-pinned';
 const BACKUP_LIMIT   = 3;
+const REVISION_KEY   = 'rebalancer-v1-rev';
+const UNREADABLE_KEY = 'rebalancer-v1-unreadable';
 const SCHEMA_VERSION = 1 as const;
 
 // ─── Default state ────────────────────────────────────────────────────────────
@@ -71,13 +73,68 @@ function readPinnedBackup(): BackupEntry | null {
 
 // ─── Primary autosave ─────────────────────────────────────────────────────────
 
-/** Persist the full app state immediately. Silently no-ops if storage is unavailable. */
-export function saveState(state: AppState): void {
+// Two-tab guard (#332). Every primary write stamps a revision in its own key. A tab
+// remembers the revision it last loaded or wrote; if storage holds a different one,
+// another tab saved since, and this tab's write would silently destroy that work, so
+// it is refused. `undefined` = this tab never acknowledged a revision (no guard).
+let knownRevision: string | null | undefined;
+
+function readRevision(): string | null {
+  try { return localStorage.getItem(REVISION_KEY); } catch { return null; }
+}
+
+/**
+ * Mark whatever is in storage right now as the version this tab is working from.
+ * Call after loading state that the tab then applies (startup, exiting demo, an
+ * explicit "keep this tab's version").
+ */
+export function acknowledgeRevision(): void {
+  knownRevision = readRevision();
+}
+
+/** True when another tab has saved (or cleared) since this tab last loaded or wrote. */
+export function isStateStale(): boolean {
+  if (knownRevision === undefined) return false;
+  const current = readRevision();
+  // No revision in storage means it was cleared: nothing there for a write to destroy.
+  return current !== null && current !== knownRevision;
+}
+
+function matchesStored(json: string): boolean {
+  try { return localStorage.getItem(STORAGE_KEY) === json; } catch { return false; }
+}
+
+/** True when storage already holds exactly this state (another tab's save changed nothing for us). */
+export function stateMatchesStored(state: AppState): boolean {
+  return matchesStored(JSON.stringify(state));
+}
+
+/**
+ * Persist the full app state immediately. Returns 'conflict' without writing when
+ * another tab saved since this tab last loaded or wrote (#332); otherwise 'ok'.
+ * Silently no-ops if storage is unavailable.
+ */
+export function saveState(state: AppState): 'ok' | 'conflict' {
+  const json = JSON.stringify(state);
+  // Nothing to write: storage already holds exactly this. Not a conflict either, and
+  // no new revision, so a tab that merely opened (or received the same synced state)
+  // never marks the others out of date.
+  if (matchesStored(json)) { knownRevision = readRevision(); return 'ok'; }
+  if (isStateStale()) return 'conflict';
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const rev = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(STORAGE_KEY, json);
+    localStorage.setItem(REVISION_KEY, rev);
+    knownRevision = rev;
   } catch {
     // QuotaExceededError or SecurityError in private-browsing mode — ignore.
   }
+  return 'ok';
+}
+
+/** True when a storage event from another tab means this tab's copy is out of date. */
+export function isForeignSaveEvent(e: { key: string | null }): boolean {
+  return e.key === null || e.key === STORAGE_KEY || e.key === REVISION_KEY;
 }
 
 // ─── Rolling backup (call every ~5 minutes) ───────────────────────────────────
@@ -124,6 +181,45 @@ export function savePinnedBackup(state: AppState): void {
   }
 }
 
+// ─── Quarantine for an unreadable primary slot (#323) ─────────────────────────
+
+/** Copy the unreadable primary value aside. Best effort; the original is untouched. */
+function quarantineUnreadable(raw: string): void {
+  try {
+    if (localStorage.getItem(UNREADABLE_KEY) === raw) return;
+    localStorage.setItem(UNREADABLE_KEY, raw);
+  } catch {
+    // Quota or unavailable storage — nothing more to do.
+  }
+}
+
+/** True when an unreadable saved state is being kept aside for the user. */
+export function hasUnreadableState(): boolean {
+  try { return localStorage.getItem(UNREADABLE_KEY) !== null; } catch { return false; }
+}
+
+/** The kept-aside unreadable value, exactly as it was stored (null if none). */
+export function readUnreadableState(): string | null {
+  try { return localStorage.getItem(UNREADABLE_KEY); } catch { return null; }
+}
+
+/** Stop keeping the unreadable copy (the user chose to discard it). */
+export function discardUnreadableState(): void {
+  try { localStorage.removeItem(UNREADABLE_KEY); } catch { /* ignore */ }
+}
+
+/** Download the kept-aside unreadable value as a file, so it can be recovered by hand. */
+export function downloadUnreadableState(): void {
+  const raw = readUnreadableState();
+  if (raw === null) return;
+  const url    = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
+  const anchor = document.createElement('a');
+  anchor.href     = url;
+  anchor.download = 'portfolio-unreadable-save.json';
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
 // ─── Load with automatic fallback ────────────────────────────────────────────
 
 interface LoadResult {
@@ -143,8 +239,9 @@ interface LoadResult {
 export function loadState(): LoadResult | null {
   // 1. Try primary slot.
   let primaryParseError: string | undefined;
+  let raw: string | null = null;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as unknown;
       const r = appStateSchema.safeParse(parsed);
@@ -156,6 +253,9 @@ export function loadState(): LoadResult | null {
     // JSON.parse failure — fall through to backups.
     console.warn('[rebalancer] Primary state is not valid JSON — falling back to backups.', e);
   }
+  // The first autosave will overwrite the unreadable primary slot, so keep a copy
+  // of it first (#323).
+  if (raw) quarantineUnreadable(raw);
 
   // 2. Primary missing or invalid — try backups (the ring and the pinned slot)
   //    from newest to oldest.
@@ -190,6 +290,10 @@ export function clearState(): void {
   try { localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
   try { localStorage.removeItem(BACKUP_KEY);  } catch { /* ignore */ }
   try { localStorage.removeItem(PINNED_KEY);  } catch { /* ignore */ }
+  try { localStorage.removeItem(UNREADABLE_KEY); } catch { /* ignore */ }
+  try { localStorage.removeItem(REVISION_KEY); } catch { /* ignore */ }
+  // This tab just cleared on purpose: its next save is not a conflict with anything.
+  knownRevision = null;
 }
 
 // ─── JSON file save ───────────────────────────────────────────────────────────
