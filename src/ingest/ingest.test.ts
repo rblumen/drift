@@ -180,9 +180,11 @@ describe('parseStrategy (derived targets schema — issue #127)', () => {
   it('defaults an omitted optional target class to 0', () => {
     // US_LARGE_CAP carries .default(0); dropping it must not fail, and the parsed
     // value must reappear as 0. Rebuild targets so the remaining weights still sum
-    // to 1.0 (fold US_LARGE_CAP's 0.385 back into US_TOTAL_MARKET).
+    // to 1.0 (fold US_LARGE_CAP's 0.385 into EMERGING_INTL, a class outside the
+    // hierarchy: folding it into US_TOTAL_MARKET would set a parent and its
+    // children together, which the migration now splits back into them, #320).
     const { US_LARGE_CAP, ...rest } = DEFAULT_STRATEGY.targets;
-    const targets = { ...rest, US_TOTAL_MARKET: rest.US_TOTAL_MARKET + US_LARGE_CAP };
+    const targets = { ...rest, EMERGING_INTL: rest.EMERGING_INTL + US_LARGE_CAP };
     const parsed = parseStrategy({ ...DEFAULT_STRATEGY, targets });
     expect(parsed.targets.US_LARGE_CAP).toBe(0);
   });

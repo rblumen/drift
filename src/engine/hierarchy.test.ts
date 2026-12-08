@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { synthesizeImplicitDecompositions } from './hierarchy';
+import { synthesizeImplicitDecompositions, splitMixedParentTargets, normalizeDecompositions } from './hierarchy';
 import { makeClassifier } from './classify';
 import type { Position, FundDecomposition } from './types';
 
@@ -64,5 +64,50 @@ describe('synthesizeImplicitDecompositions (issue #215)', () => {
     const positions: Position[] = [{ accountId: 'a', ticker: 'swtsx', marketValue: 100_000 }];
     const out = synthesizeImplicitDecompositions(positions, {}, classify);
     expect(out.SWTSX).toEqual({ US_TOTAL_MARKET: 1 });
+  });
+});
+
+describe('normalizeDecompositions (issue #321)', () => {
+  it('rescales weights to sum to 1 and drops non-positive slices', () => {
+    const out = normalizeDecompositions({
+      A: { US_LARGE_CAP: 0.597, FIXED_INCOME: 0.398 },
+      B: { US_LARGE_CAP: 1.05, FIXED_INCOME: -0.05 },
+    });
+    expect(out.A.US_LARGE_CAP).toBeCloseTo(0.6, 12);
+    expect(out.A.FIXED_INCOME).toBeCloseTo(0.4, 12);
+    expect(out.B).toEqual({ US_LARGE_CAP: 1 });
+  });
+
+  it('drops a decomposition with no positive weight', () => {
+    const out = normalizeDecompositions({ Z: { US_LARGE_CAP: 0 } });
+    expect(out.Z).toBeUndefined();
+  });
+
+  it('returns the same map when every decomposition already sums to 1', () => {
+    const d: Record<string, FundDecomposition> = { A: { US_LARGE_CAP: 0.6, FIXED_INCOME: 0.4 } };
+    expect(normalizeDecompositions(d)).toBe(d);
+  });
+});
+
+describe('splitMixedParentTargets (issue #320)', () => {
+  it('moves a parent target into its children when a child is also targeted', () => {
+    const out: Record<string, number> = splitMixedParentTargets({ FIXED_INCOME: 0.2, MUNI_BOND: 0.1, US_LARGE_CAP: 0.7 });
+    expect(out.FIXED_INCOME).toBe(0);
+    expect(out.MUNI_BOND).toBeCloseTo(0.14, 10);
+    expect(out.US_TREASURY).toBeCloseTo(0.07, 10);
+    expect(out.US_CORP_BOND).toBeCloseTo(0.05, 10);
+    expect(out.TIPS).toBeCloseTo(0.02, 10);
+    expect(out.INTL_BOND).toBeCloseTo(0.02, 10);
+    expect(out.US_LARGE_CAP).toBe(0.7);
+    const fi = ['FIXED_INCOME', 'US_TREASURY', 'US_CORP_BOND', 'MUNI_BOND', 'TIPS', 'INTL_BOND']
+      .reduce((s, k) => s + (out[k] ?? 0), 0);
+    expect(fi).toBeCloseTo(0.3, 12);
+  });
+
+  it('returns the same object for parent-only or child-only targets', () => {
+    const parentOnly = { FIXED_INCOME: 0.4, US_LARGE_CAP: 0.6 };
+    const childOnly = { MUNI_BOND: 0.4, US_LARGE_CAP: 0.6 };
+    expect(splitMixedParentTargets(parentOnly)).toBe(parentOnly);
+    expect(splitMixedParentTargets(childOnly)).toBe(childOnly);
   });
 });

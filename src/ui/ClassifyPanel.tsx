@@ -120,13 +120,17 @@ function DecompEditor({
     const v = parseFloat(draft[ac] ?? '0');
     return s + (isNaN(v) ? 0 : v);
   }, 0);
-  const sumOk = Math.abs(sum - 100) <= 0.5;
+  // A negative weight is invalid, not silently dropped on apply (#321).
+  const hasNegative = ALL_ASSET_CLASSES.some(ac => parseFloat(draft[ac] ?? '0') < 0);
+  const sumOk = !hasNegative && Math.abs(sum - 100) <= 0.5;
 
   function handleApply() {
+    // Keep the weights as typed, then rescale so they sum to exactly 100% (#321):
+    // the ±0.5% the editor accepts would otherwise understate every class.
     const result: FundDecomposition = {};
     for (const ac of ALL_ASSET_CLASSES) {
       const v = parseFloat(draft[ac] ?? '0');
-      if (!isNaN(v) && v > 0) result[ac] = Math.round(v * 10) / 1000;
+      if (!isNaN(v) && v > 0) result[ac] = v / sum;
     }
     onApply(result);
   }
@@ -162,7 +166,7 @@ function DecompEditor({
       </div>
       <div className="flex items-center justify-between pt-1">
         <span className={`inline-flex items-center gap-1 text-xs font-medium ${sumOk ? 'text-ok' : 'text-danger'}`}>
-          Sum: {sum.toFixed(1)}% {sumOk ? <IconCheck size={12} /> : '(must be ~100%)'}
+          Sum: {sum.toFixed(1)}% {sumOk ? <IconCheck size={12} /> : hasNegative ? '(weights can’t be negative)' : '(must be ~100%)'}
         </span>
         <div className="flex gap-2">
           <button

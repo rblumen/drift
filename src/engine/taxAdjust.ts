@@ -18,10 +18,12 @@ import type { ClassifyFn } from './classify';
  * after-tax value.
  *
  * For taxable positions with missing or unusable costBasis (undefined, NaN,
- * negative, or > marketValue), falls back to B = V — i.e. no embedded gain, no
- * haircut. This is the conservative direction: it slightly understates the tax
- * drag rather than overstating it. The engine surfaces a MISSING_COST_BASIS flag
- * separately so the user can fill in basis and tighten the estimate.
+ * negative), falls back to B = V — i.e. no embedded gain, no haircut. This is
+ * the conservative direction: it slightly understates the tax drag rather than
+ * overstating it. The engine surfaces a MISSING_COST_BASIS flag separately so the
+ * user can fill in basis and tighten the estimate. A basis above marketValue is a
+ * position held at a loss: no gain to tax, so the factor is also 1.0, but it is
+ * not flagged (#330).
  */
 export function positionTaxFactor(
   position: Position,
@@ -99,7 +101,9 @@ export function findMissingCostBasis(
     if (!taxableIds.has(p.accountId)) continue;
     if (p.marketValue <= 0) continue;
     const B = p.costBasis;
-    if (B === undefined || !Number.isFinite(B) || B < 0 || B > p.marketValue) {
+    // A basis above market value is a position held at a loss, not a missing
+    // basis (#330): its tax factor is simply 1.0, so it is not flagged.
+    if (B === undefined || !Number.isFinite(B) || B < 0) {
       out.push({ accountId: p.accountId, ticker: p.ticker });
     }
   }

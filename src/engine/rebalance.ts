@@ -1,10 +1,10 @@
 import type { Account, AccountType, Position, Strategy, RebalanceResult, AssetClass, Flag, FundDecomposition, Trade, SpilloverOccupant } from './types';
 import { ALL_ASSET_CLASSES } from './types';
-import { makeClassifier, type ClassifyFn } from './classify';
+import { makeClassifier } from './classify';
 import { rollup } from './rollup';
 import { resolveTradeVehicles } from './resolve';
 import { nativeAllocationByAccount, projectedNativeAllocationByAccount } from './nativeAllocation';
-import { consolidateParentClasses, childrenOf, CLASS_HIERARCHY, PARENT_CLASS, synthesizeImplicitDecompositions } from './hierarchy';
+import { consolidateParentClasses, childrenOf, CLASS_HIERARCHY, PARENT_CLASS, synthesizeImplicitDecompositions, normalizeDecompositions } from './hierarchy';
 import { accountBucket, greedyPlace } from './placement';
 import { targetTaxTreatment } from './placementHierarchy';
 import { fillOrdered } from './cashfill';
@@ -41,9 +41,10 @@ import {
 interface TaxAdjustContext {
   scaledAccounts:  Account[];
   scaledPositions: Position[];
-  /** Avg taf for each (account, class) slot, computed from ORIGINAL positions.
-   *  Used to convert engine-emitted TA sell deltas back to nominal. Slots with
-   *  no positions fall back to contribTaf for the account type. */
+  /** Avg taf for each (account, class) slot, keyed by post-rollup,
+   *  post-consolidation class (see buildSlotTaf, #322). Used to convert
+   *  engine-emitted TA sell deltas back to nominal. Slots with no positions fall
+   *  back to contribTaf for the account type. */
   slotTaf:         Record<string, Record<AssetClass, number>>;
   /** Contribution taf per account, keyed by id. Used for buy conversions and
    *  for scaling newCash (a fungible cash flow into/out of the account). */
@@ -53,53 +54,11 @@ interface TaxAdjustContext {
 function buildTaxAdjustContext(
   accounts: Account[],
   positions: Position[],
-  classify: ClassifyFn,
-  decompositions: Record<string, FundDecomposition>,
   taxAdjustment: NonNullable<Strategy['taxAdjustment']>,
 ): TaxAdjustContext {
   const contribTaf: Record<string, number> = {};
   for (const a of accounts) contribTaf[a.id] = contributionTaxFactor(a.type, taxAdjustment);
-
-  // Accumulate weighted taf per slot from ORIGINAL positions. Numerator =
-  // Σ value_in_slot × position_taf; denominator = Σ value_in_slot. Blended-fund
-  // positions distribute uniformly across their sub-classes (the fund as a whole
-  // has a single taf — for taxable, based on its aggregate costBasis).
-  const num: Record<string, Record<AssetClass, number>> = {};
-  const den: Record<string, Record<AssetClass, number>> = {};
-  for (const a of accounts) {
-    num[a.id] = zeroByClass();
-    den[a.id] = zeroByClass();
-  }
-
   const acctById = new Map(accounts.map(a => [a.id, a] as const));
-  for (const p of positions) {
-    const acct = acctById.get(p.accountId);
-    if (!acct) continue;
-    const taf = positionTaxFactor(p, acct, taxAdjustment);
-    const decomp = decompositions[p.ticker.toUpperCase()];
-    if (decomp) {
-      for (const [ac, w] of Object.entries(decomp) as [AssetClass, number][]) {
-        const v = p.marketValue * w;
-        num[p.accountId][ac] += v * taf;
-        den[p.accountId][ac] += v;
-      }
-      continue;
-    }
-    const ac = classify(p.ticker);
-    if (ac === null) continue;
-    num[p.accountId][ac] += p.marketValue * taf;
-    den[p.accountId][ac] += p.marketValue;
-  }
-
-  const slotTaf: Record<string, Record<AssetClass, number>> = {};
-  for (const a of accounts) {
-    slotTaf[a.id] = zeroByClass();
-    for (const ac of ALL_ASSET_CLASSES) {
-      slotTaf[a.id][ac] = den[a.id][ac] > EPSILON
-        ? num[a.id][ac] / den[a.id][ac]
-        : contribTaf[a.id];
-    }
-  }
 
   // Scale newCash (the net deposit/withdrawal cash flow for the account) by the
   // account-type contribution taf. For Roth/HSA/529/Taxable this is 1.0 (cash
@@ -120,7 +79,36 @@ function buildTaxAdjustContext(
     return { ...p, marketValue: p.marketValue * taf };
   });
 
-  return { scaledAccounts, scaledPositions, slotTaf, contribTaf };
+  // slotTaf is filled in by buildSlotTaf once both roll-ups exist (#322).
+  return { scaledAccounts, scaledPositions, slotTaf: {}, contribTaf };
+}
+
+/**
+ * Average tax factor per (account, class) slot: the slot's after-tax value over
+ * its nominal value. Both maps must come out of the same rollup and parent-class
+ * consolidation the engine runs, so the slots are keyed by the classes trades are
+ * emitted under (#322). Keying by the raw classify/decomposition class missed
+ * every slot that roll-up split into child classes or consolidation merged into a
+ * parent, and those sells fell back to a factor of 1. A slot with no holdings
+ * falls back to the account's contribution factor.
+ */
+function buildSlotTaf(
+  accounts: Account[],
+  nominalByAccount: Record<string, Record<AssetClass, number>>,
+  taByAccount: Record<string, Record<AssetClass, number>>,
+  contribTaf: Record<string, number>,
+): Record<string, Record<AssetClass, number>> {
+  const slotTaf: Record<string, Record<AssetClass, number>> = {};
+  for (const a of accounts) {
+    slotTaf[a.id] = zeroByClass();
+    for (const ac of ALL_ASSET_CLASSES) {
+      const nom = nominalByAccount[a.id]?.[ac] ?? 0;
+      slotTaf[a.id][ac] = nom > EPSILON
+        ? (taByAccount[a.id]?.[ac] ?? 0) / nom
+        : contribTaf[a.id];
+    }
+  }
+  return slotTaf;
 }
 
 /** Convert a TA-space trade delta back to nominal. */
@@ -1000,7 +988,8 @@ export function rebalance(
   // classifications get nothing. No-ops (same reference) for portfolios that hold no
   // parent-classified funds, so simple portfolios are unchanged. Uses the original
   // (pre-tax-scaling) positions — synthesis keys on ticker, not value.
-  decompositions = synthesizeImplicitDecompositions(positions, decompositions, classify);
+  // Blended-fund weights are normalized to sum to 1 first (#321).
+  decompositions = synthesizeImplicitDecompositions(positions, normalizeDecompositions(decompositions), classify);
 
   // Normalize targets to a complete map over ALL_ASSET_CLASSES. A class omitted
   // from strategy.targets means a 0% allocation; without this, reading an absent
@@ -1145,6 +1134,7 @@ export function rebalance(
   let originalPositions: Position[] = positions;
   let nominalCurrentValue: Record<AssetClass, number> | null = null;
   let nominalHouseholdValue: number | null = null;
+  let nominalValueByAccount: Record<string, Record<AssetClass, number>> | null = null;
   let originalNewCash: Record<string, number> = {};
   if (taEnabled) {
     for (const a of accounts) originalNewCash[a.id] = a.newCash ?? 0;
@@ -1161,7 +1151,8 @@ export function rebalance(
       flags.push({ kind: 'MISSING_COST_BASIS', accountId: m.accountId, ticker: m.ticker });
     }
 
-    taCtx = buildTaxAdjustContext(accounts, positions, classify, decompositions, ta!);
+    nominalValueByAccount = nomRoll.currentValueByAccount;
+    taCtx = buildTaxAdjustContext(accounts, positions, ta!);
     accounts  = taCtx.scaledAccounts;
     positions = taCtx.scaledPositions;
   }
@@ -1180,6 +1171,9 @@ export function rebalance(
     strategy.targets,
     currentValue, currentValueByAccount, lockedValueByAccount, blendedValueByAccount,
   );
+  if (taCtx && nominalValueByAccount) {
+    taCtx.slotTaf = buildSlotTaf(accounts, nominalValueByAccount, currentValueByAccount, taCtx.contribTaf);
+  }
 
   // Blended-fund value (issue #40) is always tradeable as a whole. rollup adds
   // it to lockedValueByAccount so callers that don't know about #40 still see
