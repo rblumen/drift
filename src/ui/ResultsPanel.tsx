@@ -30,8 +30,9 @@ import { orderFlags } from './flagOrder';
 import { HelpBox, HelpDef, HelpSection, HelpTip } from './HelpBox';
 import { Card, Stat } from './card';
 import type { Reminder } from '../ingest/schema';
-import { ReminderPanel, daysUntil } from './ReminderPanel';
-import { DRIFT_URL as SHARE_URL } from './site';
+import { ReminderPanel } from './ReminderPanel';
+import { daysSince, daysUntil } from './dates';
+import { DRIFT_URL as SHARE_URL, FEEDBACK_FORM_URL } from './site';
 import { IconDownload, IconReport, IconClock, IconLock, IconChevronDown, IconChevronRight } from './icons';
 
 // ── Brand palette helpers ─────────────────────────────────────────────────────
@@ -627,7 +628,6 @@ function SharePopover({ anchor, onClose }: { anchor: ShareAnchor; onClose: () =>
 
 type FeedbackState = 'none' | 'good' | 'mixed' | 'bad';
 
-const FORM_BASE = `https://docs.google.com/forms/d/e/1FAIpQLSdG-V4Zq4X-fwal9ThhM4PQSFSwinrFo8fyWpZLCWu7mGXHlA/viewform?usp=pp_url&entry.715582229=${__COMMIT_SHA__}`;
 const FORM_ENTRY_SENTIMENT = 'entry.579301839';
 const FORM_SENTIMENT_LABEL: Record<Exclude<FeedbackState, 'none'>, string> = {
   good:  'Good',
@@ -635,7 +635,7 @@ const FORM_SENTIMENT_LABEL: Record<Exclude<FeedbackState, 'none'>, string> = {
   bad:   'Not great',
 };
 function formUrl(sentiment: Exclude<FeedbackState, 'none'>) {
-  return `${FORM_BASE}&${FORM_ENTRY_SENTIMENT}=${encodeURIComponent(FORM_SENTIMENT_LABEL[sentiment])}`;
+  return `${FEEDBACK_FORM_URL}&${FORM_ENTRY_SENTIMENT}=${encodeURIComponent(FORM_SENTIMENT_LABEL[sentiment])}`;
 }
 
 function FeedbackSection() {
@@ -956,7 +956,7 @@ export function ResultsPanel({
             </p>
             <p className="text-xs mt-0.5 opacity-90">
               {reminder.lastRebalancedAt
-                ? `Last rebalanced ${Math.max(0, Math.floor((Date.now() - reminder.lastRebalancedAt) / (24 * 60 * 60 * 1000)))} days ago — review the trades below.`
+                ? `Last rebalanced ${daysSince(Date.now(), reminder.lastRebalancedAt)} days ago — review the trades below.`
                 : 'Review the trades below and mark as rebalanced when done.'}
             </p>
           </div>

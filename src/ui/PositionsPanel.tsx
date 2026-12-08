@@ -8,7 +8,7 @@ import { parseEtradeCsv } from '../ingest/adapters/etrade';
 import { detectFormat } from '../ingest/detect';
 import type { CsvParseResult, DiscoveredAccount, MultiAccountResult } from '../ingest/csv';
 import { parseEmpowerCsv, parseEmpowerTotals, SUPPORTED_EMPOWER_CLASSES } from '../ingest/adapters/empower';
-import { AC_LABEL, ACCT_TYPE_COLOR, ACCT_TYPE_LABEL, ACCT_TYPE_TAG_LABEL, ACCOUNT_SERIES_COLORS, fmtUsd } from './fmt';
+import { AC_LABEL, ACCT_TYPE_COLOR, ACCT_TYPE_LABEL, ACCT_TYPE_TAG_LABEL, ACCOUNT_SERIES_COLORS, fmtPctValue, fmtPrice, fmtUsd } from './fmt';
 import { PieChart } from './PieChart';
 import { HelpBox, HelpDef, HelpSection } from './HelpBox';
 import { IconLock, IconLockOpen, IconX, IconPencil, IconChevronDown, IconChevronRight, IconUpload } from './icons';
@@ -757,7 +757,7 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
                   <span className="text-muted-1 text-[12px] truncate pr-2">{p.description ?? '—'}</span>
                   <span className="text-right font-mono text-[12px] text-brand-ink tabular-nums">{fmtUsd(p.marketValue)}</span>
                   <span className="text-right font-mono text-[12px] text-muted-1 tabular-nums">
-                    {p.price ? `$${p.price.toFixed(2)}` : '—'}
+                    {p.price ? fmtPrice(p.price) : '—'}
                   </span>
                 </div>
               ))}
@@ -934,7 +934,7 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
                   <span className="ml-auto flex items-center">
                     <span className="font-mono text-[12px] font-medium text-brand-ink tabular-nums pr-2">{fmtUsd(total)}</span>
                     <span className="font-mono text-[10.5px] text-faint tabular-nums w-24 pr-2 text-right">
-                      {pct.toFixed(1)}%
+                      {fmtPctValue(pct)}
                     </span>
                     <span
                       role="button"
@@ -1027,7 +1027,7 @@ export function PositionsPanel({ accounts, positions, setPositions, linkedCard, 
                               display={v => {
                                 if (!v) return <span className="text-gray-300">—</span>;
                                 const n = parseFloat(v);
-                                return isNaN(n) ? '—' : `$${n.toFixed(2)}`;
+                                return isNaN(n) ? '—' : fmtPrice(n);
                               }}
                               onCommit={v => {
                                 const trimmed = v.trim();

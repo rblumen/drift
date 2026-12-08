@@ -1,4 +1,5 @@
-import { fmtUsd } from './fmt';
+import { fmtPct, fmtUsd } from './fmt';
+import { slicePath } from './chartGeometry';
 
 export interface PieSlice {
   label: string;
@@ -14,22 +15,6 @@ interface Props {
   size?: number;
 }
 
-function polarXY(cx: number, cy: number, r: number, deg: number) {
-  const rad = (deg - 90) * (Math.PI / 180);
-  return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
-}
-
-function slicePath(cx: number, cy: number, r: number, start: number, end: number): string {
-  // Full-circle edge-case: can't draw an arc from a point back to itself.
-  if (end - start >= 359.999) {
-    return `M ${cx} ${cy - r} A ${r} ${r} 0 1 1 ${cx - 0.001} ${cy - r} Z`;
-  }
-  const s = polarXY(cx, cy, r, start);
-  const e = polarXY(cx, cy, r, end);
-  const large = end - start > 180 ? 1 : 0;
-  return `M ${cx} ${cy} L ${s.x} ${s.y} A ${r} ${r} 0 ${large} 1 ${e.x} ${e.y} Z`;
-}
-
 export function PieChart({ slices, title, size = 112 }: Props) {
   const total = slices.reduce((s, sl) => s + sl.value, 0);
   if (total === 0) return null;
@@ -42,7 +27,7 @@ export function PieChart({ slices, title, size = 112 }: Props) {
   // Screen-reader summary: the per-slice <title>s are only reachable on hover,
   // so give the chart a single text alternative describing every slice.
   const summary = slices
-    .map(sl => `${sl.label} ${((sl.value / total) * 100).toFixed(0)}%`)
+    .map(sl => `${sl.label} ${fmtPct(sl.value / total, 0)}`)
     .join(', ');
   const ariaLabel = `${title ? `${title}. ` : ''}Allocation: ${summary}`;
 
@@ -61,7 +46,7 @@ export function PieChart({ slices, title, size = 112 }: Props) {
             return (
               <path key={i} d={path} fill={sl.color} stroke="white" strokeWidth={2}>
                 <title>
-                  {sl.label}: {fmtUsd(sl.value)} ({((sl.value / total) * 100).toFixed(1)}%)
+                  {sl.label}: {fmtUsd(sl.value)} ({fmtPct(sl.value / total)})
                 </title>
               </path>
             );
@@ -75,7 +60,7 @@ export function PieChart({ slices, title, size = 112 }: Props) {
               <span className="w-2 h-2 rounded-sm shrink-0" style={{ backgroundColor: sl.color }} />
               <span className="text-gray-600 truncate">{sl.label}</span>
               <span className="ml-auto text-gray-400 tabular-nums shrink-0">
-                {fmtUsd(sl.value)} ({((sl.value / total) * 100).toFixed(1)}%)
+                {fmtUsd(sl.value)} ({fmtPct(sl.value / total)})
               </span>
             </div>
           ))}

@@ -5,7 +5,7 @@ import { BUILTIN_CLASS_MAP, makeClassifier } from '../engine/classify';
 import { isChildClass, isParentClass, childrenOf } from '../engine/hierarchy';
 import { accountBucket } from '../engine/placement';
 import { nativeAllocationByAccount } from '../engine/nativeAllocation';
-import { AC_COLOR, AC_LABEL, ALLOCATION_FAMILIES, BUCKET_COLOR, BUCKET_LABEL, FAMILY_COLOR, FAMILY_OF, fmtUsd } from './fmt';
+import { AC_COLOR, AC_LABEL, ALLOCATION_FAMILIES, BUCKET_COLOR, BUCKET_LABEL, FAMILY_COLOR, FAMILY_OF, fmtPct, fmtPctValue, fmtUsd } from './fmt';
 import { PieChart } from './PieChart';
 import { StackedBars } from './StackedBars';
 import type { StackedRow, LegendEntry } from './StackedBars';
@@ -88,7 +88,7 @@ function DecompWeightBars({ decomp }: { decomp: FundDecomposition }) {
       {ALLOCATION_FAMILIES.filter(f => fam[f] > 0).map(f => (
         <div
           key={f}
-          title={`${f}: ${Math.round((fam[f] / total) * 100)}%`}
+          title={`${f}: ${fmtPct(fam[f] / total, 0)}`}
           style={{ width: `${(fam[f] / total) * 100}%`, background: FAMILY_COLOR[f] ?? '#ccc' }}
         />
       ))}
@@ -162,7 +162,7 @@ function DecompEditor({
       </div>
       <div className="flex items-center justify-between pt-1">
         <span className={`inline-flex items-center gap-1 text-xs font-medium ${sumOk ? 'text-ok' : 'text-danger'}`}>
-          Sum: {sum.toFixed(1)}% {sumOk ? <IconCheck size={12} /> : '(must be ~100%)'}
+          Sum: {fmtPctValue(sum)} {sumOk ? <IconCheck size={12} /> : '(must be ~100%)'}
         </span>
         <div className="flex gap-2">
           <button
@@ -500,7 +500,7 @@ export function ClassifyPanel({
                             <DecompWeightBars decomp={decomp} />
                             <span className="font-mono text-[10.5px] text-muted-3">
                               {(Object.entries(decomp) as [AssetClass, number][])
-                                .map(([ac, w]) => `${AC_LABEL[ac] ?? ac} ${Math.round(w * 100)}%`)
+                                .map(([ac, w]) => `${AC_LABEL[ac] ?? ac} ${fmtPct(w, 0)}`)
                                 .join(' · ')}
                             </span>
                           </div>
