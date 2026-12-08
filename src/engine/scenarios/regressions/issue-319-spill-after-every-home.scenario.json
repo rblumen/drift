@@ -1,0 +1,32 @@
+{
+  "name": "issue-319-spill-after-every-home",
+  "description": "Regression #319: fixed income that overflows a small taxable account spills only after large cap has claimed its Roth home, and spills into the 401k rather than the Roth",
+  "principle": 6,
+  "accounts": [
+    { "id": "tax", "name": "Brokerage", "institution": "Schwab", "type": "TAXABLE", "newCash": 20000 },
+    { "id": "roth", "name": "Roth IRA", "institution": "Fidelity", "type": "ROTH_IRA", "newCash": 50000 },
+    { "id": "k401", "name": "401k", "institution": "Empower", "type": "FOUR_OH_ONE_K", "newCash": 30000 }
+  ],
+  "holdings": [],
+  "strategy": {
+    "targets": {
+      "US_TOTAL_MARKET": 0.0, "US_LARGE_CAP": 0.6, "DEVELOPED_INTL": 0.0, "EMERGING_INTL": 0.0,
+      "FIXED_INCOME": 0.4, "ALTERNATIVES": 0.0, "CASH": 0.0
+    },
+    "placement": {},
+    "toleranceAbs": 0.05,
+    "toleranceRel": 0.25,
+    "minTradeUsd": 250
+  },
+  "expected": {
+    "trades": [
+      { "accountId": "tax", "assetClass": "FIXED_INCOME", "deltaUsd": 20000 },
+      { "accountId": "k401", "assetClass": "FIXED_INCOME", "deltaUsd": 20000 },
+      { "accountId": "roth", "assetClass": "US_LARGE_CAP", "deltaUsd": 50000 },
+      { "accountId": "k401", "assetClass": "US_LARGE_CAP", "deltaUsd": 10000 }
+    ],
+    "forbiddenTrades": [{ "accountId": "roth", "assetClass": "FIXED_INCOME" }],
+    "projectedWeights": { "US_LARGE_CAP": 0.6, "FIXED_INCOME": 0.4 },
+    "absentFlags": [{ "kind": "ENGINE_CHECK_FAILED" }, { "kind": "NO_ELIGIBLE_ACCOUNT" }]
+  }
+}

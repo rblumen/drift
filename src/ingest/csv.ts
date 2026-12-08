@@ -36,6 +36,11 @@ export interface MultiAccountResult {
   errors:            string[];
 }
 
+/** Normalise CRLF and lone CR line endings to LF. */
+export function normalizeNewlines(text: string): string {
+  return text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+}
+
 // Strip currency symbols, commas, and whitespace then parse as float.
 // Handles "$1,234.56", "1234.56", "1,234", and negative values "$-50.00".
 // Also treats a fully parenthesized amount as negative — the accounting-style
@@ -128,11 +133,27 @@ function buildPosition(
     : { ok: false, ticker, error: result.error.message };
 }
 
+// Run papaparse over already-normalised text, returning the header-keyed rows
+// and the fatal parse errors. FieldMismatch (TooManyFields / TooFewFields)
+// fires on broker footer/disclaimer rows and on rows with trailing commas, but
+// the data is still parsed correctly and our row-level filters catch those rows
+// anyway. Only surface fatal errors like unclosed quotes that indicate a
+// genuinely unparseable file.
+function parseRows(text: string): { data: Record<string, string>[]; errors: string[] } {
+  const { data, errors } =
+    Papa.parse<Record<string, string>>(text, { header: true, skipEmptyLines: true });
+  return {
+    data,
+    errors: errors
+      .filter(e => e.type !== 'FieldMismatch')
+      .map(e => `CSV parse error: ${e.message}`),
+  };
+}
+
 // Parse a broker CSV into normalised Position objects.
 //
-// skipRows: strip this many lines from the top before passing to papaparse.
-// Use it for broker files that prepend metadata rows before the column header.
-// papaparse's skipEmptyLines handles blank lines within the remaining text.
+// Callers whose files carry metadata rows before the column header must strip
+// them first. papaparse's skipEmptyLines handles blank lines within the text.
 //
 // cashRow: a broker's swept free-cash line (e.g. Schwab's "Cash & Cash
 // Investments") carries a real dollar balance but its label column isn't a
@@ -143,25 +164,10 @@ export function parseCsv(
   csvText: string,
   accountId: string,
   columnMap: ColumnMap,
-  opts?: { skipRows?: number } & RowOpts,
+  opts?: RowOpts,
 ): CsvParseResult {
-  // Normalise line endings before splitting so skipRows works on Windows exports.
-  const normalised = csvText.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  const body = opts?.skipRows
-    ? normalised.split('\n').slice(opts.skipRows).join('\n')
-    : normalised;
-
-  const { data, errors: parseErrors } =
-    Papa.parse<Record<string, string>>(body, { header: true, skipEmptyLines: true });
-
+  const { data, errors } = parseRows(normalizeNewlines(csvText));
   const positions: Position[] = [];
-  // FieldMismatch (TooManyFields / TooFewFields) fires on broker footer/disclaimer
-  // rows and on rows with trailing commas, but the data is still parsed correctly
-  // and our row-level filters catch those rows anyway. Only surface fatal errors
-  // like unclosed quotes that indicate a genuinely unparseable file.
-  const errors: string[] = parseErrors
-    .filter(e => e.type !== 'FieldMismatch')
-    .map(e => `CSV parse error: ${e.message}`);
 
   for (const [i, row] of data.entries()) {
     const built = buildPosition(row, columnMap, accountId, opts);
@@ -191,16 +197,8 @@ export function parseCsvMultiByAccount(
   columns: MultiColumnMap,
   opts?: { preprocess?: (text: string) => string } & RowOpts,
 ): MultiAccountResult {
-  const pre = opts?.preprocess ?? ((t: string) => t.replace(/\r\n/g, '\n').replace(/\r/g, '\n'));
-  const normalised = pre(csvText);
-
-  const { data, errors: parseErrors } = Papa.parse<Record<string, string>>(
-    normalised, { header: true, skipEmptyLines: true },
-  );
-
-  const errors: string[] = parseErrors
-    .filter(e => e.type !== 'FieldMismatch')
-    .map(e => `CSV parse error: ${e.message}`);
+  const pre = opts?.preprocess ?? normalizeNewlines;
+  const { data, errors } = parseRows(pre(csvText));
 
   // Preserve account order of first appearance.
   const discoveredOrder: string[]                = [];

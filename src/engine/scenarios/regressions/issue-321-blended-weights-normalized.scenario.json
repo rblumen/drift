@@ -1,0 +1,28 @@
+{
+  "name": "issue-321-blended-weights-normalized",
+  "description": "Regression #321: a blended fund whose weights sum to 0.95 is normalized to sum to 1, so its classes carry the fund's full value, current weights sum to 1, and an on-target portfolio gets no trades",
+  "principle": 4,
+  "accounts": [
+    { "id": "roth", "name": "Roth IRA", "institution": "Fidelity", "type": "ROTH_IRA" }
+  ],
+  "holdings": [
+    { "accountId": "roth", "ticker": "BLEND", "marketValue": 500000 }
+  ],
+  "decompositions": { "BLEND": { "US_LARGE_CAP": 0.57, "FIXED_INCOME": 0.38 } },
+  "strategy": {
+    "targets": {
+      "US_TOTAL_MARKET": 0.0, "US_LARGE_CAP": 0.6, "DEVELOPED_INTL": 0.0, "EMERGING_INTL": 0.0,
+      "FIXED_INCOME": 0.4, "ALTERNATIVES": 0.0, "CASH": 0.0
+    },
+    "placement": {},
+    "toleranceAbs": 0.05,
+    "toleranceRel": 0.25,
+    "minTradeUsd": 250
+  },
+  "expected": {
+    "trades": [],
+    "currentWeights": { "US_LARGE_CAP": 0.6, "FIXED_INCOME": 0.4, "CASH": 0.0 },
+    "projectedWeights": { "US_LARGE_CAP": 0.6, "FIXED_INCOME": 0.4 },
+    "absentFlags": [{ "kind": "ENGINE_CHECK_FAILED" }]
+  }
+}

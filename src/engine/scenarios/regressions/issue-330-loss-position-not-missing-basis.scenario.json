@@ -1,0 +1,28 @@
+{
+  "name": "issue-330-loss-position-not-missing-basis",
+  "description": "Regression #330: a taxable position whose entered cost basis is above its market value (held at a loss) is not flagged as missing cost basis; one with no basis still is",
+  "principle": 7,
+  "accounts": [
+    { "id": "tax", "name": "Brokerage", "institution": "Schwab", "type": "TAXABLE" }
+  ],
+  "holdings": [
+    { "accountId": "tax", "ticker": "VOO", "marketValue": 60000, "costBasis": 75000 },
+    { "accountId": "tax", "ticker": "BND", "marketValue": 40000 }
+  ],
+  "strategy": {
+    "targets": {
+      "US_TOTAL_MARKET": 0.0, "US_LARGE_CAP": 0.6, "DEVELOPED_INTL": 0.0, "EMERGING_INTL": 0.0,
+      "FIXED_INCOME": 0.4, "ALTERNATIVES": 0.0, "CASH": 0.0
+    },
+    "placement": {},
+    "toleranceAbs": 0.05,
+    "toleranceRel": 0.25,
+    "minTradeUsd": 250,
+    "taxAdjustment": { "enabled": true, "effectiveRateAtRetirement": 0.2, "marginalRateLTCG": 0.15 }
+  },
+  "expected": {
+    "trades": [],
+    "flags": [{ "kind": "MISSING_COST_BASIS", "accountId": "tax", "ticker": "BND" }],
+    "absentFlags": [{ "kind": "MISSING_COST_BASIS", "ticker": "VOO" }, { "kind": "ENGINE_CHECK_FAILED" }]
+  }
+}

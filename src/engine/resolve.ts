@@ -1,6 +1,6 @@
 import type { AssetClass, FundDecomposition, Position, ResolvedTrade, Trade } from './types';
 import type { ClassifyFn } from './classify';
-import { CLASS_HIERARCHY, PARENT_CLASS, isChildClass, synthesizeImplicitDecompositions } from './hierarchy';
+import { CLASS_HIERARCHY, PARENT_CLASS, isChildClass, synthesizeImplicitDecompositions, normalizeDecompositions } from './hierarchy';
 
 // Returns every asset class a ticker can satisfy a trade for, accounting for the
 // hierarchy and explicit decompositions. A ticker covers its whole class *family*:
@@ -73,7 +73,8 @@ export function resolveTradeVehicles(
   // class rather than a single sub-class. Explicit decompositions win; no-ops for
   // portfolios without parent-classified funds. Idempotent when the caller already
   // passed an augmented map (rebalance()'s internal call).
-  decompositions = synthesizeImplicitDecompositions(positions, decompositions, classify);
+  // Weights normalized to sum to 1, as in rebalance() (#321).
+  decompositions = synthesizeImplicitDecompositions(positions, normalizeDecompositions(decompositions), classify);
 
   const resolved: ResolvedTrade[] = [];
 

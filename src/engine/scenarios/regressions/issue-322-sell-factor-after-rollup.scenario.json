@@ -1,0 +1,35 @@
+{
+  "name": "issue-322-sell-factor-after-rollup",
+  "description": "Regression #322: in tax-adjusted mode, a taxable total-market fund held at a gain and targeted by cap class converts its avoidable sells at the fund's own tax factor (0.925 here), not the fallback of 1, so the avoidable amounts add up to the whole 60,000 position",
+  "principle": 7,
+  "accounts": [
+    { "id": "tax", "name": "Brokerage", "institution": "Schwab", "type": "TAXABLE" },
+    { "id": "roth", "name": "Roth IRA", "institution": "Fidelity", "type": "ROTH_IRA" }
+  ],
+  "holdings": [
+    { "accountId": "tax", "ticker": "TOTMKT", "marketValue": 60000, "costBasis": 30000 },
+    { "accountId": "roth", "ticker": "TOTMKT", "marketValue": 80000 },
+    { "accountId": "roth", "ticker": "BOND", "marketValue": 60000 }
+  ],
+  "tickerOverrides": { "TOTMKT": "US_TOTAL_MARKET", "BOND": "FIXED_INCOME" },
+  "strategy": {
+    "targets": {
+      "US_TOTAL_MARKET": 0.0, "US_LARGE_CAP": 0.335, "US_MID_CAP": 0.125, "US_SMALL_CAP": 0.04,
+      "DEVELOPED_INTL": 0.0, "EMERGING_INTL": 0.0, "FIXED_INCOME": 0.5, "ALTERNATIVES": 0.0, "CASH": 0.0
+    },
+    "placement": {},
+    "toleranceAbs": 0.02,
+    "toleranceRel": 0.25,
+    "minTradeUsd": 0,
+    "preferTaxAdvantagedRebalance": false,
+    "taxAdjustment": { "enabled": true, "effectiveRateAtRetirement": 0.2, "marginalRateLTCG": 0.15 }
+  },
+  "expected": {
+    "flags": [
+      { "kind": "TAXABLE_REBALANCE_AVOIDABLE", "accountId": "tax", "assetClass": "US_LARGE_CAP", "amountUsd": 40200 },
+      { "kind": "TAXABLE_REBALANCE_AVOIDABLE", "accountId": "tax", "assetClass": "US_MID_CAP", "amountUsd": 15000 },
+      { "kind": "TAXABLE_REBALANCE_AVOIDABLE", "accountId": "tax", "assetClass": "US_SMALL_CAP", "amountUsd": 4800 }
+    ],
+    "absentFlags": [{ "kind": "ENGINE_CHECK_FAILED" }, { "kind": "PROJECTED_OFF_TARGET" }]
+  }
+}
