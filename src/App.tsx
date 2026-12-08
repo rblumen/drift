@@ -461,15 +461,11 @@ export default function App() {
     );
   }
 
-  const feedbackHref =
-    `https://docs.google.com/forms/d/e/1FAIpQLSdG-V4Zq4X-fwal9ThhM4PQSFSwinrFo8fyWpZLCWu7mGXHlA/viewform?usp=pp_url&entry.715582229=${__COMMIT_SHA__}`;
-
   // Banners relocate directly under the context bar (order: beta, demo,
   // restored, load-error). All dismiss/persistence semantics unchanged — only
   // the mount point moved (#194 stage 2).
   const banners = (
     <AppBanners
-      feedbackHref={feedbackHref}
       betaBannerDismissed={betaBannerDismissed}
       onDismissBeta={dismissBetaBanner}
       isDemoMode={isDemoMode}
@@ -650,7 +646,7 @@ export default function App() {
           )}
         </main>
 
-        <AppFooter feedbackHref={feedbackHref} />
+        <AppFooter />
       </div>
 
       <HowItWorksDrawer open={howItWorksOpen} onClose={() => setHowItWorksOpen(false)} />
