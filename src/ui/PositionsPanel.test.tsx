@@ -324,9 +324,21 @@ describe('PositionsPanel multi-account import: file accounts sharing a target ar
     await choose('Map Joint Two to an account', 'a1');
 
     // The count per target is shown before confirming.
-    expect(container!.textContent).toContain(
-      'Replaces 2 positions in Brokerage with 3. Combines Joint One and Joint Two; holdings with the same ticker are added together.',
+    expect(container!.textContent).toContain('Replaces 2 positions in Brokerage with 3.');
+    // The warning appears as soon as the second account shares the target, and
+    // the import waits for the user to say the combination is meant.
+    const warning = container!.querySelector('[role="alert"]')!;
+    expect(warning.textContent).toContain(
+      'Joint One and Joint Two are both mapped to Brokerage. Their holdings will be combined into that one account',
     );
+    expect(button('Confirm import').disabled).toBe(true);
+    await act(async () => { button('Confirm import').click(); });
+    expect(calls).toHaveLength(0);
+
+    const agree = warning.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    expect(agree.checked).toBe(false);
+    await act(async () => { agree.click(); });
+    expect(button('Confirm import').disabled).toBe(false);
     await act(async () => { button('Confirm import').click(); });
     expect(calls).toHaveLength(1);
     // Before the fix only Joint Two's rows survived.
@@ -345,7 +357,34 @@ describe('PositionsPanel multi-account import: file accounts sharing a target ar
     await choose('Map Joint Two to an account', 'a2');
     expect(container!.textContent).toContain('Replaces 2 positions in Brokerage with 1.');
     expect(container!.textContent).toContain('Replaces 1 position in Roth with 1.');
-    expect(container!.textContent).not.toContain('Combines');
+    expect(container!.textContent).not.toContain('combined');
+    expect(button('Confirm import').disabled).toBe(false);
+  });
+
+  it('asks again when the shared mapping changes after agreeing', async () => {
+    await renderImport();
+    await upload(fidCsv(
+      fidRow('Z91', 'Joint One', 'FZROX', '$2,000.00'),
+      fidRow('Z92', 'Joint Two', 'FZILX', '$300.00'),
+      fidRow('Z93', 'Joint Three', 'FXNAX', '$100.00'),
+    ));
+    await choose('Map Joint One to an account', 'a1');
+    await choose('Map Joint Two to an account', 'a1');
+    const agree = () => container!.querySelector('[role="alert"] input[type="checkbox"]') as HTMLInputElement;
+    await act(async () => { agree().click(); });
+    expect(button('Confirm import').disabled).toBe(false);
+
+    // A third account joins the same target: a different combination.
+    await choose('Map Joint Three to an account', 'a1');
+    expect(container!.textContent).toContain('Joint One, Joint Two and Joint Three are all mapped to Brokerage.');
+    expect(agree().checked).toBe(false);
+    expect(button('Confirm import').disabled).toBe(true);
+
+    // Separating them removes the warning and the block.
+    await choose('Map Joint Two to an account', 'a2');
+    await choose('Map Joint Three to an account', '');
+    expect(container!.querySelector('[role="alert"]')).toBeNull();
+    expect(button('Confirm import').disabled).toBe(false);
   });
 
   it('auto-matches only unambiguous, unshared name matches', async () => {
