@@ -1,0 +1,29 @@
+{
+  "name": "issue-320-parent-and-child-targets",
+  "description": "Regression #320: targets on both fixed income (20%) and munis (10%) are resolved into sub-class targets, so a portfolio already holding that mix is on target and gets no trades (previously about 20,000 of trades that repeated after execution)",
+  "principle": 4,
+  "accounts": [
+    { "id": "tax", "name": "Brokerage", "institution": "Schwab", "type": "TAXABLE" }
+  ],
+  "holdings": [
+    { "accountId": "tax", "ticker": "MUNIF", "marketValue": 10000 },
+    { "accountId": "tax", "ticker": "TBND", "marketValue": 20000 },
+    { "accountId": "tax", "ticker": "LCF", "marketValue": 70000 }
+  ],
+  "tickerOverrides": { "MUNIF": "MUNI_BOND", "TBND": "FIXED_INCOME", "LCF": "US_LARGE_CAP" },
+  "strategy": {
+    "targets": {
+      "US_TOTAL_MARKET": 0.0, "US_LARGE_CAP": 0.7, "DEVELOPED_INTL": 0.0, "EMERGING_INTL": 0.0,
+      "FIXED_INCOME": 0.2, "MUNI_BOND": 0.1, "ALTERNATIVES": 0.0, "CASH": 0.0
+    },
+    "placement": {},
+    "toleranceAbs": 0.05,
+    "toleranceRel": 0.25,
+    "minTradeUsd": 250
+  },
+  "expected": {
+    "trades": [],
+    "currentWeights": { "MUNI_BOND": 0.14, "US_TREASURY": 0.07, "US_CORP_BOND": 0.05, "TIPS": 0.02, "INTL_BOND": 0.02, "US_LARGE_CAP": 0.7 },
+    "absentFlags": [{ "kind": "ENGINE_CHECK_FAILED" }, { "kind": "PROJECTED_OFF_TARGET" }]
+  }
+}

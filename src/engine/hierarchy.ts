@@ -133,6 +133,48 @@ export function synthesizeImplicitDecompositions(
   return augmented ?? decompositions;
 }
 
+/**
+ * Resolve targets set on BOTH a parent and one or more of its children (#320).
+ *
+ * The engine targets each family at one level: the parent (all children 0, and
+ * consolidateParentClasses folds child holdings into it) or the children (parent
+ * 0, and rollup splits parent-level holdings into them by defaultWeights). With
+ * both set, neither applies: consolidation is skipped, a parent-level holding is
+ * still split by default weights, and the same trades come back after they are
+ * executed. The Strategy panel never produces this state, but imports and saved
+ * state can carry it.
+ *
+ * Resolved at the child level: the parent's target is split into its children
+ * by defaultWeights (the split the Strategy panel's expand action starts from)
+ * and added to whatever they already carry, so the family's total is unchanged.
+ * A parent-level holding then rolls up by the same weights, so it matches. Numeric values only;
+ * returns the same object when nothing needs resolving.
+ */
+export function splitMixedParentTargets<T extends Record<string, unknown>>(targets: T): T {
+  let out: Record<string, unknown> | null = null;
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  for (const [parent, group] of Object.entries(CLASS_HIERARCHY)) {
+    const t = out ?? targets;
+    const parentVal = num(t[parent]);
+    if (parentVal <= 0) continue;
+    const { children, defaultWeights } = group!;
+    if (!children.some(c => num(t[c]) > 0)) continue;
+    out ??= { ...targets };
+    let allocated = 0;
+    for (let i = 0; i < children.length; i++) {
+      const c = children[i];
+      // Last child absorbs floating-point remainder so the family total is exact.
+      const share = i === children.length - 1
+        ? parentVal - allocated
+        : parentVal * (defaultWeights[c] ?? 0);
+      allocated += share;
+      out[c] = num(out[c]) + share;
+    }
+    out[parent] = 0;
+  }
+  return (out ?? targets) as T;
+}
+
 /** True when `ac` is a sub-class nested under a parent (e.g. CRYPTO, US_LARGE_CAP). */
 export function isChildClass(ac: AssetClass): boolean {
   return ac in PARENT_CLASS;

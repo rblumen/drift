@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { synthesizeImplicitDecompositions } from './hierarchy';
+import { synthesizeImplicitDecompositions, splitMixedParentTargets } from './hierarchy';
 import { makeClassifier } from './classify';
 import type { Position, FundDecomposition } from './types';
 
@@ -64,5 +64,28 @@ describe('synthesizeImplicitDecompositions (issue #215)', () => {
     const positions: Position[] = [{ accountId: 'a', ticker: 'swtsx', marketValue: 100_000 }];
     const out = synthesizeImplicitDecompositions(positions, {}, classify);
     expect(out.SWTSX).toEqual({ US_TOTAL_MARKET: 1 });
+  });
+});
+
+describe('splitMixedParentTargets (issue #320)', () => {
+  it('moves a parent target into its children when a child is also targeted', () => {
+    const out: Record<string, number> = splitMixedParentTargets({ FIXED_INCOME: 0.2, MUNI_BOND: 0.1, US_LARGE_CAP: 0.7 });
+    expect(out.FIXED_INCOME).toBe(0);
+    expect(out.MUNI_BOND).toBeCloseTo(0.14, 10);
+    expect(out.US_TREASURY).toBeCloseTo(0.07, 10);
+    expect(out.US_CORP_BOND).toBeCloseTo(0.05, 10);
+    expect(out.TIPS).toBeCloseTo(0.02, 10);
+    expect(out.INTL_BOND).toBeCloseTo(0.02, 10);
+    expect(out.US_LARGE_CAP).toBe(0.7);
+    const fi = ['FIXED_INCOME', 'US_TREASURY', 'US_CORP_BOND', 'MUNI_BOND', 'TIPS', 'INTL_BOND']
+      .reduce((s, k) => s + (out[k] ?? 0), 0);
+    expect(fi).toBeCloseTo(0.3, 12);
+  });
+
+  it('returns the same object for parent-only or child-only targets', () => {
+    const parentOnly = { FIXED_INCOME: 0.4, US_LARGE_CAP: 0.6 };
+    const childOnly = { MUNI_BOND: 0.4, US_LARGE_CAP: 0.6 };
+    expect(splitMixedParentTargets(parentOnly)).toBe(parentOnly);
+    expect(splitMixedParentTargets(childOnly)).toBe(childOnly);
   });
 });
