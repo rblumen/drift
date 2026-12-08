@@ -1,6 +1,7 @@
-import type { AssetClass } from './types';
+import type { AssetClass, ClassValues } from './types';
 import { ALL_ASSET_CLASSES } from './types';
 import { CLASS_HIERARCHY } from './hierarchy';
+import { clamp01 } from './utils';
 
 // Defensive classes: FIXED_INCOME + all its hierarchy children + CASH.
 // Derived once at module load so the set stays in sync with the hierarchy
@@ -41,7 +42,7 @@ export const LIVE_ASSET_CLASSES: readonly AssetClass[] = ALL_ASSET_CLASSES.filte
  *  Range [0, 1]. 0 = pure conservative, 1 = pure aggressive.
  *  Stable across split/merge: whether FIXED_INCOME is held at the parent level
  *  or split into US_TREASURY / MUNI_BOND / etc., the defensive total is the same. */
-export function aggressiveness(weights: Record<AssetClass, number>): number {
+export function aggressiveness(weights: ClassValues): number {
   const total = ALL_ASSET_CLASSES.reduce((s, ac) => s + (weights[ac] ?? 0), 0);
   if (total <= 0) return 0;
   const defensive = ALL_ASSET_CLASSES
@@ -59,7 +60,7 @@ export function aggressiveness(weights: Record<AssetClass, number>): number {
  *  ALL_ASSET_CLASSES.length. That keeps the theoretical max — an equal-weighted
  *  spread across every class that can actually coexist in one portfolio — reachable,
  *  so the axis doesn't compress every time a new sub-class is added to the hierarchy. */
-export function diversification(weights: Record<AssetClass, number>): number {
+export function diversification(weights: ClassValues): number {
   const total = ALL_ASSET_CLASSES.reduce((s, ac) => s + (weights[ac] ?? 0), 0);
   if (total <= 0) return 0;
   const hhi = herfindahl(weights);
@@ -71,7 +72,7 @@ export function diversification(weights: Record<AssetClass, number>): number {
 /** Herfindahl-Hirschman index of the weights, normalized by their total:
  *  the sum of squared shares. 1/N for an even N-way split, 1 for a single class,
  *  0 when there is no weight at all. */
-export function herfindahl(weights: Record<AssetClass, number>): number {
+export function herfindahl(weights: ClassValues): number {
   const total = ALL_ASSET_CLASSES.reduce((s, ac) => s + (weights[ac] ?? 0), 0);
   if (total <= 0) return 0;
   let hhi = 0;
@@ -80,8 +81,4 @@ export function herfindahl(weights: Record<AssetClass, number>): number {
     hhi += w * w;
   }
   return hhi;
-}
-
-function clamp01(x: number): number {
-  return x < 0 ? 0 : x > 1 ? 1 : x;
 }

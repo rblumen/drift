@@ -1,4 +1,4 @@
-import type { AssetClass, Strategy, Position, FundDecomposition } from './types';
+import type { AssetClass, Strategy, Position, FundDecomposition, ClassValues, ValuesByAccount } from './types';
 import type { ClassifyFn } from './classify';
 
 export interface ClassGroup {
@@ -234,10 +234,10 @@ export function childrenOf(ac: AssetClass): readonly AssetClass[] {
  */
 export function consolidateParentClasses(
   targets: Strategy['targets'],
-  currentValue: Record<AssetClass, number>,
-  currentValueByAccount: Record<string, Record<AssetClass, number>>,
-  lockedValueByAccount: Record<string, Record<AssetClass, number>>,
-  blendedValueByAccount: Record<string, Record<AssetClass, number>>,
+  currentValue: ClassValues,
+  currentValueByAccount: ValuesByAccount,
+  lockedValueByAccount: ValuesByAccount,
+  blendedValueByAccount: ValuesByAccount,
 ): void {
   for (const [parent, group] of Object.entries(CLASS_HIERARCHY)) {
     const parentAc = parent as AssetClass;

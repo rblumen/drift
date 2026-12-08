@@ -1,6 +1,6 @@
-import type { Account, AccountType, AssetClass, PlacementBucket, PlacementTarget, Strategy, Flag, SpilloverOccupant } from './types';
+import type { Account, AssetClass, PlacementBucket, PlacementTarget, Strategy, Flag, SpilloverOccupant, ClassValues, ValuesByAccount } from './types';
 import { ALL_ASSET_CLASSES } from './types';
-import { accountSatisfiesPlacement, accountSatisfiesTarget } from './placementHierarchy';
+import { accountBucket, accountSatisfiesPlacement, accountSatisfiesTarget, isTaxableAccount, targetTaxTreatment } from './placementHierarchy';
 import { PARENT_CLASS } from './hierarchy';
 import { EPSILON, zeroByClass } from './utils';
 
@@ -21,17 +21,12 @@ const PLACEMENT_TIEBREAK_ORDER: AssetClass[] = [
 const isFixedIncome = (ac: AssetClass): boolean =>
   ac === 'FIXED_INCOME' || PARENT_CLASS[ac] === 'FIXED_INCOME';
 
-export function accountBucket(type: AccountType): PlacementBucket {
-  switch (type) {
-    case 'TAXABLE':       return 'TAXABLE';
-    case 'FIVE_TWENTY_NINE': return 'EDUCATION';
-    default:              return 'TAX_ADVANTAGED';
-  }
-}
+// UI code imports accountBucket from here.
+export { accountBucket };
 
 interface PlacementResult {
   // targetLocation[accountId][assetClass] = target dollar amount
-  targetLocation: Record<string, Record<AssetClass, number>>;
+  targetLocation: ValuesByAccount;
   placementFlags: Flag[];
 }
 
@@ -63,7 +58,7 @@ function distributeConcentrate(
   toPlace: number,
   assetClass: AssetClass,
   remainingCapacity: Record<string, number>,
-  targetLocation: Record<string, Record<AssetClass, number>>,
+  targetLocation: ValuesByAccount,
 ): void {
   // Sort largest-capacity first so the single-account path is taken whenever
   // one account can absorb the entire need.
@@ -89,7 +84,7 @@ function distributeAnywhere(
   toPlace: number,
   assetClass: AssetClass,
   remainingCapacity: Record<string, number>,
-  targetLocation: Record<string, Record<AssetClass, number>>,
+  targetLocation: ValuesByAccount,
   preferFirst?: (a: Account) => boolean,
 ): Map<PlacementBucket, number> {
   const placedByBucket = new Map<PlacementBucket, number>();
@@ -116,14 +111,14 @@ function distributeAnywhere(
 export function greedyPlace(
   accounts: Account[],
   accountCapacities: Record<string, number>,
-  targetValue: Record<AssetClass, number>,
+  targetValue: ClassValues,
   effectiveAllowed: Record<string, Set<AssetClass>>,
   strategy: Strategy,
   spilloverContext?: SpilloverContext,
 ): PlacementResult {
-  const remainingNeed: Record<AssetClass, number> = { ...targetValue };
+  const remainingNeed: ClassValues = { ...targetValue };
   const remainingCapacity: Record<string, number> = { ...accountCapacities };
-  const targetLocation: Record<string, Record<AssetClass, number>> = {};
+  const targetLocation: ValuesByAccount = {};
   const flags: Flag[] = [];
 
   for (const acct of accounts) {
@@ -193,7 +188,7 @@ export function greedyPlace(
   // bucket-preference order below is unchanged.
   const eligibleCapacity = (ac: AssetClass): number =>
     accounts.reduce((s, a) => s + (effectiveAllowed[a.id]?.has(ac) ? (accountCapacities[a.id] ?? 0) : 0), 0);
-  const eligibleCap = Object.fromEntries(ALL_ASSET_CLASSES.map(ac => [ac, eligibleCapacity(ac)])) as Record<AssetClass, number>;
+  const eligibleCap = Object.fromEntries(ALL_ASSET_CLASSES.map(ac => [ac, eligibleCapacity(ac)])) as ClassValues;
 
   // Sort most-constrained classes first, over EVERY asset class — not just the
   // tiebreak list. PLACEMENT_TIEBREAK_ORDER only resolves ties for equal constraint
@@ -347,4 +342,88 @@ export function greedyPlace(
   }
 
   return { targetLocation, placementFlags: flags };
+}
+
+/**
+ * Step 7.7 — Tax-aware sell shaping.
+ *
+ * After greedyPlace and the gap-fill (steps 7–7.5), scan for taxable sells on
+ * TAX_ADVANTAGED-preferred asset classes and redirect them to TA accounts where
+ * possible by performing a 4-way swap of Δ dollars:
+ *
+ *   targetLocation[T][ac] += Δ   T sells Δ less of ac  (keeps the position)
+ *   targetLocation[A][ac] -= Δ   A's ac target shrinks  (A "absorbs" the sell)
+ *   targetLocation[T][Y]  -= Δ   T buys Δ less of Y    (the per-account offset)
+ *   targetLocation[A][Y]  += Δ   A buys Δ more of Y    (restores A's balance)
+ *
+ * Invariants preserved:
+ *   • Σ_ac targetLocation[acct][ac] = freeCapacity[acct]   (per-account net-zero)
+ *   • Σ_acct targetLocation[acct][ac]                       (household class totals)
+ *
+ * Constraints:
+ *   • Δ ≤ targetLocation[A][ac]  → A's target never goes negative
+ *   • Δ ≤ tBuyY                  → T's buy of Y only shrinks, never flips to a sell
+ *   • ac prefers TAX_ADVANTAGED  → don't redirect FIXED_INCOME / CASH sells
+ *   • A must be eligible for both ac and Y
+ */
+export function redirectTaxableSells(
+  accounts: Account[],
+  unlockedCurrent: ValuesByAccount,
+  targetLocation: ValuesByAccount,
+  effectiveAllowed: Record<string, Set<AssetClass>>,
+  strategy: Strategy,
+): void {
+  const taxableAccounts = accounts.filter(isTaxableAccount);
+  const taAccounts      = accounts.filter(a => accountBucket(a.type) === 'TAX_ADVANTAGED');
+
+  for (const T of taxableAccounts) {
+    for (const ac of ALL_ASSET_CLASSES) {
+      // Only redirect sells of classes whose primary home is tax-advantaged. The
+      // preference may be the broad bucket or a specific tier (TAX_DEFERRED / TAX_FREE,
+      // issue #89) — all are sheltered homes, so all are eligible for redirect.
+      const prefTarget = (strategy.placement[ac] ?? ['TAX_ADVANTAGED', 'TAXABLE'])[0];
+      if (targetTaxTreatment(prefTarget, accounts) !== 'TAX_ADVANTAGED') continue;
+
+      let toRedirect = unlockedCurrent[T.id][ac] - targetLocation[T.id][ac];
+      if (toRedirect <= EPSILON) continue; // T is not selling this class
+
+      for (const A of taAccounts) {
+        if (toRedirect <= EPSILON) break;
+        if (!effectiveAllowed[A.id].has(ac)) continue;
+        // Quick pre-check: A must have some ac target to give up.
+        if (targetLocation[A.id][ac] <= EPSILON) continue;
+
+        // Iterate compensating classes Y: T has a net buy of Y and A can hold Y.
+        for (const Y of ALL_ASSET_CLASSES) {
+          if (toRedirect <= EPSILON) break;
+          if (Y === ac) continue;
+
+          // For TAXABLE-preferred classes (e.g. FIXED_INCOME), only allow as Y when
+          // A already has a greedyPlace allocation for Y. That means FI was already
+          // being put in A as a spillover — extending it is acceptable. Creating a
+          // brand-new FI-in-TA position would silently undo the placement intent.
+          const yPrefTarget = (strategy.placement[Y] ?? ['TAX_ADVANTAGED', 'TAXABLE'])[0];
+          if (targetTaxTreatment(yPrefTarget, accounts) !== 'TAX_ADVANTAGED' && targetLocation[A.id][Y] <= EPSILON) continue;
+
+          // Re-read live value — earlier Y iterations may have reduced it.
+          const aAbsorbNow = targetLocation[A.id][ac];
+          if (aAbsorbNow <= EPSILON) break; // A is exhausted for this ac
+
+          const tBuyY = targetLocation[T.id][Y] - unlockedCurrent[T.id][Y];
+          if (tBuyY <= EPSILON) continue; // T has no net buy of Y to use as offset
+          if (!effectiveAllowed[A.id].has(Y)) continue;
+
+          const redirect = Math.min(toRedirect, aAbsorbNow, tBuyY);
+          if (redirect <= EPSILON) continue;
+
+          targetLocation[T.id][ac] += redirect;
+          targetLocation[A.id][ac] -= redirect;
+          targetLocation[T.id][Y]  -= redirect;
+          targetLocation[A.id][Y]  += redirect;
+
+          toRedirect -= redirect;
+        }
+      }
+    }
+  }
 }
