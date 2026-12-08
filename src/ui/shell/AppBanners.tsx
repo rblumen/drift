@@ -3,9 +3,9 @@
 // unreadable save, load error. All state and its persistence stay in App.tsx;
 // this only renders and calls back.
 import { IconX } from '../icons';
+import { FEEDBACK_FORM_URL } from '../site';
 
 interface Props {
-  feedbackHref: string;
   betaBannerDismissed: boolean;
   onDismissBeta: () => void;
   isDemoMode: boolean;
@@ -24,7 +24,7 @@ interface Props {
 }
 
 export function AppBanners({
-  feedbackHref, betaBannerDismissed, onDismissBeta, isDemoMode, onExitDemo,
+  betaBannerDismissed, onDismissBeta, isDemoMode, onExitDemo,
   restoredFromBackup, onDismissRestored, staleTab, onReload, onKeepThisTab,
   unreadableKept, onDownloadUnreadable, onDiscardUnreadable, loadError, onDismissLoadError,
 }: Props) {
@@ -39,7 +39,7 @@ export function AppBanners({
             <span>
               Drift is in early beta — {' '}
               <a
-                href={feedbackHref}
+                href={FEEDBACK_FORM_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-info underline underline-offset-2 hover:text-brand-ink"

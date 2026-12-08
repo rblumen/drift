@@ -81,7 +81,7 @@ interface Props {
   plannedWithdrawal: number;
   reminder: Reminder;
   setReminder: (r: Reminder) => void;
-  onSave?: () => void;
+  onSave: () => void;
 }
 
 // ── Flag strips + banners ───────────────────────────────────────────────────
@@ -753,7 +753,7 @@ interface NextStepsSectionProps {
   plannedWithdrawal: number;
   reminder:          Reminder;
   setReminder:       (r: Reminder) => void;
-  onSave?:           () => void;
+  onSave:            () => void;
 }
 
 function NextStepsSection({
@@ -781,12 +781,10 @@ function NextStepsSection({
               className="inline-flex items-center gap-1.5 bg-brand text-white text-[12.5px] font-semibold px-3.5 py-1.5 rounded-lg hover:bg-brand-ink transition-colors">
               <IconReport size={14} /> Trade report
             </button>
-            {onSave && (
-              <button onClick={onSave}
-                className="inline-flex items-center gap-1.5 border border-line text-muted-1 text-[12.5px] font-medium px-3.5 py-1.5 rounded-lg hover:border-muted-2 transition-colors">
-                <IconDownload size={14} /> Portfolio file
-              </button>
-            )}
+            <button onClick={onSave}
+              className="inline-flex items-center gap-1.5 border border-line text-muted-1 text-[12.5px] font-medium px-3.5 py-1.5 rounded-lg hover:border-muted-2 transition-colors">
+              <IconDownload size={14} /> Portfolio file
+            </button>
           </div>
         </div>
         {/* 02 Execute */}
@@ -1183,12 +1181,10 @@ export function ResultsPanel({
             {hasAllocation && (
               <AllocationViews
                 view={chartView}
-                onViewChange={changeChartView}
                 familyRows={familyRows}
                 subRows={subRows}
                 familyColors={familyColors}
                 total={vizTotal}
-                showHeader={false}
               />
             )}
           </div>

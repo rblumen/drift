@@ -1,5 +1,5 @@
 import { useState, Fragment } from 'react';
-import type { Account, AssetClass, Flag, FundDecomposition, PlacementBucket, Position } from '../engine/types';
+import type { Account, AssetClass, FundDecomposition, PlacementBucket, Position } from '../engine/types';
 import { ALL_ASSET_CLASSES } from '../engine/types';
 import { BUILTIN_CLASS_MAP, makeClassifier } from '../engine/classify';
 import { isChildClass, isParentClass, childrenOf } from '../engine/hierarchy';
@@ -46,7 +46,6 @@ function ClassOptions() {
 interface Props {
   accounts: Account[];
   positions: Position[];
-  flags: Flag[];
   tickerOverrides: Record<string, AssetClass>;
   setTickerOverrides: (o: Record<string, AssetClass>) => void;
   decompositions: Record<string, FundDecomposition>;
@@ -189,7 +188,7 @@ function DecompEditor({
 }
 
 export function ClassifyPanel({
-  accounts, positions, flags,
+  accounts, positions,
   tickerOverrides, setTickerOverrides,
   decompositions, setDecompositions,
 }: Props) {
@@ -220,16 +219,6 @@ export function ClassifyPanel({
     const builtin  = BUILTIN_CLASS_MAP[t];
     const source: Source = override ? 'override' : builtin ? 'builtin' : 'unmapped';
     rows.push({ ticker: t, description: p.description, effective: override ?? builtin ?? null, source });
-  }
-
-  // Include any flagged-unmapped tickers not already in positions (defensive).
-  for (const f of flags) {
-    if (f.kind !== 'UNMAPPED_HOLDING') continue;
-    const t = f.ticker.toUpperCase();
-    if (!seen.has(t)) {
-      seen.add(t);
-      rows.push({ ticker: t, description: undefined, effective: null, source: 'unmapped' });
-    }
   }
 
   const unmapped   = rows.filter(r => r.source === 'unmapped');

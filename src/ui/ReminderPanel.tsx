@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Reminder } from '../ingest/schema';
 import {
   downloadReminderIcs,
@@ -75,14 +75,14 @@ export function ReminderPanel({ reminder, setReminder }: Props) {
     };
   }, [calMenuOpen]);
 
-  const status = useMemo(() => {
+  const status = (() => {
     if (!due) return null;
     const d = daysUntil(now, due);
     if (d < 0)  return { kind: 'overdue'  as const, days: -d };
     if (d === 0) return { kind: 'today'   as const, days: 0  };
     if (d <= 7) return { kind: 'soon'     as const, days: d  };
     return       { kind: 'scheduled' as const, days: d  };
-  }, [due, now]);
+  })();
 
   function handleDateChange(s: string) {
     const ms = fromDateInputValue(s);

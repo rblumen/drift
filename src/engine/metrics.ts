@@ -6,7 +6,7 @@ import { clamp01 } from './utils';
 // Defensive classes: FIXED_INCOME + all its hierarchy children + CASH.
 // Derived once at module load so the set stays in sync with the hierarchy
 // without requiring manual updates when new FI sub-classes are added.
-const FI_CHILDREN = new Set<AssetClass>(CLASS_HIERARCHY['FIXED_INCOME']?.children ?? []);
+const FI_CHILDREN = new Set<AssetClass>(CLASS_HIERARCHY.FIXED_INCOME.children);
 function isDefensive(ac: AssetClass): boolean {
   return ac === 'FIXED_INCOME' || FI_CHILDREN.has(ac) || ac === 'CASH';
 }

@@ -5,6 +5,7 @@ import { DEFAULT_STRATEGY } from './strategy';
 import { rebalance } from './rebalance';
 import { tradeFor, NO_POSITIONS } from './testkit';
 import { zeroByClass } from './utils';
+import { strategySchema } from '../ingest/schema';
 
 // â”€â”€â”€ helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
@@ -275,8 +276,11 @@ describe('Goal 5: 5/25 rule â€” relative tolerance band', () => {
   it('legacy strategy without toleranceRel defaults to 0.25', () => {
     // Same drift as the first test (FI = 7% on a 10% target â†’ 3pp drift). With the
     // default toleranceRel of 0.25 implicit, the relative band (2.5pp) fires.
-    const legacyStrategy = { ...LC90_FI10 };
-    delete (legacyStrategy as { toleranceRel?: number }).toleranceRel;
+    // The default comes from the saved-state schema (#341), so load it through that.
+    const legacy = { ...LC90_FI10 };
+    delete (legacy as { toleranceRel?: number }).toleranceRel;
+    const legacyStrategy = strategySchema.parse(legacy) as Strategy;
+    expect(legacyStrategy.toleranceRel).toBe(0.25);
     const positions: Position[] = [
       { accountId: 'ira', ticker: 'FXAIX', marketValue: 930_000 },
       { accountId: 'tax', ticker: 'MUNY',  marketValue:  70_000 },

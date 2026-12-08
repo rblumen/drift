@@ -92,7 +92,7 @@ export function rollup(
   // invariant in docs/plan-36-asset-class-hierarchy.md.
   for (const [parent, group] of Object.entries(CLASS_HIERARCHY)) {
     const ac = parent as AssetClass;
-    const { children, defaultWeights } = group!;
+    const { children, defaultWeights } = group;
 
     const total = currentValue[ac];
     if (total > 0) {

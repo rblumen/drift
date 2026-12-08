@@ -39,7 +39,10 @@ export interface ClassGroup {
  *   - resolve.ts — coveredClasses() expansion; greenfield buy promotion
  *   - schema.ts  — migrateStrategyTargets() target split on load
  */
-export const CLASS_HIERARCHY: Partial<Record<AssetClass, ClassGroup>> = {
+/** The parent classes — exactly the keys of CLASS_HIERARCHY. */
+export type ParentClass = 'US_TOTAL_MARKET' | 'DEVELOPED_INTL' | 'FIXED_INCOME' | 'ALTERNATIVES';
+
+export const CLASS_HIERARCHY: Record<ParentClass, ClassGroup> = {
   US_TOTAL_MARKET: {
     children: ['US_LARGE_CAP', 'US_MID_CAP', 'US_SMALL_CAP'],
     // Russell index cap weights: Russell 1000 (LC), Russell Midcap (MC), Russell 2000 (SC).
@@ -74,13 +77,18 @@ export const CLASS_HIERARCHY: Partial<Record<AssetClass, ClassGroup>> = {
 // Reverse map: child → parent. Derived from CLASS_HIERARCHY — do not edit by hand.
 export const PARENT_CLASS: Partial<Record<AssetClass, AssetClass>> = Object.fromEntries(
   Object.entries(CLASS_HIERARCHY).flatMap(([parent, group]) =>
-    group!.children.map(child => [child, parent as AssetClass]),
+    group.children.map(child => [child, parent as AssetClass]),
   ),
 ) as Partial<Record<AssetClass, AssetClass>>;
 
 /** True when `ac` is a parent class with declared children (e.g. ALTERNATIVES, US_TOTAL_MARKET). */
 export function isParentClass(ac: AssetClass): boolean {
   return ac in CLASS_HIERARCHY;
+}
+
+/** The hierarchy entry for `ac`, or undefined when `ac` is not a parent class. */
+export function classGroup(ac: AssetClass): ClassGroup | undefined {
+  return (CLASS_HIERARCHY as Partial<Record<AssetClass, ClassGroup>>)[ac];
 }
 
 /**
@@ -187,7 +195,7 @@ export function splitMixedParentTargets<T extends Record<string, unknown>>(targe
     const t = out ?? targets;
     const parentVal = num(t[parent]);
     if (parentVal <= 0) continue;
-    const { children, defaultWeights } = group!;
+    const { children, defaultWeights } = group;
     if (!children.some(c => num(t[c]) > 0)) continue;
     out ??= { ...targets };
     let allocated = 0;
@@ -212,7 +220,7 @@ export function isChildClass(ac: AssetClass): boolean {
 
 /** The children of `ac`, or an empty array when `ac` is not a parent class. */
 export function childrenOf(ac: AssetClass): readonly AssetClass[] {
-  return CLASS_HIERARCHY[ac]?.children ?? [];
+  return classGroup(ac)?.children ?? [];
 }
 
 /**
@@ -241,7 +249,7 @@ export function consolidateParentClasses(
 ): void {
   for (const [parent, group] of Object.entries(CLASS_HIERARCHY)) {
     const parentAc = parent as AssetClass;
-    const { children } = group!;
+    const { children } = group;
 
     // Only consolidate when the user is targeting at the parent level.
     if ((targets[parentAc] ?? 0) === 0) continue;

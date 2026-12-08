@@ -4,7 +4,7 @@
 
 import type { Account, Position, Strategy, AssetClass, Flag, FundDecomposition, Trade, ClassValues, ValuesByAccount } from './types';
 import { ALL_ASSET_CLASSES } from './types';
-import { childrenOf, CLASS_HIERARCHY, PARENT_CLASS } from './hierarchy';
+import { childrenOf, classGroup, PARENT_CLASS } from './hierarchy';
 import { isTaxableAccount } from './placementHierarchy';
 import { EPSILON, decompositionFor, targetTolerance, zeroByClass } from './utils';
 import { correctAccountNets } from './taxAdjust';
@@ -287,7 +287,7 @@ export function effectiveDecomposition(
   const add = (ac: AssetClass, w: number) => { out[ac] = (out[ac] ?? 0) + w; };
   for (const [ac, w] of Object.entries(decomp) as [AssetClass, number][]) {
     if (!w || w <= 0) continue;
-    const group = CLASS_HIERARCHY[ac];
+    const group = classGroup(ac);
     const parent = PARENT_CLASS[ac];
     if (group && !parentTargeted(ac)) {
       for (const child of group.children) add(child, w * (group.defaultWeights[child] ?? 0));
@@ -344,7 +344,7 @@ export function synthesizeCompositeBuys(
   strategy: Strategy,
 ): Flag[] {
   const flags: Flag[] = [];
-  if (strategy.preferCompositeBuys === false || householdValue <= 0) return flags;
+  if (!strategy.preferCompositeBuys || householdValue <= 0) return flags;
 
   interface Fit {
     ticker: string;

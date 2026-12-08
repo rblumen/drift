@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **No more "-$0" or "-0.0%" in amounts and percentages** — a tiny negative that rounds to zero now shows as "$0" / "0.0%" (and a drift that rounds to 0.0 shows as "+0.0"), and a compact amount just under $1M shows as "$1.00M" rather than "$1000.0k" ([#343](https://github.com/rblumen/drift/issues/343)).
+- **Arrow keys move between tabs on the phone layout** — on small screens the tab bar under the header now responds to Left and Right arrow (wrapping at the ends), Home and End, like the desktop sidebar does with Up and Down. Before, only the selected tab could be reached from the keyboard ([#344](https://github.com/rblumen/drift/issues/344)).
 - **Keyboard focus stays inside open dialogs** — in the sign-out and portfolio-sync dialogs and the How it works panel, Tab and Shift+Tab now cycle within the dialog instead of moving to the page behind it, focus moves into the dialog when it opens, and returns to the button that opened it when it closes ([#344](https://github.com/rblumen/drift/issues/344)).
 - **An unreadable saved portfolio is no longer overwritten** — if your last save can't be read (for example it came from a newer version of Drift), a copy is kept aside in this browser and a banner offers to download it, instead of the next autosave replacing it with an empty portfolio ([#323](https://github.com/rblumen/drift/issues/323)).
 - **Two open tabs no longer overwrite each other** — when another tab saves, this tab pauses its autosave and shows a banner to reload the newer version or keep this tab's. Everything stays in your browser ([#332](https://github.com/rblumen/drift/issues/332)).

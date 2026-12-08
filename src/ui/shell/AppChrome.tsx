@@ -2,11 +2,12 @@
 // (#329, moved out of App.tsx unchanged): the mobile header and tab bar, the
 // context bar, and the footer. The desktop rail is WorkflowRail.tsx. These only
 // render and call back; App.tsx owns the state.
-import type { ReactNode } from 'react';
+import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { DriftWordmark } from '../Logo';
 import { FooterPrivacyNote } from '../privacyCopy';
 import { IconX, IconInfo, IconDownload, IconUpload } from '../icons';
 import { AccountMenu } from '../account/AccountMenu';
+import { FEEDBACK_FORM_URL } from '../site';
 
 export type Tab = 'overview' | 'accounts' | 'positions' | 'classify' | 'strategy' | 'results';
 
@@ -85,23 +86,42 @@ export function MobileTabBar({ activeTab, onSelect, unmappedCount, tradeCount }:
   unmappedCount: number;
   tradeCount: number;
 }) {
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  // WAI-ARIA tabs pattern for a horizontal tablist with roving tabindex (#344):
+  // ArrowLeft/Right move to and activate the neighbouring tab (wrapping), Home/End
+  // the first/last. Mirrors the desktop rail, which uses ArrowUp/Down.
+  function handleKeyDown(e: KeyboardEvent, index: number) {
+    let next: number;
+    if (e.key === 'ArrowRight')     next = (index + 1) % TABS.length;
+    else if (e.key === 'ArrowLeft') next = (index - 1 + TABS.length) % TABS.length;
+    else if (e.key === 'Home')      next = 0;
+    else if (e.key === 'End')       next = TABS.length - 1;
+    else return;
+    e.preventDefault();
+    onSelect(TABS[next].id);
+    tabRefs.current[next]?.focus();
+  }
+
   return (
     <nav
       className="md:hidden flex gap-0 overflow-x-auto no-scrollbar bg-white border-b border-line"
       role="tablist"
       aria-label="Workflow sections"
     >
-      {TABS.map((tab) => {
+      {TABS.map((tab, i) => {
         const active = activeTab === tab.id;
         return (
           <button
             key={tab.id}
+            ref={el => { tabRefs.current[i] = el; }}
             role="tab"
             id={`mtab-${tab.id}`}
             aria-selected={active}
             aria-controls={`panel-${tab.id}`}
             tabIndex={active ? 0 : -1}
             onClick={() => onSelect(tab.id)}
+            onKeyDown={e => handleKeyDown(e, i)}
             className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0
               ${active
                 ? tab.id === 'results'
@@ -171,13 +191,13 @@ export function ContextBar({ title, status, value, savedAt, syncBadge }: {
 }
 
 /** App footer: privacy note, feedback link, disclaimer and build version. */
-export function AppFooter({ feedbackHref }: { feedbackHref: string }) {
+export function AppFooter() {
   return (
     <footer className="flex items-center justify-between gap-3 px-6 py-2.5 border-t border-line bg-white font-mono text-[10.5px] text-muted-3 flex-none">
       <span>© {new Date().getFullYear()} Drift · <FooterPrivacyNote /></span>
       <span className="flex items-center gap-4">
         <a
-          href={feedbackHref}
+          href={FEEDBACK_FORM_URL}
           target="_blank"
           rel="noopener noreferrer"
           className="underline underline-offset-2 hover:text-muted-1"

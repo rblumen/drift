@@ -627,7 +627,7 @@ export function rebalance(
   // measure how much taxable selling it *would* have eliminated, then surface that
   // per (account, class) as TAXABLE_REBALANCE_AVOIDABLE — telling the user the
   // capital gains are avoidable if they re-enable the preference.
-  const preferTA = strategy.preferTaxAdvantagedRebalance !== false;
+  const preferTA = strategy.preferTaxAdvantagedRebalance;
   const avoidableSells: { accountId: string; assetClass: AssetClass; amountUsd: number }[] = [];
 
   if (preferTA) {

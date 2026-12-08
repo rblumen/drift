@@ -121,10 +121,9 @@ export default function App() {
   const loadFileRef = useRef<HTMLInputElement>(null);
   const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({} as Record<Tab, HTMLButtonElement | null>);
 
-  /** WAI-ARIA tabs pattern with roving tabindex — only the active tab is
-   *  tabbable. Both orientations are handled so the same routine drives the
-   *  vertical desktop rail (ArrowUp/Down) and the horizontal mobile tab bar
-   *  (ArrowLeft/Right); Home/End and wrap apply to both. */
+  /** WAI-ARIA tabs pattern with roving tabindex for the desktop rail — only the
+   *  active tab is tabbable; arrows (either orientation), Home/End and wrap. The
+   *  mobile tab bar (MobileTabBar) handles its own keys. */
   function handleTabKeyDown(e: React.KeyboardEvent, index: number) {
     let next = index;
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown')     next = (index + 1) % TABS.length;
@@ -461,15 +460,11 @@ export default function App() {
     );
   }
 
-  const feedbackHref =
-    `https://docs.google.com/forms/d/e/1FAIpQLSdG-V4Zq4X-fwal9ThhM4PQSFSwinrFo8fyWpZLCWu7mGXHlA/viewform?usp=pp_url&entry.715582229=${__COMMIT_SHA__}`;
-
   // Banners relocate directly under the context bar (order: beta, demo,
   // restored, load-error). All dismiss/persistence semantics unchanged — only
   // the mount point moved (#194 stage 2).
   const banners = (
     <AppBanners
-      feedbackHref={feedbackHref}
       betaBannerDismissed={betaBannerDismissed}
       onDismissBeta={dismissBetaBanner}
       isDemoMode={isDemoMode}
@@ -609,7 +604,6 @@ export default function App() {
             <ClassifyPanel
               accounts={accounts}
               positions={enginePositions}
-              flags={result.flags}
               tickerOverrides={tickerOverrides}
               setTickerOverrides={setTickerOverrides}
               decompositions={decompositions}
@@ -650,7 +644,7 @@ export default function App() {
           )}
         </main>
 
-        <AppFooter feedbackHref={feedbackHref} />
+        <AppFooter />
       </div>
 
       <HowItWorksDrawer open={howItWorksOpen} onClose={() => setHowItWorksOpen(false)} />
