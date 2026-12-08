@@ -604,7 +604,6 @@ export default function App() {
             <ClassifyPanel
               accounts={accounts}
               positions={enginePositions}
-              flags={result.flags}
               tickerOverrides={tickerOverrides}
               setTickerOverrides={setTickerOverrides}
               decompositions={decompositions}

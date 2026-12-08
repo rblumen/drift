@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import type { Strategy, Account, AssetClass } from '../engine/types';
 import { DEFAULT_STRATEGY } from '../engine/strategy';
-import { CLASS_HIERARCHY, childrenOf } from '../engine/hierarchy';
+import { classGroup, childrenOf } from '../engine/hierarchy';
 import { HelpBox, HelpDef, HelpSection } from './HelpBox';
 import { parsePct, parseUsd } from './parseInput';
 import { targetSumOk } from '../ingest/schema';
@@ -141,7 +141,7 @@ export function StrategyPanel({ strategy, setStrategy, accounts, currentWeights,
   }
 
   function handleResetSplit(parent: AssetClass) {
-    const newSplit = { ...CLASS_HIERARCHY[parent]!.defaultWeights };
+    const newSplit = { ...classGroup(parent)!.defaultWeights };
     setSplits(prev => ({ ...prev, [parent]: newSplit }));
     const total = parsePct(composites[parent], 0);
     const nextWeights = { ...weights, ...splitComposite(parent, total, newSplit) };
@@ -153,7 +153,7 @@ export function StrategyPanel({ strategy, setStrategy, accounts, currentWeights,
   // default proportions, then surface the (linked) sub-class rows.
   function handleExpand(parent: AssetClass) {
     const parentVal = parsePct(weights[parent], 0);
-    const split = { ...CLASS_HIERARCHY[parent]!.defaultWeights };
+    const split = { ...classGroup(parent)!.defaultWeights };
     const nextWeights = { ...weights, [parent]: '0.0', ...splitComposite(parent, parentVal, split) };
     const nextExpanded = { ...expanded, [parent]: true };
     setSplits(prev => ({ ...prev, [parent]: split }));

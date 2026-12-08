@@ -11,7 +11,7 @@ import { RadarChart } from './RadarChart';
 import type { RadarDatum } from './RadarChart';
 import { BulletBars } from './BulletBars';
 import type { BulletDatum } from './BulletBars';
-import { AllocationViews } from './AllocationViews';
+import { AllocationViews, ChartToggle } from './AllocationViews';
 import type { ChartView } from './AllocationViews';
 import { mount, container } from '../testkit/render';
 
@@ -123,18 +123,21 @@ describe('BulletBars (issue #98)', () => {
 // compact dollar amounts shown alongside the percentages.
 const HARNESS_TOTAL = 1_000_000;
 
-// A stateful harness so clicking a toggle button actually swaps the view.
+// A stateful harness so clicking a toggle button actually swaps the view. The
+// toggle sits beside the views, as ResultsPanel hosts it in its card header.
 function Harness({ initial = 'radar' as ChartView }) {
   const [view, setView] = useState<ChartView>(initial);
   return (
-    <AllocationViews
-      view={view}
-      onViewChange={setView}
-      familyRows={FAMILY}
-      subRows={SUB}
-      familyColors={['#082855', '#0d3e7a', '#1a5fa0', '#2e72b4', '#e8600a']}
-      total={HARNESS_TOTAL}
-    />
+    <>
+      <ChartToggle view={view} onViewChange={setView} />
+      <AllocationViews
+        view={view}
+        familyRows={FAMILY}
+        subRows={SUB}
+        familyColors={['#082855', '#0d3e7a', '#1a5fa0', '#2e72b4', '#e8600a']}
+        total={HARNESS_TOTAL}
+      />
+    </>
   );
 }
 

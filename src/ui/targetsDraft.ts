@@ -9,7 +9,7 @@
 
 import type { AssetClass } from '../engine/types';
 import { ALL_ASSET_CLASSES } from '../engine/types';
-import { CLASS_HIERARCHY, PARENT_CLASS, isParentClass, isChildClass, childrenOf } from '../engine/hierarchy';
+import { CLASS_HIERARCHY, PARENT_CLASS, classGroup, isParentClass, isChildClass, childrenOf } from '../engine/hierarchy';
 import { parsePct } from './parseInput';
 
 /** Parent classes (US_TOTAL_MARKET, ALTERNATIVES, …), keyed in CLASS_HIERARCHY. */
@@ -26,7 +26,7 @@ export type Split = Record<string, number>;
 export function deriveSplit(parent: AssetClass, vals: Record<string, number>): Split {
   const children = childrenOf(parent);
   const total = children.reduce((s, c) => s + (vals[c] || 0), 0);
-  if (total < 0.001) return { ...CLASS_HIERARCHY[parent]!.defaultWeights };
+  if (total < 0.001) return { ...classGroup(parent)!.defaultWeights };
   return Object.fromEntries(children.map(c => [c, (vals[c] || 0) / total]));
 }
 
@@ -50,7 +50,7 @@ export function splitComposite(parent: AssetClass, totalPct: number, split: Spli
 
 /** True when the split matches the parent's declared default weights (within rounding). */
 export function isDefaultSplit(parent: AssetClass, split: Split): boolean {
-  const def = CLASS_HIERARCHY[parent]!.defaultWeights;
+  const def = classGroup(parent)!.defaultWeights;
   return childrenOf(parent).every(c => Math.abs((split[c] ?? 0) - (def[c] ?? 0)) < 0.005);
 }
 

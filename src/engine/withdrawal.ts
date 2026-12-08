@@ -22,7 +22,7 @@ const WITHDRAWAL_PRIORITY_SEED: Record<AccountType, number> = {
 };
 
 export function defaultWithdrawalPriority(type: AccountType): number {
-  return WITHDRAWAL_PRIORITY_SEED[type] ?? 60;
+  return WITHDRAWAL_PRIORITY_SEED[type];
 }
 
 export function withdrawalPriorityOf(a: Account): number {

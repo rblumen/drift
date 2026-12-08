@@ -12,8 +12,8 @@
 import type { AssetClass, PlacementTarget, Strategy } from './types';
 
 // Single source of truth for asset-location defaults (issues #89, #119). The ingest
-// schema (src/ingest/schema.ts) re-exports this as DEFAULT_PLACEMENT so the migration
-// backfill and the default strategy can never drift apart. High-growth sleeves prefer
+// schema (src/ingest/schema.ts) backfills old saves from this same object, so the
+// migration and the default strategy can never drift apart. High-growth sleeves prefer
 // tax-free (Roth/HSA), spilling to tax-deferred then taxable; ordinary-income bond
 // sleeves prefer tax-deferred (Traditional/401k); munis stay taxable. These are
 // *starting points* — the migration in migrateStrategyTargets only backfills classes a

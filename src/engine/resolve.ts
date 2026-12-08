@@ -1,6 +1,6 @@
 import type { AssetClass, FundDecomposition, Position, ResolvedTrade, Trade } from './types';
 import type { ClassifyFn } from './classify';
-import { CLASS_HIERARCHY, PARENT_CLASS, isChildClass, synthesizeImplicitDecompositions, normalizeDecompositions } from './hierarchy';
+import { classGroup, PARENT_CLASS, isChildClass, synthesizeImplicitDecompositions, normalizeDecompositions } from './hierarchy';
 import { decompositionFor } from './utils';
 
 // Returns every asset class a ticker can satisfy a trade for, accounting for the
@@ -24,7 +24,7 @@ function coveredClasses(
   // satisfies a parent-level trade, in either direction.
   const addFamily = (ac: AssetClass) => {
     fam.add(ac);
-    for (const child of CLASS_HIERARCHY[ac]?.children ?? []) fam.add(child);
+    for (const child of classGroup(ac)?.children ?? []) fam.add(child);
     const parent = PARENT_CLASS[ac];
     if (parent) fam.add(parent);
   };
@@ -220,7 +220,7 @@ function promoteGreenfieldBuys(
 
   const result: Trade[] = [...nonBuys, ...noParent];
   for (const [parent, group] of byParent) {
-    const siblings = CLASS_HIERARCHY[parent]!.children;
+    const siblings = classGroup(parent)!.children;
     // Promote only when (a) ALL siblings are unresolved — the user has no
     // sub-class holdings — AND (b) the strategy targets the parent class, not
     // the children individually. When child-level targets are set (e.g.
