@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import type { Strategy, Account, AssetClass, PlacementTarget } from '../engine/types';
 import { ALL_ASSET_CLASSES } from '../engine/types';
 import { DEFAULT_STRATEGY } from '../engine/strategy';
+import { aggressiveness, diversification, herfindahl } from '../engine/metrics';
 import { CLASS_HIERARCHY, PARENT_CLASS, isParentClass, isChildClass, childrenOf } from '../engine/hierarchy';
 import { accountTarget, isAccountTarget, accountIdOf, descendantAccountTypes } from '../engine/placementHierarchy';
 import { AC_COLOR, AC_LABEL, BUCKET_LABEL, fmtPct } from './fmt';
@@ -595,14 +596,14 @@ export function StrategyPanel({ strategy, setStrategy, accounts, currentWeights,
     color:  AC_COLOR[ac],
   }));
 
-  // Risk-profile score: growth assets vs defensive, derived from live weights.
-  // Defensive = FIXED_INCOME + all its hierarchy sub-classes + CASH.
-  // Growth = everything else (equities, alternatives, real estate, intl sub-regions).
-  // Derived from the hierarchy so toggling split/merge never changes the reading.
-  const FI_FAMILY = new Set<AssetClass>(['FIXED_INCOME', ...childrenOf('FIXED_INCOME')]);
-  const growthPct    = ALL_ASSET_CLASSES
-    .filter(ac => !FI_FAMILY.has(ac) && ac !== 'CASH')
-    .reduce((s, ac) => s + (parsePct(weights[ac], 0)), 0);
+  // Risk and concentration scores come from engine/metrics.ts (#334), applied to
+  // the targets these inputs would save (collapsed parents and expanded children
+  // only, so hidden values never count).
+  const draftTargets = buildTargets(weights, expanded);
+
+  // Risk-profile score: growth share vs defensive (FIXED_INCOME + its sub-classes
+  // + CASH), as a share of the weights entered.
+  const growthPct    = aggressiveness(draftTargets) * 100;
   const defensivePct = Math.max(0, 100 - growthPct);
 
   const { label: riskLabel, color: riskColor } = ((): { label: string; color: string } => {
@@ -614,17 +615,11 @@ export function StrategyPanel({ strategy, setStrategy, accounts, currentWeights,
     return               { label: 'Very Aggressive',             color: 'text-danger'     };
   })();
 
-  // Diversification score via Herfindahl-Hirschman Index (sum of squared weights).
-  // HHI = 1/N for a perfectly equal N-way split; HHI = 1.0 for a single holding.
-  const hhi = ALL_ASSET_CLASSES.reduce((s, ac) => {
-    const w = (parsePct(weights[ac], 0)) / 100;
-    return s + w * w;
-  }, 0);
-  // Gauge position: 0 = equal-weight across all leaf classes (HHI ≈ 1/N), 100 = all in one.
-  const nLeaves = Math.max(effectiveLeaves.length, 2);
-  const concentrationScore = Math.round(
-    Math.max(0, Math.min(100, (hhi - 1 / nLeaves) / (1 - 1 / nLeaves) * 100)),
-  );
+  // Concentration: the Herfindahl index labels it; the gauge sits at the engine's
+  // diversification score (0 = even across every class that can coexist, 1 = one class).
+  const hhi = herfindahl(draftTargets);
+  const concentrationScore = Math.round((1 - diversification(draftTargets)) * 100);
+  const nLeaves = effectiveLeaves.length;
   const activeClasses = effectiveLeaves.filter(ac => (parsePct(weights[ac], 0)) >= 0.5).length;
   const maxWeight     = Math.max(...effectiveLeaves.map(ac => parsePct(weights[ac], 0)));
 

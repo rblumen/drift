@@ -878,29 +878,16 @@ export function ResultsPanel({
 
   // ── Summary strip metrics (#194 3e) ─────────────────────────────────────────
   // Turnover: total absolute trade dollars ÷ household value — the fraction of
-  // the portfolio churned by this rebalance. Drift today/after: the largest
-  // |weight − target| across leaf classes, before and after trades. "Out of
-  // band" counts leaf classes NOT flagged WITHIN_TOLERANCE (the engine's own
-  // in-band determination), so the caption matches the engine, not a re-derived
-  // threshold here.
+  // the portfolio churned by this rebalance. Drift today/after and the out-of-band
+  // count come from the engine's driftSummary — the same figures the Overview
+  // shows, so the two screens cannot disagree (#326).
   const tradeCount   = resolvedTrades.length;
   const acctsTraded  = new Set(resolvedTrades.map(t => t.accountId)).size;
   const { usd: turnoverUsd, pct: turnoverPct } = computeTurnover(resolvedTrades, householdValue);
 
-  const inBandClasses = new Set(
-    flags.filter((f): f is Extract<Flag, { kind: 'WITHIN_TOLERANCE' }> => f.kind === 'WITHIN_TOLERANCE')
-      .map(f => f.assetClass),
-  );
-  const leafDrift = (weights: Record<AssetClass, number>) =>
-    ALL_ASSET_CLASSES
-      .filter(ac => !isParentClass(ac))
-      .filter(ac => (weights[ac] ?? 0) > 5e-4 || (targetWeights[ac] ?? 0) > 5e-4)
-      .map(ac => ({ ac, drift: Math.abs((weights[ac] ?? 0) - (targetWeights[ac] ?? 0)) }));
-  const curDrift  = leafDrift(currentWeights);
-  const projDrift = leafDrift(projectedWeights);
-  const driftTodayMax = curDrift.reduce((m, d) => Math.max(m, d.drift), 0);
-  const driftAfterMax = projDrift.reduce((m, d) => Math.max(m, d.drift), 0);
-  const outOfBandToday = curDrift.filter(d => !inBandClasses.has(d.ac) && d.drift > 5e-4).length;
+  const {
+    maxDrift: driftTodayMax, maxProjectedDrift: driftAfterMax, outOfBandCount: outOfBandToday,
+  } = result.driftSummary;
   const stillOffTarget = flags.some(f => f.kind === 'PROJECTED_OFF_TARGET');
 
   if (householdValue === 0) {
