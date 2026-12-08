@@ -1,6 +1,6 @@
 import type { Account, AccountType, AssetClass, PlacementBucket, PlacementTarget, Strategy, Flag, SpilloverOccupant } from './types';
 import { ALL_ASSET_CLASSES } from './types';
-import { accountSatisfiesPlacement, accountSatisfiesTarget } from './placementHierarchy';
+import { accountSatisfiesPlacement, accountSatisfiesTarget, targetTaxTreatment } from './placementHierarchy';
 import { PARENT_CLASS } from './hierarchy';
 import { EPSILON, zeroByClass } from './utils';
 
@@ -347,4 +347,88 @@ export function greedyPlace(
   }
 
   return { targetLocation, placementFlags: flags };
+}
+
+/**
+ * Step 7.7 — Tax-aware sell shaping.
+ *
+ * After greedyPlace and the gap-fill (steps 7–7.5), scan for taxable sells on
+ * TAX_ADVANTAGED-preferred asset classes and redirect them to TA accounts where
+ * possible by performing a 4-way swap of Δ dollars:
+ *
+ *   targetLocation[T][ac] += Δ   T sells Δ less of ac  (keeps the position)
+ *   targetLocation[A][ac] -= Δ   A's ac target shrinks  (A "absorbs" the sell)
+ *   targetLocation[T][Y]  -= Δ   T buys Δ less of Y    (the per-account offset)
+ *   targetLocation[A][Y]  += Δ   A buys Δ more of Y    (restores A's balance)
+ *
+ * Invariants preserved:
+ *   • Σ_ac targetLocation[acct][ac] = freeCapacity[acct]   (per-account net-zero)
+ *   • Σ_acct targetLocation[acct][ac]                       (household class totals)
+ *
+ * Constraints:
+ *   • Δ ≤ targetLocation[A][ac]  → A's target never goes negative
+ *   • Δ ≤ tBuyY                  → T's buy of Y only shrinks, never flips to a sell
+ *   • ac prefers TAX_ADVANTAGED  → don't redirect FIXED_INCOME / CASH sells
+ *   • A must be eligible for both ac and Y
+ */
+export function redirectTaxableSells(
+  accounts: Account[],
+  unlockedCurrent: Record<string, Record<AssetClass, number>>,
+  targetLocation: Record<string, Record<AssetClass, number>>,
+  effectiveAllowed: Record<string, Set<AssetClass>>,
+  strategy: Strategy,
+): void {
+  const taxableAccounts = accounts.filter(a => accountBucket(a.type) === 'TAXABLE');
+  const taAccounts      = accounts.filter(a => accountBucket(a.type) === 'TAX_ADVANTAGED');
+
+  for (const T of taxableAccounts) {
+    for (const ac of ALL_ASSET_CLASSES) {
+      // Only redirect sells of classes whose primary home is tax-advantaged. The
+      // preference may be the broad bucket or a specific tier (TAX_DEFERRED / TAX_FREE,
+      // issue #89) — all are sheltered homes, so all are eligible for redirect.
+      const prefTarget = (strategy.placement[ac] ?? ['TAX_ADVANTAGED', 'TAXABLE'])[0];
+      if (targetTaxTreatment(prefTarget, accounts) !== 'TAX_ADVANTAGED') continue;
+
+      let toRedirect = unlockedCurrent[T.id][ac] - targetLocation[T.id][ac];
+      if (toRedirect <= EPSILON) continue; // T is not selling this class
+
+      for (const A of taAccounts) {
+        if (toRedirect <= EPSILON) break;
+        if (!effectiveAllowed[A.id].has(ac)) continue;
+        // Quick pre-check: A must have some ac target to give up.
+        if (targetLocation[A.id][ac] <= EPSILON) continue;
+
+        // Iterate compensating classes Y: T has a net buy of Y and A can hold Y.
+        for (const Y of ALL_ASSET_CLASSES) {
+          if (toRedirect <= EPSILON) break;
+          if (Y === ac) continue;
+
+          // For TAXABLE-preferred classes (e.g. FIXED_INCOME), only allow as Y when
+          // A already has a greedyPlace allocation for Y. That means FI was already
+          // being put in A as a spillover — extending it is acceptable. Creating a
+          // brand-new FI-in-TA position would silently undo the placement intent.
+          const yPrefTarget = (strategy.placement[Y] ?? ['TAX_ADVANTAGED', 'TAXABLE'])[0];
+          if (targetTaxTreatment(yPrefTarget, accounts) !== 'TAX_ADVANTAGED' && targetLocation[A.id][Y] <= EPSILON) continue;
+
+          // Re-read live value — earlier Y iterations may have reduced it.
+          const aAbsorbNow = targetLocation[A.id][ac];
+          if (aAbsorbNow <= EPSILON) break; // A is exhausted for this ac
+
+          const tBuyY = targetLocation[T.id][Y] - unlockedCurrent[T.id][Y];
+          if (tBuyY <= EPSILON) continue; // T has no net buy of Y to use as offset
+          if (!effectiveAllowed[A.id].has(Y)) continue;
+
+          const redirect = Math.min(toRedirect, aAbsorbNow, tBuyY);
+          if (redirect <= EPSILON) continue;
+
+          targetLocation[T.id][ac] += redirect;
+          targetLocation[A.id][ac] -= redirect;
+          targetLocation[T.id][Y]  -= redirect;
+          targetLocation[A.id][Y]  += redirect;
+
+          toRedirect -= redirect;
+        }
+      }
+    }
+  }
 }
