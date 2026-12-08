@@ -19,6 +19,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { btnDanger, btnGhost } from '../buttons';
+import { Modal } from '../Modal';
 import { signOut } from '../../sync/session';
 import { clearLocalPortfolio, saveBeforeSignOut } from '../../sync/localData';
 
@@ -64,14 +65,6 @@ export function SignOutDialog({ open, onClose, everywhere = false }: Props) {
 
   const asking = open && phase !== 'signing-out';
 
-  useEffect(() => {
-    if (!asking) return;
-    cancelRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); } };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [asking, onClose]);
-
   if (!open) return null;
 
   if (!asking) {
@@ -87,42 +80,32 @@ export function SignOutDialog({ open, onClose, everywhere = false }: Props) {
 
   const unsynced = phase === 'confirm-unsynced';
   return (
-    <>
-      <div aria-hidden="true" onClick={onClose} className="fixed inset-0 z-40 bg-[rgba(17,22,29,0.34)]" />
-      <div className="fixed inset-0 z-50 flex items-center justify-center px-4" onClick={onClose}>
-        <div
-          role="alertdialog"
-          aria-modal="true"
-          aria-labelledby="signout-title"
-          aria-describedby="signout-desc"
-          onClick={e => e.stopPropagation()}
-          className="w-full max-w-md bg-white rounded-[14px] shadow-[0_16px_40px_-16px_rgba(8,40,85,0.25)]"
-        >
-          <div className="px-5 pt-[18px] pb-1.5">
-            <h2 id="signout-title" className="font-semibold text-[15px] tracking-[-0.01em] text-brand-ink">
-              {unsynced ? 'Sign out and lose recent changes?' : "Couldn't sign out"}
-            </h2>
-            <div id="signout-desc" className="text-[13px] text-muted-1 leading-[1.55] mt-1.5">
-              {unsynced ? (
-                <p>
-                  Drift couldn't save your latest changes to your account. You may be offline, or
-                  another device changed the portfolio too. Signing out now removes those changes from
-                  this browser. To keep them, cancel and try again once Drift shows they're saved, or
-                  download the portfolio first.
-                </p>
-              ) : (
-                <p role="alert">Check your connection and try again.</p>
-              )}
-            </div>
-          </div>
-          <div className="flex flex-wrap justify-end gap-2 px-5 pb-4 pt-3.5">
-            <button ref={cancelRef} className={btnGhost} onClick={onClose}>Cancel</button>
-            <button className={unsynced ? btnDanger : btnGhost} onClick={finish}>
-              {unsynced ? (everywhere ? 'Sign out everywhere anyway' : 'Sign out anyway') : 'Try again'}
-            </button>
-          </div>
-        </div>
-      </div>
-    </>
+    <Modal
+      role="alertdialog"
+      titleId="signout-title"
+      title={unsynced ? 'Sign out and lose recent changes?' : "Couldn't sign out"}
+      descriptionId="signout-desc"
+      onClose={onClose}
+      initialFocus={cancelRef}
+      actions={
+        <>
+          <button ref={cancelRef} className={btnGhost} onClick={onClose}>Cancel</button>
+          <button className={unsynced ? btnDanger : btnGhost} onClick={finish}>
+            {unsynced ? (everywhere ? 'Sign out everywhere anyway' : 'Sign out anyway') : 'Try again'}
+          </button>
+        </>
+      }
+    >
+      {unsynced ? (
+        <p>
+          Drift couldn't save your latest changes to your account. You may be offline, or
+          another device changed the portfolio too. Signing out now removes those changes from
+          this browser. To keep them, cancel and try again once Drift shows they're saved, or
+          download the portfolio first.
+        </p>
+      ) : (
+        <p role="alert">Check your connection and try again.</p>
+      )}
+    </Modal>
   );
 }
