@@ -11,6 +11,7 @@
  */
 
 import { DRIFT_URL } from './site';
+import { localIsoDate } from './dates';
 export { DRIFT_URL };
 
 const APP_NAME = 'Drift Rebalancer';
@@ -136,12 +137,7 @@ function nextDay(d: Date): Date {
 }
 
 /** ISO local date string `YYYY-MM-DD` (no time component). */
-function fmtIsoDate(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
+const fmtIsoDate = localIsoDate;
 
 /** Google Calendar event-create URL.
  *  Docs: https://support.google.com/calendar/answer/41207 (action=TEMPLATE). */

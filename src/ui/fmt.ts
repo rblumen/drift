@@ -1,11 +1,23 @@
 // Display formatting helpers — all rounding happens here, never in the engine.
 
+// Sign and unit always follow the ROUNDED value (#343): a value that rounds to
+// zero shows no minus ("$0", not "-$0"; "0.0%", not "-0.0%"), and a value that
+// rounds up to the next unit's threshold takes that unit ("$1.00M", not "$1000.0k").
+
+/** Drop a leading "-" from a formatted number whose digits are all zero, i.e. a
+ *  small negative that rounded to zero. */
+function noNegativeZero(s: string): string {
+  return s.startsWith('-') && !/[1-9]/.test(s) ? s.slice(1) : s;
+}
+
 export function fmtUsd(n: number): string {
-  return n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  return noNegativeZero(
+    n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }),
+  );
 }
 
 export function fmtUsdCents(n: number): string {
-  return n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+  return noNegativeZero(n.toLocaleString('en-US', { style: 'currency', currency: 'USD' }));
 }
 
 // Compact USD for dense contexts (household allocation table, chart legends —
@@ -14,23 +26,54 @@ export function fmtUsdCents(n: number): string {
 // (matching fmtUsd's convention), never the unicode minus fmtDelta uses.
 // Display-only rounding — never round the stored value (CLAUDE.md).
 export function fmtUsdCompact(n: number): string {
-  const sign = n < 0 ? '-' : '';
   const abs = Math.abs(n);
-  if (abs >= 1_000_000) {
-    return `${sign}$${(abs / 1_000_000).toFixed(2)}M`;
+  const thousands = (abs / 1_000).toFixed(1);
+  let body: string;
+  if (abs >= 1_000_000 || Number(thousands) >= 1_000) {
+    body = `$${(abs / 1_000_000).toFixed(2)}M`;
+  } else if (Math.round(abs) >= 1_000) {
+    body = `$${thousands}k`;
+  } else {
+    body = `$${Math.round(abs)}`;
   }
-  if (abs >= 1_000) {
-    return `${sign}$${(abs / 1_000).toFixed(1)}k`;
-  }
-  return `${sign}$${Math.round(abs)}`;
+  return noNegativeZero(`${n < 0 ? '-' : ''}${body}`);
 }
 
 export function fmtPct(n: number, decimals = 1): string {
-  return (n * 100).toFixed(decimals) + '%';
+  return noNegativeZero((n * 100).toFixed(decimals)) + '%';
+}
+
+/** A value already in percent units (0–100), e.g. a weights sum typed as
+ *  percentages: `pct.toFixed(decimals) + '%'`. Use fmtPct for fractions. */
+export function fmtPctValue(pct: number, decimals = 1): string {
+  return noNegativeZero(pct.toFixed(decimals)) + '%';
+}
+
+/** Per-share price: "$" and two decimals, no thousands grouping (dense
+ *  positions-table cells). */
+export function fmtPrice(n: number): string {
+  return `$${n.toFixed(2)}`;
+}
+
+/**
+ * Signed drift label in percentage points, one decimal: "▲ +1.2", "▼−0.4".
+ * `drift` is a fraction (current − target). The caller decides `neutral`
+ * (its own dead-band) — a neutral drift gets no arrow. `gap` puts a space
+ * between the arrow and the sign: 'always' (even with no arrow), 'arrow'
+ * (only when there is an arrow) or 'none'.
+ */
+export function fmtDriftPp(drift: number, neutral: boolean, gap: 'always' | 'arrow' | 'none'): string {
+  const shown = Math.abs(drift * 100).toFixed(1);
+  // A drift that rounds to 0.0 reads as "+0.0" (and ▲), never "−0.0".
+  const up = drift >= 0 || Number(shown) === 0;
+  const arrow = neutral ? '' : up ? '▲' : '▼';
+  const space = gap === 'always' || (gap === 'arrow' && arrow) ? ' ' : '';
+  return `${arrow}${space}${up ? '+' : '−'}${shown}`;
 }
 
 export function fmtDelta(n: number): string {
-  return (n >= 0 ? '+' : '−') + fmtUsd(Math.abs(n));
+  const shown = fmtUsd(Math.abs(n));
+  return (n >= 0 || shown === '$0' ? '+' : '−') + shown;
 }
 
 export function fmtShares(deltaUsd: number, price: number | undefined): string | null {

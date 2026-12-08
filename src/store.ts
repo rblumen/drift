@@ -352,20 +352,31 @@ export async function loadJson(
 
 // ─── Convenience state builder ────────────────────────────────────────────────
 
-/** Assemble an AppState object from the individual state slices. */
-export function buildState(
-  accounts:        Account[],
-  positions:       Position[],
-  strategy:        Strategy,
-  tickerOverrides: Record<string, AssetClass>,
-  decompositions:  Record<string, FundDecomposition> = {},
-  freeCash:        number = 0,
-  plannedWithdrawal: number = 0,
-  reminder:        Reminder = {},
-  people:          Person[] = [],
-  linkedPositionOverrides: Record<string, LinkedPositionOverride> = {},
-  linking?: AppState['linking'],
-): AppState {
+/** The parts buildState takes: the four required fields, the rest optional. */
+export interface StateParts {
+  accounts:        Account[];
+  positions:       Position[];
+  strategy:        Strategy;
+  tickerOverrides: Record<string, AssetClass>;
+  decompositions?: Record<string, FundDecomposition>;
+  freeCash?:       number;
+  plannedWithdrawal?: number;
+  reminder?:       Reminder;
+  people?:         Person[];
+  linkedPositionOverrides?: Record<string, LinkedPositionOverride>;
+  linking?:        AppState['linking'];
+}
+
+/**
+ * Assemble an AppState from its parts (an AppState itself works too). Always the
+ * same key order, so a state that was loaded and not changed serialises exactly as
+ * it was stored (the unchanged-save rule in saveState depends on it).
+ */
+export function buildState({
+  accounts, positions, strategy, tickerOverrides,
+  decompositions = {}, freeCash = 0, plannedWithdrawal = 0, reminder = {}, people = [],
+  linkedPositionOverrides = {}, linking,
+}: StateParts): AppState {
   return {
     version: SCHEMA_VERSION, accounts, positions, strategy, tickerOverrides, decompositions,
     freeCash, plannedWithdrawal, reminder, linkedPositionOverrides, people,

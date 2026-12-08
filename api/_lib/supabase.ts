@@ -10,7 +10,7 @@ import { env } from './env.js';
 import { DB_OPTIONS, timeoutFetch } from './timeoutFetch.js';
 
 /** No session storage, refresh, or URL parsing: these clients live for one request. */
-const SERVER_AUTH_OPTIONS = {
+export const SERVER_AUTH_OPTIONS = {
   persistSession: false,
   autoRefreshToken: false,
   detectSessionInUrl: false,

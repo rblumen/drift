@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import type { Account, Position, Strategy, AssetClass, PlacementTarget } from './types';
+import type { Account } from './types';
 import { DEFAULT_STRATEGY } from './strategy';
 import { rebalance } from './rebalance';
+import { stratWithPlacement as strat, tradeFor, NO_POSITIONS } from './testkit';
 import { parseStrategy } from '../ingest/schema';
 import {
   accountTarget,
@@ -18,34 +19,6 @@ import {
 // placed, never dropped).
 
 // ─── helpers ───────────────────────────────────────────────────────────────────────
-
-function targets(partial: Partial<Record<AssetClass, number>>): Record<AssetClass, number> {
-  const base = Object.fromEntries(
-    (Object.keys(DEFAULT_STRATEGY.targets) as AssetClass[]).map(ac => [ac, 0]),
-  ) as Record<AssetClass, number>;
-  return { ...base, ...partial };
-}
-
-function strat(
-  tg: Partial<Record<AssetClass, number>>,
-  placement: Partial<Record<AssetClass, PlacementTarget[]>>,
-): Strategy {
-  return {
-    ...DEFAULT_STRATEGY,
-    targets: targets(tg),
-    placement: { ...DEFAULT_STRATEGY.placement, ...placement } as Strategy['placement'],
-    toleranceAbs: 0,
-    minTradeUsd: 0,
-  };
-}
-
-const tradeFor = (
-  trades: ReturnType<typeof rebalance>['trades'],
-  accountId: string,
-  ac: AssetClass,
-) => trades.find(t => t.accountId === accountId && t.assetClass === ac);
-
-const NO_POSITIONS: Position[] = [];
 
 // Two Roth accounts + one Traditional. Distinguishes "a specific account" from "the tier".
 const ACCOUNTS: Account[] = [

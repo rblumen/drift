@@ -14,7 +14,8 @@
 //            429 rate_limited (10 per 10 minutes per user, reconnects included) |
 //            502/503 snaptrade_* | 503 db_unavailable / rate_limit_unavailable.
 
-import { HttpError } from '../../_lib/errors.js';
+import { readOptionalJsonObject } from '../../_lib/body.js';
+import { badRequest, HttpError } from '../../_lib/errors.js';
 import { handler, json, type RequestContext } from '../../_lib/handler.js';
 import { defaultLinkingDeps, LINKING_RATE_RULES, linkingContext, type LinkingDeps } from '../../_lib/linking.js';
 import { CONNECTION_ID } from '../../_lib/snaptrade.js';
@@ -23,22 +24,13 @@ import { CONNECTION_ID } from '../../_lib/snaptrade.js';
 export const RETURN_PATH = '/?linked=1';
 const MAX_BODY = 1024;
 
-const bad = () => new HttpError(400, 'invalid_request');
 
 async function parseBody(request: Request): Promise<{ reconnect?: string }> {
-  const text = await request.text();
-  if (text.trim() === '') return {};
-  if (text.length > MAX_BODY) throw bad();
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    throw bad();
-  }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw bad();
-  const { reconnect } = raw as Record<string, unknown>;
+  const raw = await readOptionalJsonObject(request, MAX_BODY);
+  if (raw === null) return {};
+  const { reconnect } = raw;
   if (reconnect === undefined || reconnect === null) return {};
-  if (typeof reconnect !== 'string' || !CONNECTION_ID.test(reconnect)) throw bad();
+  if (typeof reconnect !== 'string' || !CONNECTION_ID.test(reconnect)) throw badRequest();
   return { reconnect };
 }
 

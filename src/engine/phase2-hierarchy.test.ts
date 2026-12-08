@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { Account, Position, Strategy, AssetClass } from './types';
 import { DEFAULT_STRATEGY } from './strategy';
 import { rebalance } from './rebalance';
+import { strat, targets } from './testkit';
 import { rollup } from './rollup';
 import { makeClassifier } from './classify';
 import {
@@ -19,17 +20,6 @@ const classify = makeClassifier({});
 
 // Build a complete targets map from a partial one (0 for omitted classes), matching
 // what the schema produces and what the engine normalizes internally.
-function targets(partial: Partial<Record<AssetClass, number>>): Record<AssetClass, number> {
-  const base = Object.fromEntries(
-    (Object.keys(DEFAULT_STRATEGY.targets) as AssetClass[]).map(ac => [ac, 0]),
-  ) as Record<AssetClass, number>;
-  return { ...base, ...partial };
-}
-
-function strat(partial: Partial<Record<AssetClass, number>>, over: Partial<Strategy> = {}): Strategy {
-  return { ...DEFAULT_STRATEGY, targets: targets(partial), toleranceAbs: 0, minTradeUsd: 0, ...over };
-}
-
 // ─── hierarchy shape ───────────────────────────────────────────────────────────
 
 describe('Hierarchy (supports Goal 4): parent/child asset-class shape', () => {

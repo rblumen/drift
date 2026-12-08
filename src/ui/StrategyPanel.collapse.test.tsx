@@ -8,15 +8,13 @@
 // Results household-allocation collapse pattern. "Rebalance bands" is
 // intentionally NOT collapsible (never was, pre- or post-redesign) and is
 // asserted to have no toggle button.
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
 import { StrategyPanel } from './StrategyPanel';
 import { DEFAULT_STRATEGY } from '../engine/strategy';
 import { ALL_ASSET_CLASSES } from '../engine/types';
 import type { AssetClass, Account } from '../engine/types';
-
-(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+import { mount, container } from '../testkit/render';
 
 const ACCOUNTS: Account[] = [
   { id: 'a1', name: 'Brokerage', institution: 'Schwab', type: 'TAXABLE' },
@@ -26,23 +24,16 @@ const ZERO_WEIGHTS = Object.fromEntries(
   ALL_ASSET_CLASSES.map(ac => [ac, 0]),
 ) as Record<AssetClass, number>;
 
-let container: HTMLDivElement | null = null;
-let root: Root | null = null;
 
 async function render(): Promise<void> {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
-  await act(async () => {
-    root!.render(
-      <StrategyPanel
-        strategy={DEFAULT_STRATEGY}
-        setStrategy={() => {}}
-        accounts={ACCOUNTS}
-        currentWeights={ZERO_WEIGHTS}
-      />,
-    );
-  });
+  await mount(
+    <StrategyPanel
+      strategy={DEFAULT_STRATEGY}
+      setStrategy={() => {}}
+      accounts={ACCOUNTS}
+      currentWeights={ZERO_WEIGHTS}
+    />,
+  );
 }
 
 function headerButton(label: string): HTMLButtonElement {
@@ -52,13 +43,6 @@ function headerButton(label: string): HTMLButtonElement {
   if (!btn) throw new Error(`No collapsible header button found for "${label}"`);
   return btn as HTMLButtonElement;
 }
-
-afterEach(() => {
-  act(() => root?.unmount());
-  container?.remove();
-  container = null;
-  root = null;
-});
 
 describe('StrategyPanel section collapsibility (#194 regression restore)', () => {
   it('Target allocation defaults open and collapses/expands via its header toggle', async () => {

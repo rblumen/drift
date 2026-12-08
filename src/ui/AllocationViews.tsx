@@ -12,7 +12,7 @@ import { RadarChart } from './RadarChart';
 import type { RadarDatum } from './RadarChart';
 import { BulletBars } from './BulletBars';
 import type { BulletDatum } from './BulletBars';
-import { fmtPct, fmtUsdCompact } from './fmt';
+import { fmtDriftPp, fmtPct, fmtUsdCompact } from './fmt';
 import { segmentedTrackStyle, segmentStyle } from './segmented';
 
 export type ChartView = 'donut' | 'radar' | 'bar';
@@ -31,7 +31,6 @@ const PANE_MIN_HEIGHT = 264;
 
 interface Props {
   view: ChartView;
-  onViewChange: (v: ChartView) => void;
   /** Family rows in spoke order (US → … → Cash), for radar + donut + their table. */
   familyRows: RadarDatum[];
   /** Sub-class rows for the bar view + its table. */
@@ -45,12 +44,6 @@ interface Props {
    * donut/bar/radar tooltips.
    */
   total: number;
-  /**
-   * Render the internal title + toggle row (default true). ResultsPanel passes
-   * false and hosts the ChartToggle in its collapsible card header instead
-   * (#194 stage 4 revision); standalone/test usage keeps the built-in header.
-   */
-  showHeader?: boolean;
 }
 
 // ── Segmented icon toggle ─────────────────────────────────────────────────────
@@ -151,10 +144,8 @@ interface DriftRow {
 function driftMarks(cur: number, tgt: number) {
   const drift = cur - tgt;
   const neutral = Math.abs(drift) < 0.001;
-  const arrow = neutral ? '' : drift > 0 ? '▲' : '▼';
-  const sign = drift >= 0 ? '+' : '−';
   const color = neutral ? NEUTRAL : drift > 0 ? OVER : UNDER;
-  return { text: `${arrow} ${sign}${Math.abs(drift * 100).toFixed(1)}`, color };
+  return { text: fmtDriftPp(drift, neutral, 'always'), color };
 }
 
 function DriftTable({ firstCol, rows, total }: { firstCol: string; rows: DriftRow[]; total: number }) {
@@ -245,7 +236,9 @@ function Caption({ view }: { view: ChartView }) {
 
 // ── Card body ─────────────────────────────────────────────────────────────────
 
-export function AllocationViews({ view, onViewChange, familyRows, subRows, familyColors, total, showHeader = true }: Props) {
+// The view toggle (ChartToggle) is hosted by the caller — ResultsPanel puts it in
+// its collapsible card header (#194 stage 4 revision).
+export function AllocationViews({ view, familyRows, subRows, familyColors, total }: Props) {
   const isBar = view === 'bar';
 
   const donutInner: DonutSlice[] = familyRows.map((r, i) => ({ label: r.label, weight: r.a, color: familyColors[i] }));
@@ -262,13 +255,6 @@ export function AllocationViews({ view, onViewChange, familyRows, subRows, famil
 
   return (
     <div>
-      {showHeader && (
-        <div className="flex items-center justify-between gap-4 flex-wrap mb-1.5">
-          <div className="text-sm font-medium text-gray-700">Household allocation</div>
-          <ChartToggle view={view} onViewChange={onViewChange} />
-        </div>
-      )}
-
       <div className="flex items-start flex-wrap justify-center" style={{ columnGap: 48, rowGap: 16 }}>
         {/* chart pane — fixed min-height (= the tallest view, the 264px bar
             chart) so switching views never reflows the layout below */}

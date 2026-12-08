@@ -7,16 +7,14 @@
 // App.tsx reads localStorage at module scope (loadState() runs on import), so
 // each test seeds storage first and then dynamically imports a fresh App module
 // (same harness as App.demo-mode.test.tsx / App.beta-banner.test.tsx).
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
 import { buildState, saveState } from './store';
 import { DEFAULT_STRATEGY } from './engine/strategy';
 import type { Account, Position } from './engine/types';
+import { mount } from './testkit/render';
 // Warm the App module graph at collect time (see App.demo-mode.test.tsx, #175).
 import './App';
-
-(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
 // A two-account, two-position portfolio: one holding is a real ticker the
 // built-in classifier knows (VTI → US), the other is a nonsense ticker that
@@ -30,19 +28,14 @@ const POSITIONS: Position[] = [
   { accountId: 'a2', ticker: 'ZZZZZ', marketValue: 4000 },
 ];
 
-let container: HTMLDivElement;
-let root: Root | null = null;
 
 function seed(): void {
-  saveState(buildState(ACCOUNTS, POSITIONS, DEFAULT_STRATEGY, {}));
+  saveState(buildState({ accounts: ACCOUNTS, positions: POSITIONS, strategy: DEFAULT_STRATEGY, tickerOverrides: {} }));
 }
 
 async function renderApp(): Promise<void> {
   const { default: App } = await import('./App');
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
-  await act(async () => { root!.render(<App />); });
+  await mount(<App />);
 }
 
 /** All buttons in the vertical rail tablist (role=tab), in DOM order. */
@@ -54,11 +47,6 @@ function railTabs(): HTMLButtonElement[] {
 beforeEach(() => {
   localStorage.clear();
   vi.resetModules();
-});
-
-afterEach(async () => {
-  if (root) { await act(async () => { root!.unmount(); }); root = null; }
-  container?.remove();
 });
 
 describe('#194 stage 2 — workflow rail', () => {

@@ -19,6 +19,11 @@ export type AssetClass =
   | 'PRECIOUS_METALS'
   | 'CASH';
 
+/** One number per asset class: dollar values or weights. */
+export type ClassValues = Record<AssetClass, number>;
+/** ClassValues per account, keyed by account id. */
+export type ValuesByAccount = Record<string, ClassValues>;
+
 export type FundDecomposition = Partial<Record<AssetClass, number>>;
 
 export type AccountType =
@@ -153,7 +158,7 @@ export interface Position {
 }
 
 export interface Strategy {
-  targets: Record<AssetClass, number>;           // weights summing to 1.0
+  targets: ClassValues; // weights summing to 1.0
   // Preferred placement targets, in order (issue #89). A target may be a broad
   // tax-treatment bucket (TAX_ADVANTAGED), an intermediate bucket (TAX_DEFERRED /
   // TAX_FREE), or a specific account type. An empty array means "no preference" — the
@@ -165,8 +170,9 @@ export interface Strategy {
   /** Relative band: a class drifts by this fraction of its own target weight
    *  (e.g. 0.25 ⇒ 25% of target). Effective per-class tolerance is
    *  min(toleranceAbs, toleranceRel × target[ac]) — the tighter of the two
-   *  bands wins. Optional; defaults to 0.25 (the Bogleheads / Swedroe 5/25 rule). */
-  toleranceRel?: number;
+   *  bands wins. The saved-state schema defaults it to 0.25 (the Bogleheads / Swedroe
+   *  5/25 rule). */
+  toleranceRel: number;
   /** Target band as a fraction of the trigger tolerance (issue #42). The trigger
    *  band (toleranceAbs / toleranceRel) decides *whether* a class has drifted far
    *  enough to rebalance; this fraction decides *how close to ideal* the engine
@@ -175,20 +181,21 @@ export interface Strategy {
    *  fraction × effectiveTolerance — a tighter band than the trigger — so rebalances
    *  leave drift headroom instead of parking classes at the trigger edge (where the
    *  next tiny move re-triggers). Range (0, 1]; 1.0 reproduces the pre-#42 behavior
-   *  (target band = trigger band). Optional; defaults to 0.5 (half the threshold). */
-  rebalanceTargetFraction?: number;
+   *  (target band = trigger band). The saved-state schema defaults it to 0.5 (half the
+   *  threshold). */
+  rebalanceTargetFraction: number;
   minTradeUsd: number;   // suppress dust trades below this dollar amount
   /** When true (default), exhaust rebalancing inside tax-advantaged accounts before
    *  recommending any taxable-account sale. Set false to disable the redirect and
    *  surface TAXABLE_REBALANCE_AVOIDABLE flags showing the gains that could be saved. */
-  preferTaxAdvantagedRebalance?: boolean;
+  preferTaxAdvantagedRebalance: boolean;
   /** When true (default), Step 8.8 may collapse several per-class buys in an account
-   *  into a single purchase of a blended fund (TDF, balanced fund) the account
+   *  into a single purchase of a blended fund the account
    *  already holds, when the fund's known composition covers the buy direction
    *  (issue #49). Only funds currently held in the account with a decomposition are
    *  candidates — the engine never invents a fund the user doesn't own. Set false
    *  to always emit per-class individual buys. */
-  preferCompositeBuys?: boolean;
+  preferCompositeBuys: boolean;
   /** Tax-adjusted allocation mode (issue #7). When enabled, account balances are
    *  scaled to their after-tax values before drift detection and target sizing,
    *  so a "60/40" allocation refers to 60/40 of *after-tax* wealth rather than
@@ -240,36 +247,36 @@ export interface ResolvedTrade extends Trade {
 
 export interface RebalanceResult {
   householdValue: number;
-  currentWeights: Record<AssetClass, number>;
-  targetWeights: Record<AssetClass, number>;
-  projectedWeights: Record<AssetClass, number>;
+  currentWeights: ClassValues;
+  targetWeights: ClassValues;
+  projectedWeights: ClassValues;
   /** Tax-adjusted parallel view (issue #7). Populated when
    *  strategy.taxAdjustment.enabled. Undefined otherwise so callers that don't
    *  care about the feature can ignore it entirely. All weights and values are
    *  expressed in after-tax dollars; trades themselves remain nominal. */
   taxAdjusted?: {
     householdValue: number;
-    currentWeights: Record<AssetClass, number>;
-    projectedWeights: Record<AssetClass, number>;
+    currentWeights: ClassValues;
+    projectedWeights: ClassValues;
   };
   /** Per-account current value by asset class (before trades). Excludes unmapped positions.
    *  This is the engine's *allocation* lens: rollup redistributes parent holdings into
    *  children and consolidateParentClasses folds them back per target granularity. Correct
    *  for drift/trade math; use the native maps below for per-account display (issue #78). */
-  currentValueByAccount: Record<string, Record<AssetClass, number>>;
+  currentValueByAccount: ValuesByAccount;
   /** Per-account current value in the *holdings* lens — each position pinned to its
    *  classified class, no parent→child redistribution (issue #78). Granularity matches
-   *  what the user holds (a parent-level TDF stays at the parent level), so this drives
+   *  what the user holds (a parent-level blended fund stays at the parent level), so this drives
    *  the per-account "Before" display. Per-account totals match currentValueByAccount.
    *  Each account's idle/free cash (newCash + its share of distributed freeCash) is
    *  included under CASH so the breakdown reconciles with household value (issue #83). */
-  nativeValueByAccount: Record<string, Record<AssetClass, number>>;
+  nativeValueByAccount: ValuesByAccount;
   /** The holdings-lens allocation after the recommended trades execute (issue #78) —
    *  `nativeValueByAccount` with each resolved trade applied at its holding's pinned
    *  class. Drives the per-account "After trades" display. Idle/free cash that the
    *  trades deploy is consumed from CASH so "Before" and "After" totals match;
    *  undeployed cash remains under CASH (issue #83). */
-  projectedNativeValueByAccount: Record<string, Record<AssetClass, number>>;
+  projectedNativeValueByAccount: ValuesByAccount;
   /** Per-account dollars withdrawn to fund a planned withdrawal / RMD (issue #14).
    *  This is the cash that leaves each account — RMD plus discretionary draw — which
    *  may be met by selling or from idle cash, so it is not the same as net sells.
@@ -365,7 +372,7 @@ export type Flag =
    *  capacity. amountUsd is the un-raisable remainder. */
   | { kind: 'WITHDRAWAL_SHORTFALL'; amountUsd: number }
   /** Blended funds (#40): a sub-class sale forced a proportional sale of a
-   *  blended fund (TDF, balanced fund), over-selling another sub-class. The engine
+   *  blended fund, over-selling another sub-class. The engine
    *  tried to compensate by routing a buy elsewhere; this flag fires when no
    *  eligible destination existed for the over-sold portion, so the household
    *  allocation drifts. amountUsd is the uncompensated over-sell. */

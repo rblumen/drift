@@ -33,7 +33,7 @@ function screens(plannedWithdrawal: number) {
     <ResultsPanel
       result={result} accounts={s.accounts} resolvedTrades={resolved}
       freeCash={s.freeCash} plannedWithdrawal={plannedWithdrawal}
-      reminder={{}} setReminder={() => {}}
+      reminder={{}} setReminder={() => {}} onSave={() => {}}
     />,
   );
   return { overview, results, result };

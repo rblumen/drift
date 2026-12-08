@@ -1,9 +1,6 @@
-// Merrill Edge holdings-CSV adapter — two ingest paths:
-//
-// 1. parseMerrillCsv      — assigns every row to one supplied accountId.
-// 2. parseMerrillMultiCsv — groups rows by the per-row "Account #" column and
-//    returns the discovered accounts so the caller can map each to an app
-//    account ID (mirrors the Fidelity multi-account flow).
+// Merrill Edge holdings-CSV adapter. parseMerrillMultiCsv groups rows by the
+// per-row "Account #" column and returns the discovered accounts so the caller
+// can map each to an app account ID (mirrors the Fidelity multi-account flow).
 //
 // How to export: Accounts menu → Holdings → click the lot-detail icon to the
 // left of the Symbol column (so cost basis is included) → Export → "Export as
@@ -16,8 +13,8 @@
 // column (only Unrealized Gain/Loss), so cost basis is left unset.
 //
 // Column names confirmed against a 2023–2026 Merrill Edge holdings sample.
-import { parseCsv, parseCsvMultiByAccount } from '../csv';
-import type { CsvParseResult, MultiAccountResult } from '../csv';
+import { parseCsvMultiByAccount } from '../csv';
+import type { MultiAccountResult } from '../csv';
 
 const MERRILL_COLUMNS = {
   accountNumber: 'Account #',
@@ -27,10 +24,6 @@ const MERRILL_COLUMNS = {
   description:   'Security Description',
   price:         'Price ($)',
 } as const;
-
-export function parseMerrillCsv(csvText: string, accountId: string): CsvParseResult {
-  return parseCsv(csvText, accountId, MERRILL_COLUMNS);
-}
 
 export function parseMerrillMultiCsv(csvText: string): MultiAccountResult {
   return parseCsvMultiByAccount(csvText, MERRILL_COLUMNS);

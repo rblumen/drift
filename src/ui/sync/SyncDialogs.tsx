@@ -3,39 +3,25 @@
 // portfolio", and "<Name> updated this portfolio" with a per-section pick.
 // Each needs an answer, so there's no Escape or backdrop dismiss.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { btnGhost, btnPrimary } from '../buttons';
+import { Modal } from '../Modal';
 import { SECTION_LABELS, summarizeSection, type MergeSection, type MergeSide } from '../../sync/merge';
 import type { PortfolioSync } from '../../sync/usePortfolioSync';
 import type { SyncPrompt } from '../../sync/remoteStore';
 import { formatEditedAt } from './SyncStatusBadge';
 
 function SyncModal({ title, children, actions }: { title: string; children: ReactNode; actions: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    ref.current?.querySelector<HTMLElement>('input, button:not([disabled])')?.focus();
-  }, []);
   return (
-    <>
-      <div aria-hidden="true" className="fixed inset-0 z-40 bg-[rgba(17,22,29,0.34)]" />
-      <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
-        <div
-          ref={ref}
-          role="alertdialog"
-          aria-modal="true"
-          aria-labelledby="sync-dialog-title"
-          className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white rounded-[14px] shadow-[0_16px_40px_-16px_rgba(8,40,85,0.25)]"
-        >
-          <div className="px-5 pt-[18px] pb-1.5">
-            <h2 id="sync-dialog-title" className="font-semibold text-[15px] tracking-[-0.01em] text-brand-ink">
-              {title}
-            </h2>
-            <div className="text-[13px] text-muted-1 leading-[1.55] mt-1.5">{children}</div>
-          </div>
-          <div className="flex flex-wrap justify-end gap-2 px-5 pb-4 pt-3.5">{actions}</div>
-        </div>
-      </div>
-    </>
+    <Modal
+      role="alertdialog"
+      titleId="sync-dialog-title"
+      title={title}
+      cardClassName="max-w-md max-h-[90vh] overflow-y-auto"
+      actions={actions}
+    >
+      {children}
+    </Modal>
   );
 }
 

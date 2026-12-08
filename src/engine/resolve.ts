@@ -1,6 +1,7 @@
 import type { AssetClass, FundDecomposition, Position, ResolvedTrade, Trade } from './types';
 import type { ClassifyFn } from './classify';
-import { CLASS_HIERARCHY, PARENT_CLASS, isChildClass, synthesizeImplicitDecompositions } from './hierarchy';
+import { classGroup, PARENT_CLASS, isChildClass, synthesizeImplicitDecompositions, normalizeDecompositions } from './hierarchy';
+import { decompositionFor } from './utils';
 
 // Returns every asset class a ticker can satisfy a trade for, accounting for the
 // hierarchy and explicit decompositions. A ticker covers its whole class *family*:
@@ -23,11 +24,11 @@ function coveredClasses(
   // satisfies a parent-level trade, in either direction.
   const addFamily = (ac: AssetClass) => {
     fam.add(ac);
-    for (const child of CLASS_HIERARCHY[ac]?.children ?? []) fam.add(child);
+    for (const child of classGroup(ac)?.children ?? []) fam.add(child);
     const parent = PARENT_CLASS[ac];
     if (parent) fam.add(parent);
   };
-  const decomp = decompositions[ticker.toUpperCase()];
+  const decomp = decompositionFor(decompositions, ticker);
   if (decomp) {
     // Expand each decomposed class through the hierarchy — a blended fund covers
     // the families of every sleeve it holds. This keeps an implicit total-market
@@ -73,7 +74,8 @@ export function resolveTradeVehicles(
   // class rather than a single sub-class. Explicit decompositions win; no-ops for
   // portfolios without parent-classified funds. Idempotent when the caller already
   // passed an augmented map (rebalance()'s internal call).
-  decompositions = synthesizeImplicitDecompositions(positions, decompositions, classify);
+  // Weights normalized to sum to 1, as in rebalance() (#321).
+  decompositions = synthesizeImplicitDecompositions(positions, normalizeDecompositions(decompositions), classify);
 
   const resolved: ResolvedTrade[] = [];
 
@@ -143,7 +145,7 @@ export function resolveTradeVehicles(
       if (tickers.length > 1 && isChildClass(trade.assetClass)) {
         const exact = tickers.filter(t =>
           classify(t) === trade.assetClass &&
-          !decompositions[t.toUpperCase()] &&
+          !decompositionFor(decompositions, t) &&
           tradeable.has(t),
         );
         if (exact.length === 1) tickers = exact;
@@ -218,7 +220,7 @@ function promoteGreenfieldBuys(
 
   const result: Trade[] = [...nonBuys, ...noParent];
   for (const [parent, group] of byParent) {
-    const siblings = CLASS_HIERARCHY[parent]!.children;
+    const siblings = classGroup(parent)!.children;
     // Promote only when (a) ALL siblings are unresolved — the user has no
     // sub-class holdings — AND (b) the strategy targets the parent class, not
     // the children individually. When child-level targets are set (e.g.

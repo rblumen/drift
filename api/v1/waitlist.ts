@@ -23,7 +23,8 @@
 // Logs carry route, status, timing and error code only, never the email or body
 // (the handler wrapper logs nothing else). Uses the secret-key client (D18).
 
-import { HttpError } from '../_lib/errors.js';
+import { readJsonBody } from '../_lib/body.js';
+import { badRequest, HttpError } from '../_lib/errors.js';
 import { handler, json, type RequestContext } from '../_lib/handler.js';
 import { enforceRateLimit, type RateLimitRule } from '../_lib/rateLimit.js';
 import { supabaseAdmin } from '../_lib/supabaseAdmin.js';
@@ -68,39 +69,38 @@ const EMAIL_SHAPE = /^[^\s@]+@[^\s@.][^\s@]*\.[^\s@.]+$/;
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
-const bad = () => new HttpError(400, 'invalid_request');
 
 function optionalText(value: unknown, max: number): string | null {
   if (value === undefined || value === null) return null;
-  if (typeof value !== 'string') throw bad();
+  if (typeof value !== 'string') throw badRequest();
   const text = value.trim();
   if (text === '') return null;
-  if (text.length > max || CONTROL_CHARS.test(text)) throw bad();
+  if (text.length > max || CONTROL_CHARS.test(text)) throw badRequest();
   return text;
 }
 
 /** Parse and validate the body. Returns null for a honeypot hit. */
 export function parseWaitlistBody(raw: unknown): WaitlistRow | null {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw bad();
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw badRequest();
   const body = raw as Record<string, unknown>;
 
   if (body.website !== undefined && body.website !== null && body.website !== '') {
     return null;
   }
 
-  if (typeof body.email !== 'string') throw bad();
+  if (typeof body.email !== 'string') throw badRequest();
   const email = body.email.trim().toLowerCase();
-  if (email.length > LIMITS.email || !EMAIL_SHAPE.test(email) || CONTROL_CHARS.test(email)) throw bad();
+  if (email.length > LIMITS.email || !EMAIL_SHAPE.test(email) || CONTROL_CHARS.test(email)) throw badRequest();
 
-  if (body.interest !== 'beta') throw bad();
+  if (body.interest !== 'beta') throw badRequest();
 
   let heardFrom: HeardFrom | null = null;
   if (body.heardFrom !== undefined && body.heardFrom !== null && body.heardFrom !== '') {
-    if (typeof body.heardFrom !== 'string' || !(HEARD_FROM as readonly string[]).includes(body.heardFrom)) throw bad();
+    if (typeof body.heardFrom !== 'string' || !(HEARD_FROM as readonly string[]).includes(body.heardFrom)) throw badRequest();
     heardFrom = body.heardFrom as HeardFrom;
   }
 
-  if (body.updatesOptIn !== undefined && typeof body.updatesOptIn !== 'boolean') throw bad();
+  if (body.updatesOptIn !== undefined && typeof body.updatesOptIn !== 'boolean') throw badRequest();
 
   return {
     email,
@@ -110,16 +110,6 @@ export function parseWaitlistBody(raw: unknown): WaitlistRow | null {
     note: optionalText(body.note, LIMITS.note),
     updates_opt_in: body.updatesOptIn === true,
   };
-}
-
-async function readJson(request: Request): Promise<unknown> {
-  const text = await request.text();
-  if (text.length > LIMITS.body) throw bad();
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw bad();
-  }
 }
 
 /** `application/json`, with or without parameters (`; charset=utf-8`). */
@@ -133,8 +123,8 @@ export function createWaitlistHandler(deps: WaitlistDeps) {
     // A cross-site form or no-cors fetch can only send form or text types without
     // a CORS preflight, which this route never grants; requiring JSON keeps those
     // posts out. The page sends this header (src/ui/waitlist/WaitlistPage.tsx).
-    if (!isJsonContentType(request)) throw bad();
-    const row = parseWaitlistBody(await readJson(request));
+    if (!isJsonContentType(request)) throw badRequest();
+    const row = parseWaitlistBody(await readJsonBody(request, LIMITS.body));
     if (row === null) return json({ ok: true }); // honeypot: look stored, store nothing
     await deps.limit(request);
     await deps.insert(row);

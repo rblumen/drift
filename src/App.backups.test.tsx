@@ -5,24 +5,18 @@
 // load. Synthetic data only.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
 import { buildState, saveState } from './store';
 import { DEFAULT_STRATEGY } from './engine/strategy';
+import { mount } from './testkit/render';
 import './App';
-
-(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
 const BACKUP_KEY = 'rebalancer-v1-backups';
 const ring = () => JSON.parse(localStorage.getItem(BACKUP_KEY) ?? '[]') as { ts: number; state: unknown }[];
 
-let container: HTMLDivElement;
-let root: Root | null = null;
 
 async function renderApp(): Promise<void> {
   const { default: App } = await import('./App');
-  container = document.body.appendChild(document.createElement('div'));
-  root = createRoot(container);
-  await act(async () => { root!.render(<App />); });
+  await mount(<App />);
 }
 
 beforeEach(() => {
@@ -30,15 +24,13 @@ beforeEach(() => {
   vi.resetModules();
 });
 
-afterEach(async () => {
-  if (root) { await act(async () => { root!.unmount(); }); root = null; }
-  container?.remove();
+afterEach(() => {
   vi.useRealTimers();
 });
 
 describe('issue #313: the 5-minute backup', () => {
   it('15 idle minutes write one backup, not three copies', async () => {
-    saveState(buildState([{ id: 'a1', name: 'Sample', institution: 'X', type: 'TAXABLE' }], [{ accountId: 'a1', ticker: 'VTI', marketValue: 100 }], DEFAULT_STRATEGY, {}));
+    saveState(buildState({ accounts: [{ id: 'a1', name: 'Sample', institution: 'X', type: 'TAXABLE' }], positions: [{ accountId: 'a1', ticker: 'VTI', marketValue: 100 }], strategy: DEFAULT_STRATEGY, tickerOverrides: {} }));
     vi.useFakeTimers();
     await renderApp();
     await act(async () => { vi.advanceTimersByTime(15 * 60 * 1000 + 1_000); });

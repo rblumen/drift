@@ -7,7 +7,7 @@
 //
 // Pure SVG; a11y matches DonutChart (role="img" + a two-series aria summary).
 
-import { fmtPct, fmtUsdCompact } from './fmt';
+import { fmtDriftPp, fmtPct, fmtUsdCompact } from './fmt';
 
 export interface BulletDatum {
   /** Full asset-class label, used in the tooltip + aria summary. */
@@ -114,8 +114,6 @@ export function BulletBars({ data, scaleMax, total }: Props) {
         const yB = yOf(d.b);
         const yBlueTop = Math.max(yA, yB); // top of solid portion = min(cur, tgt)
         const topY = Math.min(yA, yB);
-        const arrow = neutral ? '' : over ? '▲' : '▼';
-        const sign = over ? '+' : '−';
         return (
           <g key={`bar${i}`}>
             {/* solid current up to min(cur, tgt) */}
@@ -154,7 +152,7 @@ export function BulletBars({ data, scaleMax, total }: Props) {
                 fontFamily="'IBM Plex Mono', monospace"
                 fill={col}
               >
-                {`${arrow}${sign}${Math.abs(drift * 100).toFixed(1)}`}
+                {fmtDriftPp(drift, neutral, 'none')}
               </text>
             )}
             {/* class label + current % below */}

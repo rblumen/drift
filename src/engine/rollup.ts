@@ -1,26 +1,26 @@
-import type { Account, Position, AssetClass, FundDecomposition } from './types';
+import type { Account, Position, AssetClass, FundDecomposition, ClassValues, ValuesByAccount } from './types';
 import type { ClassifyFn } from './classify';
 import { CLASS_HIERARCHY } from './hierarchy';
-import { zeroByClass } from './utils';
+import { decompositionFor, zeroByClass } from './utils';
 
 interface RollupResult {
   // Only mapped positions + newCash. Unmapped positions are excluded so they
   // don't distort target sizes. The UNMAPPED_HOLDING flag alerts the user.
   householdValue: number;
-  currentValue: Record<AssetClass, number>;
-  currentValueByAccount: Record<string, Record<AssetClass, number>>;
+  currentValue: ClassValues;
+  currentValueByAccount: ValuesByAccount;
   // Per-account investable value (mapped positions + newCash, excluding unmapped).
   accountValues: Record<string, number>;
   // Market value of individually-locked positions, keyed by account then class.
   // Does NOT include account-level locking (handled in rebalance).
-  lockedValueByAccount: Record<string, Record<AssetClass, number>>;
+  lockedValueByAccount: ValuesByAccount;
   // Per-(account, class) value contributed by non-locked blended funds (issue #40).
   // Blended-fund value lives in BOTH this map AND lockedValueByAccount so callers
   // that don't know about #40 still see immovability. rebalance.ts subtracts this
   // back out of lockedValueByAccount before computing free capacity, treating
   // blended-fund value as tradeable, and Step 8.7 synthesizes the proportional
   // sells with composition-preserving compensation.
-  blendedValueByAccount: Record<string, Record<AssetClass, number>>;
+  blendedValueByAccount: ValuesByAccount;
   unmappedTickers: string[];
 }
 
@@ -31,9 +31,9 @@ export function rollup(
   decompositions: Record<string, FundDecomposition> = {},
 ): RollupResult {
   const currentValue = zeroByClass();
-  const currentValueByAccount: Record<string, Record<AssetClass, number>> = {};
-  const lockedValueByAccount: Record<string, Record<AssetClass, number>> = {};
-  const blendedValueByAccount: Record<string, Record<AssetClass, number>> = {};
+  const currentValueByAccount: ValuesByAccount = {};
+  const lockedValueByAccount: ValuesByAccount = {};
+  const blendedValueByAccount: ValuesByAccount = {};
   const accountValues: Record<string, number> = {};
   const seenUnmapped = new Set<string>();
   const unmappedTickers: string[] = [];
@@ -46,8 +46,8 @@ export function rollup(
   }
 
   for (const pos of positions) {
-    // Check for decomposition first (blended funds: TDFs, balanced funds, etc.).
-    const decomp = decompositions[pos.ticker.toUpperCase()];
+    // Check for decomposition first (blended funds: target-date, balanced, etc.).
+    const decomp = decompositionFor(decompositions, pos.ticker);
     if (decomp) {
       // Split value across asset classes. The position is added to both
       // lockedValueByAccount and blendedValueByAccount (issue #40): rebalance.ts
@@ -92,7 +92,7 @@ export function rollup(
   // invariant in docs/plan-36-asset-class-hierarchy.md.
   for (const [parent, group] of Object.entries(CLASS_HIERARCHY)) {
     const ac = parent as AssetClass;
-    const { children, defaultWeights } = group!;
+    const { children, defaultWeights } = group;
 
     const total = currentValue[ac];
     if (total > 0) {

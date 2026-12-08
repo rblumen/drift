@@ -1,6 +1,6 @@
-import type { Account, AssetClass, FundDecomposition, Position, ResolvedTrade } from './types';
+import type { Account, AssetClass, FundDecomposition, Position, ResolvedTrade, ClassValues, ValuesByAccount } from './types';
 import type { ClassifyFn } from './classify';
-import { zeroByClass } from './utils';
+import { decompositionFor, zeroByClass } from './utils';
 
 // ── Holdings lens (issue #78) ─────────────────────────────────────────────────
 //
@@ -9,13 +9,13 @@ import { zeroByClass } from './utils';
 // consolidateParentClasses() folds them back, gated on the household *target*
 // granularity. That lens is correct for trade sizing but wrong for per-account
 // *display*: it can render a single parent-level fund as invented leaf sub-classes
-// (a TDF's US_TOTAL_MARKET sliver shown as US_LARGE/MID/SMALL_CAP via default
+// (a blended fund's US_TOTAL_MARKET sliver shown as US_LARGE/MID/SMALL_CAP via default
 // weights we don't actually have).
 //
 // The holdings lens below pins each position to the class(es) it is *classified*
 // as, at that holding's natural hierarchy level, and never invents a sub-class:
 //   • a blended fund (has a decomposition) → its decomposition keys, wherever they
-//     sit (a TDF stays at US_TOTAL_MARKET / DEVELOPED_INTL / FIXED_INCOME);
+//     sit (a blended fund stays at US_TOTAL_MARKET / DEVELOPED_INTL / FIXED_INCOME);
 //   • any other fund → its single classify() class (VTI → US_TOTAL_MARKET,
 //     VOO → US_LARGE_CAP, BND → FIXED_INCOME).
 //
@@ -29,13 +29,13 @@ import { zeroByClass } from './utils';
  * classify → null), so callers can decide on a fallback.
  */
 function applyHolding(
-  bucket: Record<AssetClass, number>,
+  bucket: ClassValues,
   ticker: string,
   value: number,
   classify: ClassifyFn,
   decompositions: Record<string, FundDecomposition>,
 ): boolean {
-  const decomp = decompositions[ticker.toUpperCase()];
+  const decomp = decompositionFor(decompositions, ticker);
   if (decomp) {
     for (const [ac, w] of Object.entries(decomp) as [AssetClass, number][]) {
       bucket[ac] += value * w;
@@ -65,8 +65,8 @@ export function nativeAllocationByAccount(
   positions: Position[],
   classify: ClassifyFn,
   decompositions: Record<string, FundDecomposition> = {},
-): Record<string, Record<AssetClass, number>> {
-  const byAccount: Record<string, Record<AssetClass, number>> = {};
+): ValuesByAccount {
+  const byAccount: ValuesByAccount = {};
   for (const acct of accounts) byAccount[acct.id] = zeroByClass();
 
   for (const pos of positions) {
@@ -81,7 +81,7 @@ export function nativeAllocationByAccount(
  * execute. Starts from `before` and applies each resolved trade at *its holding's*
  * pinned class, so granularity emerges from holdings + trades rather than a
  * heuristic:
- *   • a trade routed to a blended fund (a proportional TDF sale) spreads across
+ *   • a trade routed to a blended fund (a proportional sale) spreads across
  *     that fund's decomposition → parent buckets shrink, staying parent-level;
  *   • a trade routed to a leaf-classified fund (e.g. VOO) lands at the leaf class;
  *   • a greenfield buy with no ticker lands at the trade's assetClass, which the
@@ -92,12 +92,12 @@ export function nativeAllocationByAccount(
  * (greenfield buys, ambiguous slots) fall back to the trade's assetClass.
  */
 export function projectedNativeAllocationByAccount(
-  before: Record<string, Record<AssetClass, number>>,
+  before: ValuesByAccount,
   resolvedTrades: ResolvedTrade[],
   classify: ClassifyFn,
   decompositions: Record<string, FundDecomposition> = {},
-): Record<string, Record<AssetClass, number>> {
-  const after: Record<string, Record<AssetClass, number>> = {};
+): ValuesByAccount {
+  const after: ValuesByAccount = {};
   for (const [id, byClass] of Object.entries(before)) after[id] = { ...byClass };
 
   for (const t of resolvedTrades) {

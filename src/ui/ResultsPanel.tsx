@@ -30,8 +30,9 @@ import { orderFlags } from './flagOrder';
 import { HelpBox, HelpDef, HelpSection, HelpTip } from './HelpBox';
 import { Card, Stat } from './card';
 import type { Reminder } from '../ingest/schema';
-import { ReminderPanel, daysUntil } from './ReminderPanel';
-import { DRIFT_URL as SHARE_URL } from './site';
+import { ReminderPanel } from './ReminderPanel';
+import { daysSince, daysUntil } from './dates';
+import { DRIFT_URL as SHARE_URL, FEEDBACK_FORM_URL } from './site';
 import { IconDownload, IconReport, IconClock, IconLock, IconChevronDown, IconChevronRight } from './icons';
 
 // ── Brand palette helpers ─────────────────────────────────────────────────────
@@ -80,7 +81,7 @@ interface Props {
   plannedWithdrawal: number;
   reminder: Reminder;
   setReminder: (r: Reminder) => void;
-  onSave?: () => void;
+  onSave: () => void;
 }
 
 // ── Flag strips + banners ───────────────────────────────────────────────────
@@ -627,7 +628,6 @@ function SharePopover({ anchor, onClose }: { anchor: ShareAnchor; onClose: () =>
 
 type FeedbackState = 'none' | 'good' | 'mixed' | 'bad';
 
-const FORM_BASE = `https://docs.google.com/forms/d/e/1FAIpQLSdG-V4Zq4X-fwal9ThhM4PQSFSwinrFo8fyWpZLCWu7mGXHlA/viewform?usp=pp_url&entry.715582229=${__COMMIT_SHA__}`;
 const FORM_ENTRY_SENTIMENT = 'entry.579301839';
 const FORM_SENTIMENT_LABEL: Record<Exclude<FeedbackState, 'none'>, string> = {
   good:  'Good',
@@ -635,7 +635,7 @@ const FORM_SENTIMENT_LABEL: Record<Exclude<FeedbackState, 'none'>, string> = {
   bad:   'Not great',
 };
 function formUrl(sentiment: Exclude<FeedbackState, 'none'>) {
-  return `${FORM_BASE}&${FORM_ENTRY_SENTIMENT}=${encodeURIComponent(FORM_SENTIMENT_LABEL[sentiment])}`;
+  return `${FEEDBACK_FORM_URL}&${FORM_ENTRY_SENTIMENT}=${encodeURIComponent(FORM_SENTIMENT_LABEL[sentiment])}`;
 }
 
 function FeedbackSection() {
@@ -753,7 +753,7 @@ interface NextStepsSectionProps {
   plannedWithdrawal: number;
   reminder:          Reminder;
   setReminder:       (r: Reminder) => void;
-  onSave?:           () => void;
+  onSave:            () => void;
 }
 
 function NextStepsSection({
@@ -781,12 +781,10 @@ function NextStepsSection({
               className="inline-flex items-center gap-1.5 bg-brand text-white text-[12.5px] font-semibold px-3.5 py-1.5 rounded-lg hover:bg-brand-ink transition-colors">
               <IconReport size={14} /> Trade report
             </button>
-            {onSave && (
-              <button onClick={onSave}
-                className="inline-flex items-center gap-1.5 border border-line text-muted-1 text-[12.5px] font-medium px-3.5 py-1.5 rounded-lg hover:border-muted-2 transition-colors">
-                <IconDownload size={14} /> Portfolio file
-              </button>
-            )}
+            <button onClick={onSave}
+              className="inline-flex items-center gap-1.5 border border-line text-muted-1 text-[12.5px] font-medium px-3.5 py-1.5 rounded-lg hover:border-muted-2 transition-colors">
+              <IconDownload size={14} /> Portfolio file
+            </button>
           </div>
         </div>
         {/* 02 Execute */}
@@ -956,7 +954,7 @@ export function ResultsPanel({
             </p>
             <p className="text-xs mt-0.5 opacity-90">
               {reminder.lastRebalancedAt
-                ? `Last rebalanced ${Math.max(0, Math.floor((Date.now() - reminder.lastRebalancedAt) / (24 * 60 * 60 * 1000)))} days ago — review the trades below.`
+                ? `Last rebalanced ${daysSince(Date.now(), reminder.lastRebalancedAt)} days ago — review the trades below.`
                 : 'Review the trades below and mark as rebalanced when done.'}
             </p>
           </div>
@@ -1183,12 +1181,10 @@ export function ResultsPanel({
             {hasAllocation && (
               <AllocationViews
                 view={chartView}
-                onViewChange={changeChartView}
                 familyRows={familyRows}
                 subRows={subRows}
                 familyColors={familyColors}
                 total={vizTotal}
-                showHeader={false}
               />
             )}
           </div>

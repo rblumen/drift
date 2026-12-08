@@ -1,4 +1,4 @@
-import type { AssetClass, ClassDrift, DriftSummary, Strategy } from './types';
+import type { ClassDrift, DriftSummary, Strategy, ClassValues } from './types';
 import { ALL_ASSET_CLASSES } from './types';
 import { effectiveTolerance } from './utils';
 
@@ -21,8 +21,8 @@ import { effectiveTolerance } from './utils';
  * the portfolio, not which classes the engine chose to freeze.
  */
 export function summarizeDrift(input: {
-  currentWeights: Record<AssetClass, number>;
-  projectedWeights: Record<AssetClass, number>;
+  currentWeights: ClassValues;
+  projectedWeights: ClassValues;
   strategy: Strategy;
   householdValue: number;
 }): DriftSummary {

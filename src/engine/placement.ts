@@ -1,6 +1,7 @@
-import type { Account, AccountType, AssetClass, PlacementBucket, PlacementTarget, Strategy, Flag, SpilloverOccupant } from './types';
+import type { Account, AssetClass, PlacementBucket, PlacementTarget, Strategy, Flag, SpilloverOccupant, ClassValues, ValuesByAccount } from './types';
 import { ALL_ASSET_CLASSES } from './types';
-import { accountSatisfiesPlacement } from './placementHierarchy';
+import { accountBucket, accountSatisfiesPlacement, accountSatisfiesTarget, isTaxableAccount, targetTaxTreatment } from './placementHierarchy';
+import { PARENT_CLASS } from './hierarchy';
 import { EPSILON, zeroByClass } from './utils';
 
 // Tiebreaker for classes with equal placement constraint counts.
@@ -17,17 +18,15 @@ const PLACEMENT_TIEBREAK_ORDER: AssetClass[] = [
   'CASH',
 ];
 
-export function accountBucket(type: AccountType): PlacementBucket {
-  switch (type) {
-    case 'TAXABLE':       return 'TAXABLE';
-    case 'FIVE_TWENTY_NINE': return 'EDUCATION';
-    default:              return 'TAX_ADVANTAGED';
-  }
-}
+const isFixedIncome = (ac: AssetClass): boolean =>
+  ac === 'FIXED_INCOME' || PARENT_CLASS[ac] === 'FIXED_INCOME';
+
+// UI code imports accountBucket from here.
+export { accountBucket };
 
 interface PlacementResult {
   // targetLocation[accountId][assetClass] = target dollar amount
-  targetLocation: Record<string, Record<AssetClass, number>>;
+  targetLocation: ValuesByAccount;
   placementFlags: Flag[];
 }
 
@@ -59,7 +58,7 @@ function distributeConcentrate(
   toPlace: number,
   assetClass: AssetClass,
   remainingCapacity: Record<string, number>,
-  targetLocation: Record<string, Record<AssetClass, number>>,
+  targetLocation: ValuesByAccount,
 ): void {
   // Sort largest-capacity first so the single-account path is taken whenever
   // one account can absorb the entire need.
@@ -85,12 +84,14 @@ function distributeAnywhere(
   toPlace: number,
   assetClass: AssetClass,
   remainingCapacity: Record<string, number>,
-  targetLocation: Record<string, Record<AssetClass, number>>,
+  targetLocation: ValuesByAccount,
+  preferFirst?: (a: Account) => boolean,
 ): Map<PlacementBucket, number> {
   const placedByBucket = new Map<PlacementBucket, number>();
   const [conc, rest] = partition(eligible, a => !!a.concentrateClasses?.includes(assetClass));
+  const [preferred, others] = preferFirst ? partition(rest, preferFirst) : [rest, []];
   let remaining = toPlace;
-  for (const group of [conc, rest]) {
+  for (const group of [conc, preferred, others]) {
     if (group.length === 0 || remaining <= EPSILON) continue;
     const sorted = [...group].sort((a, b) => remainingCapacity[b.id] - remainingCapacity[a.id]);
     for (const acct of sorted) {
@@ -110,14 +111,14 @@ function distributeAnywhere(
 export function greedyPlace(
   accounts: Account[],
   accountCapacities: Record<string, number>,
-  targetValue: Record<AssetClass, number>,
+  targetValue: ClassValues,
   effectiveAllowed: Record<string, Set<AssetClass>>,
   strategy: Strategy,
   spilloverContext?: SpilloverContext,
 ): PlacementResult {
-  const remainingNeed: Record<AssetClass, number> = { ...targetValue };
+  const remainingNeed: ClassValues = { ...targetValue };
   const remainingCapacity: Record<string, number> = { ...accountCapacities };
-  const targetLocation: Record<string, Record<AssetClass, number>> = {};
+  const targetLocation: ValuesByAccount = {};
   const flags: Flag[] = [];
 
   for (const acct of accounts) {
@@ -187,7 +188,7 @@ export function greedyPlace(
   // bucket-preference order below is unchanged.
   const eligibleCapacity = (ac: AssetClass): number =>
     accounts.reduce((s, a) => s + (effectiveAllowed[a.id]?.has(ac) ? (accountCapacities[a.id] ?? 0) : 0), 0);
-  const eligibleCap = Object.fromEntries(ALL_ASSET_CLASSES.map(ac => [ac, eligibleCapacity(ac)])) as Record<AssetClass, number>;
+  const eligibleCap = Object.fromEntries(ALL_ASSET_CLASSES.map(ac => [ac, eligibleCapacity(ac)])) as ClassValues;
 
   // Sort most-constrained classes first, over EVERY asset class — not just the
   // tiebreak list. PLACEMENT_TIEBREAK_ORDER only resolves ties for equal constraint
@@ -203,31 +204,22 @@ export function greedyPlace(
       ALL_ASSET_CLASSES.indexOf(a) - ALL_ASSET_CLASSES.indexOf(b),
   );
 
+  // Two phases over every class (#319). Phase 1 gives each class its preferred
+  // homes (pass 1) in constraint order; only then does phase 2 spill what is left
+  // anywhere (pass 2) and place no-preference classes. Running both passes per
+  // class let an early class that overflowed its home take another class's
+  // preferred space before that class had been placed at all.
+  const overflowedByClass = new Map<AssetClass, PlacementTarget[]>();
+  const targetsOf = (ac: AssetClass): PlacementTarget[] =>
+    strategy.placement[ac] ?? ['TAX_ADVANTAGED', 'TAXABLE'];
+
+  // Phase 1 — preferred targets only.
   for (const ac of sortedClasses) {
     if (remainingNeed[ac] <= EPSILON) continue;
 
-    const placementTargets = strategy.placement[ac] ?? ['TAX_ADVANTAGED', 'TAXABLE'];
-
-    // No preference (empty target list): the class has no required home, so place
-    // it freely across every eligible account wherever capacity is largest. No
-    // PLACEMENT_SPILLOVER flag — there is no preferred bucket to overflow from.
-    // A genuine NO_ELIGIBLE_ACCOUNT still fires if no account can hold the class.
-    if (placementTargets.length === 0) {
-      const eligible = accounts.filter(
-        a => effectiveAllowed[a.id].has(ac) && remainingCapacity[a.id] > EPSILON,
-      );
-      if (eligible.length > 0) {
-        const cap = eligible.reduce((s, a) => s + remainingCapacity[a.id], 0);
-        const toPlace = Math.min(remainingNeed[ac], cap);
-        distributeAnywhere(eligible, toPlace, ac, remainingCapacity, targetLocation);
-        remainingNeed[ac] -= toPlace;
-      }
-      if (remainingNeed[ac] > EPSILON) {
-        flags.push({ kind: 'NO_ELIGIBLE_ACCOUNT', assetClass: ac, amountUsd: remainingNeed[ac] });
-        remainingNeed[ac] = 0;
-      }
-      continue;
-    }
+    const placementTargets = targetsOf(ac);
+    // No preference: placed in phase 2, after every class with a home.
+    if (placementTargets.length === 0) continue;
 
     // Pass 1 — try preferred targets in order. A target may be a broad tax-treatment
     // bucket, an intermediate bucket (TAX_DEFERRED / TAX_FREE), or a specific account
@@ -289,35 +281,149 @@ export function greedyPlace(
       // the next target down is a spill destination.
       if (remainingNeed[ac] > EPSILON) overflowedTargets.push(target);
     } // end pass 1
+    overflowedByClass.set(ac, overflowedTargets);
+  }
 
-    // Pass 2 — spill into any eligible account (any bucket).
-    if (remainingNeed[ac] > EPSILON) {
-      const anyEligible = accounts.filter(
+  // Phase 2 — leftovers, same class order.
+  for (const ac of sortedClasses) {
+    if (remainingNeed[ac] <= EPSILON) continue;
+
+    // No preference (empty target list): the class has no required home, so place
+    // it freely across every eligible account wherever capacity is largest. No
+    // PLACEMENT_SPILLOVER flag — there is no preferred bucket to overflow from.
+    // A genuine NO_ELIGIBLE_ACCOUNT still fires if no account can hold the class.
+    if (targetsOf(ac).length === 0) {
+      const eligible = accounts.filter(
         a => effectiveAllowed[a.id].has(ac) && remainingCapacity[a.id] > EPSILON,
       );
-
-      if (anyEligible.length === 0) {
+      if (eligible.length > 0) {
+        const cap = eligible.reduce((s, a) => s + remainingCapacity[a.id], 0);
+        const toPlace = Math.min(remainingNeed[ac], cap);
+        distributeAnywhere(eligible, toPlace, ac, remainingCapacity, targetLocation);
+        remainingNeed[ac] -= toPlace;
+      }
+      if (remainingNeed[ac] > EPSILON) {
         flags.push({ kind: 'NO_ELIGIBLE_ACCOUNT', assetClass: ac, amountUsd: remainingNeed[ac] });
         remainingNeed[ac] = 0;
-        continue;
       }
+      continue;
+    }
 
-      // Fill concentrated accounts first, then the rest — largest-capacity first
-      // within each group (concentrate-then-spill, backlog #17). Every dollar
-      // placed here is a spillover out of the preferred buckets, so flag it.
-      const cap = anyEligible.reduce((s, a) => s + remainingCapacity[a.id], 0);
-      const toPlace = Math.min(remainingNeed[ac], cap);
-      const spillByBucket = distributeAnywhere(anyEligible, toPlace, ac, remainingCapacity, targetLocation);
-      remainingNeed[ac] -= toPlace;
+    // Pass 2 — spill into any eligible account (any bucket).
+    const anyEligible = accounts.filter(
+      a => effectiveAllowed[a.id].has(ac) && remainingCapacity[a.id] > EPSILON,
+    );
 
-      // All destination buckets share the same overflow story: the pass-1
-      // targets that existed but filled up. Compute the occupancy once.
-      const occupancy = occupantsOf(overflowedTargets, ac);
-      for (const [bucket, amountUsd] of spillByBucket) {
-        flags.push({ kind: 'PLACEMENT_SPILLOVER', assetClass: ac, bucket, amountUsd, ...occupancy });
-      }
+    if (anyEligible.length === 0) {
+      flags.push({ kind: 'NO_ELIGIBLE_ACCOUNT', assetClass: ac, amountUsd: remainingNeed[ac] });
+      remainingNeed[ac] = 0;
+      continue;
+    }
+
+    // Fill concentrated accounts first, then the rest — largest-capacity first
+    // within each group (concentrate-then-spill, backlog #17). Spilled bonds try
+    // tax-deferred space before the rest (#319): ordinary-income coupons are
+    // sheltered there without spending Roth growth room. Every dollar placed
+    // here is a spillover out of the preferred buckets, so flag it.
+    const cap = anyEligible.reduce((s, a) => s + remainingCapacity[a.id], 0);
+    const toPlace = Math.min(remainingNeed[ac], cap);
+    const spillByBucket = distributeAnywhere(
+      anyEligible, toPlace, ac, remainingCapacity, targetLocation,
+      isFixedIncome(ac) ? a => accountSatisfiesTarget(a.type, 'TAX_DEFERRED') : undefined,
+    );
+    remainingNeed[ac] -= toPlace;
+
+    // All destination buckets share the same overflow story: the pass-1
+    // targets that existed but filled up. Compute the occupancy once.
+    const occupancy = occupantsOf(overflowedByClass.get(ac) ?? [], ac);
+    for (const [bucket, amountUsd] of spillByBucket) {
+      flags.push({ kind: 'PLACEMENT_SPILLOVER', assetClass: ac, bucket, amountUsd, ...occupancy });
     }
   }
 
   return { targetLocation, placementFlags: flags };
+}
+
+/**
+ * Step 7.7 — Tax-aware sell shaping.
+ *
+ * After greedyPlace and the gap-fill (steps 7–7.5), scan for taxable sells on
+ * TAX_ADVANTAGED-preferred asset classes and redirect them to TA accounts where
+ * possible by performing a 4-way swap of Δ dollars:
+ *
+ *   targetLocation[T][ac] += Δ   T sells Δ less of ac  (keeps the position)
+ *   targetLocation[A][ac] -= Δ   A's ac target shrinks  (A "absorbs" the sell)
+ *   targetLocation[T][Y]  -= Δ   T buys Δ less of Y    (the per-account offset)
+ *   targetLocation[A][Y]  += Δ   A buys Δ more of Y    (restores A's balance)
+ *
+ * Invariants preserved:
+ *   • Σ_ac targetLocation[acct][ac] = freeCapacity[acct]   (per-account net-zero)
+ *   • Σ_acct targetLocation[acct][ac]                       (household class totals)
+ *
+ * Constraints:
+ *   • Δ ≤ targetLocation[A][ac]  → A's target never goes negative
+ *   • Δ ≤ tBuyY                  → T's buy of Y only shrinks, never flips to a sell
+ *   • ac prefers TAX_ADVANTAGED  → don't redirect FIXED_INCOME / CASH sells
+ *   • A must be eligible for both ac and Y
+ */
+export function redirectTaxableSells(
+  accounts: Account[],
+  unlockedCurrent: ValuesByAccount,
+  targetLocation: ValuesByAccount,
+  effectiveAllowed: Record<string, Set<AssetClass>>,
+  strategy: Strategy,
+): void {
+  const taxableAccounts = accounts.filter(isTaxableAccount);
+  const taAccounts      = accounts.filter(a => accountBucket(a.type) === 'TAX_ADVANTAGED');
+
+  for (const T of taxableAccounts) {
+    for (const ac of ALL_ASSET_CLASSES) {
+      // Only redirect sells of classes whose primary home is tax-advantaged. The
+      // preference may be the broad bucket or a specific tier (TAX_DEFERRED / TAX_FREE,
+      // issue #89) — all are sheltered homes, so all are eligible for redirect.
+      const prefTarget = (strategy.placement[ac] ?? ['TAX_ADVANTAGED', 'TAXABLE'])[0];
+      if (targetTaxTreatment(prefTarget, accounts) !== 'TAX_ADVANTAGED') continue;
+
+      let toRedirect = unlockedCurrent[T.id][ac] - targetLocation[T.id][ac];
+      if (toRedirect <= EPSILON) continue; // T is not selling this class
+
+      for (const A of taAccounts) {
+        if (toRedirect <= EPSILON) break;
+        if (!effectiveAllowed[A.id].has(ac)) continue;
+        // Quick pre-check: A must have some ac target to give up.
+        if (targetLocation[A.id][ac] <= EPSILON) continue;
+
+        // Iterate compensating classes Y: T has a net buy of Y and A can hold Y.
+        for (const Y of ALL_ASSET_CLASSES) {
+          if (toRedirect <= EPSILON) break;
+          if (Y === ac) continue;
+
+          // For TAXABLE-preferred classes (e.g. FIXED_INCOME), only allow as Y when
+          // A already has a greedyPlace allocation for Y. That means FI was already
+          // being put in A as a spillover — extending it is acceptable. Creating a
+          // brand-new FI-in-TA position would silently undo the placement intent.
+          const yPrefTarget = (strategy.placement[Y] ?? ['TAX_ADVANTAGED', 'TAXABLE'])[0];
+          if (targetTaxTreatment(yPrefTarget, accounts) !== 'TAX_ADVANTAGED' && targetLocation[A.id][Y] <= EPSILON) continue;
+
+          // Re-read live value — earlier Y iterations may have reduced it.
+          const aAbsorbNow = targetLocation[A.id][ac];
+          if (aAbsorbNow <= EPSILON) break; // A is exhausted for this ac
+
+          const tBuyY = targetLocation[T.id][Y] - unlockedCurrent[T.id][Y];
+          if (tBuyY <= EPSILON) continue; // T has no net buy of Y to use as offset
+          if (!effectiveAllowed[A.id].has(Y)) continue;
+
+          const redirect = Math.min(toRedirect, aAbsorbNow, tBuyY);
+          if (redirect <= EPSILON) continue;
+
+          targetLocation[T.id][ac] += redirect;
+          targetLocation[A.id][ac] -= redirect;
+          targetLocation[T.id][Y]  -= redirect;
+          targetLocation[A.id][Y]  += redirect;
+
+          toRedirect -= redirect;
+        }
+      }
+    }
+  }
 }

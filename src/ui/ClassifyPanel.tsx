@@ -1,11 +1,11 @@
 import { useState, Fragment } from 'react';
-import type { Account, AssetClass, Flag, FundDecomposition, PlacementBucket, Position } from '../engine/types';
+import type { Account, AssetClass, FundDecomposition, PlacementBucket, Position } from '../engine/types';
 import { ALL_ASSET_CLASSES } from '../engine/types';
 import { BUILTIN_CLASS_MAP, makeClassifier } from '../engine/classify';
 import { isChildClass, isParentClass, childrenOf } from '../engine/hierarchy';
 import { accountBucket } from '../engine/placement';
 import { nativeAllocationByAccount } from '../engine/nativeAllocation';
-import { AC_COLOR, AC_LABEL, ALLOCATION_FAMILIES, BUCKET_COLOR, BUCKET_LABEL, FAMILY_COLOR, FAMILY_OF, fmtUsd } from './fmt';
+import { AC_COLOR, AC_LABEL, ALLOCATION_FAMILIES, BUCKET_COLOR, BUCKET_LABEL, FAMILY_COLOR, FAMILY_OF, fmtPct, fmtPctValue, fmtUsd } from './fmt';
 import { PieChart } from './PieChart';
 import { StackedBars } from './StackedBars';
 import type { StackedRow, LegendEntry } from './StackedBars';
@@ -46,7 +46,6 @@ function ClassOptions() {
 interface Props {
   accounts: Account[];
   positions: Position[];
-  flags: Flag[];
   tickerOverrides: Record<string, AssetClass>;
   setTickerOverrides: (o: Record<string, AssetClass>) => void;
   decompositions: Record<string, FundDecomposition>;
@@ -88,7 +87,7 @@ function DecompWeightBars({ decomp }: { decomp: FundDecomposition }) {
       {ALLOCATION_FAMILIES.filter(f => fam[f] > 0).map(f => (
         <div
           key={f}
-          title={`${f}: ${Math.round((fam[f] / total) * 100)}%`}
+          title={`${f}: ${fmtPct(fam[f] / total, 0)}`}
           style={{ width: `${(fam[f] / total) * 100}%`, background: FAMILY_COLOR[f] ?? '#ccc' }}
         />
       ))}
@@ -120,13 +119,17 @@ function DecompEditor({
     const v = parseFloat(draft[ac] ?? '0');
     return s + (isNaN(v) ? 0 : v);
   }, 0);
-  const sumOk = Math.abs(sum - 100) <= 0.5;
+  // A negative weight is invalid, not silently dropped on apply (#321).
+  const hasNegative = ALL_ASSET_CLASSES.some(ac => parseFloat(draft[ac] ?? '0') < 0);
+  const sumOk = !hasNegative && Math.abs(sum - 100) <= 0.5;
 
   function handleApply() {
+    // Keep the weights as typed, then rescale so they sum to exactly 100% (#321):
+    // the ±0.5% the editor accepts would otherwise understate every class.
     const result: FundDecomposition = {};
     for (const ac of ALL_ASSET_CLASSES) {
       const v = parseFloat(draft[ac] ?? '0');
-      if (!isNaN(v) && v > 0) result[ac] = Math.round(v * 10) / 1000;
+      if (!isNaN(v) && v > 0) result[ac] = v / sum;
     }
     onApply(result);
   }
@@ -162,7 +165,7 @@ function DecompEditor({
       </div>
       <div className="flex items-center justify-between pt-1">
         <span className={`inline-flex items-center gap-1 text-xs font-medium ${sumOk ? 'text-ok' : 'text-danger'}`}>
-          Sum: {sum.toFixed(1)}% {sumOk ? <IconCheck size={12} /> : '(must be ~100%)'}
+          Sum: {fmtPctValue(sum)} {sumOk ? <IconCheck size={12} /> : hasNegative ? '(weights can’t be negative)' : '(must be ~100%)'}
         </span>
         <div className="flex gap-2">
           <button
@@ -185,7 +188,7 @@ function DecompEditor({
 }
 
 export function ClassifyPanel({
-  accounts, positions, flags,
+  accounts, positions,
   tickerOverrides, setTickerOverrides,
   decompositions, setDecompositions,
 }: Props) {
@@ -216,16 +219,6 @@ export function ClassifyPanel({
     const builtin  = BUILTIN_CLASS_MAP[t];
     const source: Source = override ? 'override' : builtin ? 'builtin' : 'unmapped';
     rows.push({ ticker: t, description: p.description, effective: override ?? builtin ?? null, source });
-  }
-
-  // Include any flagged-unmapped tickers not already in positions (defensive).
-  for (const f of flags) {
-    if (f.kind !== 'UNMAPPED_HOLDING') continue;
-    const t = f.ticker.toUpperCase();
-    if (!seen.has(t)) {
-      seen.add(t);
-      rows.push({ ticker: t, description: undefined, effective: null, source: 'unmapped' });
-    }
   }
 
   const unmapped   = rows.filter(r => r.source === 'unmapped');
@@ -500,7 +493,7 @@ export function ClassifyPanel({
                             <DecompWeightBars decomp={decomp} />
                             <span className="font-mono text-[10.5px] text-muted-3">
                               {(Object.entries(decomp) as [AssetClass, number][])
-                                .map(([ac, w]) => `${AC_LABEL[ac] ?? ac} ${Math.round(w * 100)}%`)
+                                .map(([ac, w]) => `${AC_LABEL[ac] ?? ac} ${fmtPct(w, 0)}`)
                                 .join(' · ')}
                             </span>
                           </div>

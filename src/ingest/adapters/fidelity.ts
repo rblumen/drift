@@ -6,18 +6,15 @@
 // visible in the current view (Account Number + Account Name columns identify
 // each account).
 //
-// Single-account use: parseFidelityCsv(text, accountId) — same API as the
-// Schwab/Empower adapters; all rows are assigned to the given accountId.
-//
-// Multi-account use: parseFidelityMultiCsv(text) — groups rows by Account
-// Number and returns the discovered accounts so the caller can map each group
-// to an app account ID before committing positions.
+// parseFidelityMultiCsv(text) groups rows by Account Number and returns the
+// discovered accounts so the caller can map each group to an app account ID
+// before committing positions. A single-account file yields one account.
 //
 // Column names confirmed against the 2026-05 Fidelity export format.
 
 import Papa from 'papaparse';
-import { parseCsv, parseCsvMultiByAccount } from '../csv';
-import type { CsvParseResult, DiscoveredAccount, MultiAccountResult } from '../csv';
+import { normalizeNewlines, parseCsvMultiByAccount } from '../csv';
+import type { MultiAccountResult } from '../csv';
 
 // ── Footer stripping ──────────────────────────────────────────────────────────
 
@@ -38,7 +35,7 @@ import type { CsvParseResult, DiscoveredAccount, MultiAccountResult } from '../c
  * This function also normalises line endings, so callers don't need to.
  */
 function stripFooter(text: string): string {
-  const normalised = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const normalised = normalizeNewlines(text);
   const lines = normalised.split('\n');
   const cells = (line: string): string[] =>
     line.trim() === '' ? [] : (Papa.parse<string[]>(line).data[0] ?? []);
@@ -67,24 +64,11 @@ const COL = {
   costBasis:     'Cost Basis Total',
 } as const;
 
-// ── Single-account adapter (backward-compatible) ──────────────────────────────
-
-export function parseFidelityCsv(csvText: string, accountId: string): CsvParseResult {
-  return parseCsv(stripFooter(csvText), accountId, {
-    ticker:      COL.ticker,
-    marketValue: COL.marketValue,
-    description: COL.description,
-    price:       COL.price,
-    costBasis:   COL.costBasis,
-  });
-}
-
 // ── Multi-account adapter ─────────────────────────────────────────────────────
 
 // Fidelity reuses the shared multi-account shape. `positionsByNumber` keys are
 // the raw Fidelity account numbers (e.g. "X12-345678"); each position's
 // `accountId` is that number as a placeholder until the caller remaps it.
-export type FidelityDiscoveredAccount = DiscoveredAccount;
 type FidelityMultiResult       = MultiAccountResult;
 
 export function parseFidelityMultiCsv(csvText: string): FidelityMultiResult {

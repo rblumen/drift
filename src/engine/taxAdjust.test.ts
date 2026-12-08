@@ -119,13 +119,19 @@ describe('Tax adjustment (supports Goal 4, issue #7): findMissingCostBasis', () 
     expect(missing).toEqual([]);
   });
 
-  it('flags implausible basis the same as missing', () => {
+  it('flags an unusable basis (negative, NaN) the same as missing', () => {
     const missing = findMissingCostBasis(accounts, [
       { accountId: 'tax', ticker: 'A', marketValue: 1000, costBasis: -1 },
-      { accountId: 'tax', ticker: 'B', marketValue: 1000, costBasis: 2000 }, // B > V
       { accountId: 'tax', ticker: 'C', marketValue: 1000, costBasis: NaN },
     ]);
-    expect(missing.map(m => m.ticker)).toEqual(['A', 'B', 'C']);
+    expect(missing.map(m => m.ticker)).toEqual(['A', 'C']);
+  });
+
+  it('does not flag a basis above market value — a position held at a loss (#330)', () => {
+    const missing = findMissingCostBasis(accounts, [
+      { accountId: 'tax', ticker: 'B', marketValue: 1000, costBasis: 2000 },
+    ]);
+    expect(missing).toEqual([]);
   });
 
   it('skips zero-value positions', () => {

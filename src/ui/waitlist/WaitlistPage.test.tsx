@@ -1,19 +1,11 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WaitlistPage from './WaitlistPage';
-
-(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
-
-let container: HTMLDivElement | null = null;
-let root: Root | null = null;
+import { mount as mountNode, container } from '../../testkit/render';
 
 async function mount() {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
-  await act(async () => { root!.render(<WaitlistPage />); });
+  await mountNode(<WaitlistPage />);
 }
 
 function setValue(el: HTMLInputElement | HTMLSelectElement, value: string) {
@@ -32,9 +24,7 @@ async function submit() {
   });
 }
 
-afterEach(async () => {
-  await act(async () => { root?.unmount(); });
-  container?.remove();
+afterEach(() => {
   vi.unstubAllGlobals();
 });
 

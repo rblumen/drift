@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import type { AssetClass, Position, Account, Strategy } from '../engine/types';
+import type { AssetClass, Position, Account, Strategy, FundDecomposition } from '../engine/types';
 import { ALL_ASSET_CLASSES } from '../engine/types.js';
-import { CLASS_HIERARCHY } from '../engine/hierarchy.js';
-import { DEFAULT_PLACEMENT as ENGINE_DEFAULT_PLACEMENT } from '../engine/strategy.js';
+import { CLASS_HIERARCHY, splitMixedParentTargets, normalizeDecompositions } from '../engine/hierarchy.js';
+import { DEFAULT_PLACEMENT } from '../engine/strategy.js';
 
 const ACCOUNT_TYPES = [
   'TAXABLE', 'TRADITIONAL_IRA', 'ROTH_IRA', 'FOUR_OH_ONE_K',
@@ -102,14 +102,6 @@ const targetsSchema = z.object(targetShape).refine(
   { message: 'Target weights must sum to 1.0 (±0.001)' },
 );
 
-// Default placement for any asset class missing from an old saved strategy (issue #89
-// asset-location defaults). Single-sourced from the engine's DEFAULT_PLACEMENT (issues
-// #119, #127) so the migration backfill and DEFAULT_STRATEGY.placement can never drift
-// apart. These are *starting points* — the migration in migrateStrategyTargets only
-// backfills classes a saved strategy never specified, so adopting these never overwrites
-// an existing/imported selection (see that function).
-const DEFAULT_PLACEMENT: Record<string, string[]> = ENGINE_DEFAULT_PLACEMENT;
-
 // Migration: upgrades old saves when new asset classes are added.
 //   1. Targets: for each parent class in CLASS_HIERARCHY, if the parent has a
 //      non-trivial target (> 0.001) and all children sum to < 0.001, split the
@@ -131,11 +123,11 @@ const migrateStrategyTargets = (raw: unknown): unknown => {
   if (typeof targets === 'object' && targets !== null) {
     let t = targets as Record<string, number>;
     for (const [parent, group] of Object.entries(CLASS_HIERARCHY)) {
-      if (!group!.migrateSplit) continue;
+      if (!group.migrateSplit) continue;
       const parentVal = t[parent] ?? 0;
-      const childSum = group!.children.reduce((s, c) => s + (t[c] ?? 0), 0);
+      const childSum = group.children.reduce((s, c) => s + (t[c] ?? 0), 0);
       if (parentVal > 0.001 && childSum < 0.001) {
-        const { children, defaultWeights } = group!;
+        const { children, defaultWeights } = group;
         const splits: Record<string, number> = {};
         let allocated = 0;
         for (let i = 0; i < children.length - 1; i++) {
@@ -148,10 +140,16 @@ const migrateStrategyTargets = (raw: unknown): unknown => {
         t = { ...t, [parent]: 0, ...splits };
       }
     }
+    // A target on both a parent and one of its children never converges (#320):
+    // move the parent's share into its children, as the Strategy panel's expand does.
+    t = splitMixedParentTargets(t);
     r = { ...r, targets: t };
   }
 
-  // 2. Placement migration: fill in defaults for any missing asset class.
+  // 2. Placement migration: fill in defaults for any missing asset class. The defaults
+  //    are the engine's DEFAULT_PLACEMENT (issues #89, #119, #127), the same object
+  //    DEFAULT_STRATEGY.placement uses, so the two can never drift apart. They only
+  //    backfill classes a saved strategy never specified; existing choices are kept.
   const placement = r['placement'];
   if (typeof placement === 'object' && placement !== null) {
     r = { ...r, placement: { ...DEFAULT_PLACEMENT, ...(placement as Record<string, unknown>) } };
@@ -171,16 +169,18 @@ export const strategySchema = z.preprocess(migrateStrategyTargets, z.object({
     z.array(z.union([z.enum(PLACEMENT_TARGETS), z.string().startsWith('account:')])),
   ),
   toleranceAbs: z.number().min(0).max(1),
-  toleranceRel: z.number().min(0).max(1).optional(),
-  // Target band as a fraction of the trigger tolerance (issue #42). (0, 1]; the
-  // engine defaults a missing value to 0.5. 0 is excluded — it would demand exact
-  // targets, defeating trade-count minimization.
-  rebalanceTargetFraction: z.number().gt(0).max(1).optional(),
+  // The next four may be missing from older saves. Each default is the value a
+  // missing field has always meant (DEFAULT_STRATEGY's value), so a parsed strategy
+  // is always complete and the engine and UI read these without fallbacks (#341).
+  // Changing one changes what every old save loads as.
+  toleranceRel: z.number().min(0).max(1).optional().default(0.25),
+  // Target band as a fraction of the trigger tolerance (issue #42). (0, 1]. 0 is
+  // excluded — it would demand exact targets, defeating trade-count minimization.
+  rebalanceTargetFraction: z.number().gt(0).max(1).optional().default(0.5),
   minTradeUsd:  z.number().nonnegative(),
-  preferTaxAdvantagedRebalance: z.boolean().optional(),
-  // Composite buys of held blended funds (issue #49). Optional; the engine
-  // defaults a missing value to true.
-  preferCompositeBuys: z.boolean().optional(),
+  preferTaxAdvantagedRebalance: z.boolean().optional().default(true),
+  // Composite buys of held blended funds (issue #49).
+  preferCompositeBuys: z.boolean().optional().default(true),
   taxAdjustment: z.object({
     enabled: z.boolean(),
     effectiveRateAtRetirement: z.number().min(0).max(1),
@@ -214,8 +214,13 @@ const fundDecompositionSchema = z.record(
   z.number().min(0).max(1),
 );
 
-// The full decompositions map stored in AppState: ticker → FundDecomposition
-const decompositionsSchema = z.record(z.string(), fundDecompositionSchema);
+// The full decompositions map stored in AppState: ticker → FundDecomposition.
+// Each fund's weights are normalized to sum to 1 on parse (#321); a fund with no
+// positive weight is dropped. Normalizing rather than rejecting keeps an older save
+// whose weights summed to 0.995 from failing to load as a whole.
+const decompositionsSchema = z.record(z.string(), fundDecompositionSchema).transform(
+  d => normalizeDecompositions(d as Record<string, FundDecomposition>),
+);
 
 // Next-rebalance reminder. All fields optional so old saves remain valid.
 //   - nextDueAt: unix ms — the date the user picked for their next rebalance.
