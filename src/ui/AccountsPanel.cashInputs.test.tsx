@@ -3,16 +3,12 @@
 // #333 — the free-cash and additional-withdrawal inputs follow their stored
 // values when those change from outside the panel (Load sample, Reset, Load
 // file, a sync), and per-account new cash is formatted with fmtUsd.
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { act, useState } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
 import { AccountsPanel } from './AccountsPanel';
 import type { Account } from '../engine/types';
+import { mount, container } from '../testkit/render';
 
-(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
-
-let container: HTMLDivElement | null = null;
-let root: Root | null = null;
 let setOutside: { freeCash: (v: number) => void; withdrawal: (v: number) => void } | null = null;
 
 function Harness({ accounts }: { accounts: Account[] }) {
@@ -32,18 +28,8 @@ function Harness({ accounts }: { accounts: Account[] }) {
 }
 
 async function render(accounts: Account[] = [{ id: 'a1', name: 'Brokerage', institution: 'Schwab', type: 'TAXABLE' }]) {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
-  await act(async () => { root!.render(<Harness accounts={accounts} />); });
+  await mount(<Harness accounts={accounts} />);
 }
-
-afterEach(() => {
-  act(() => root?.unmount());
-  container?.remove();
-  container = null;
-  root = null;
-});
 
 const input = (label: string) => container!.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
 const FREE_CASH = 'Planned deposits (dollars)';

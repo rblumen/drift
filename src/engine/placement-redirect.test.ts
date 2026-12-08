@@ -2,17 +2,10 @@ import { describe, it, expect } from 'vitest';
 import type { Account, Position, AssetClass, Strategy } from './types';
 import { DEFAULT_STRATEGY } from './strategy';
 import { rebalance } from './rebalance';
+import { tradeFor } from './testkit';
 import { zeroByClass } from './utils';
 
 // â”€â”€â”€ helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-function tradeFor(
-  trades: ReturnType<typeof rebalance>['trades'],
-  accountId: string,
-  assetClass: AssetClass,
-) {
-  return trades.find(t => t.accountId === accountId && t.assetClass === assetClass);
-}
 
 function accountSum(trades: ReturnType<typeof rebalance>['trades'], accountId: string) {
   return trades.filter(t => t.accountId === accountId).reduce((s, t) => s + t.deltaUsd, 0);

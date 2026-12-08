@@ -4,9 +4,8 @@
 // expose a role="img" text alternative summarizing both series, draw the right
 // number of drift marks for a known input, and the segmented toggle switches the
 // active view (families ↔ sub-classes). Modeled on ConfirmDialog.test.tsx.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
 import { useState } from 'react';
 import { RadarChart } from './RadarChart';
 import type { RadarDatum } from './RadarChart';
@@ -14,23 +13,11 @@ import { BulletBars } from './BulletBars';
 import type { BulletDatum } from './BulletBars';
 import { AllocationViews } from './AllocationViews';
 import type { ChartView } from './AllocationViews';
-
-(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
-
-let container: HTMLDivElement;
-let root: Root | null = null;
+import { mount, container } from '../testkit/render';
 
 async function render(node: React.ReactNode): Promise<void> {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
-  await act(async () => { root!.render(node); });
+  await mount(node);
 }
-
-afterEach(async () => {
-  if (root) { await act(async () => { root!.unmount(); }); root = null; }
-  container?.remove();
-});
 
 // US over target, Intl/Bonds under, EM/Alts over. Two families are within ±0.2pp
 // of nothing here, so all five carry drift.

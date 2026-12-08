@@ -3,17 +3,10 @@ import type { Account, Position, AssetClass, Strategy } from './types';
 import { ALL_ASSET_CLASSES } from './types';
 import { DEFAULT_STRATEGY } from './strategy';
 import { rebalance } from './rebalance';
+import { tradeFor, NO_POSITIONS } from './testkit';
 import { zeroByClass } from './utils';
 
 // â”€â”€â”€ helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-function tradeFor(
-  trades: ReturnType<typeof rebalance>['trades'],
-  accountId: string,
-  assetClass: AssetClass,
-) {
-  return trades.find(t => t.accountId === accountId && t.assetClass === assetClass);
-}
 
 function accountSum(trades: ReturnType<typeof rebalance>['trades'], accountId: string) {
   return trades.filter(t => t.accountId === accountId).reduce((s, t) => s + t.deltaUsd, 0);
@@ -29,8 +22,6 @@ const near = (a: number, b: number, tol = 1) => Math.abs(a - b) <= tol;
 const ZERO_TARGETS = zeroByClass();
 
 // â”€â”€â”€ shared fixtures â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-const NO_POSITIONS: Position[] = [];
 
 describe('Goal 10: trade-count minimization â€” drop marginal trades (backlog #16)', () => {
   // â”€â”€ small-account pair collapses when both classes stay within tolerance â”€â”€â”€

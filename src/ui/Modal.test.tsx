@@ -3,27 +3,14 @@
 // #344: the shared Modal shell's focus contract — focus moves in on open,
 // Tab/Shift+Tab stay inside (radio groups are one stop), Escape closes only
 // when the dialog allows it, focus returns to the opener on close.
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { act, useState } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
 import { Modal } from './Modal';
 import { HowItWorksDrawer } from './HowItWorksDrawer';
-
-(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
-
-let container: HTMLDivElement;
-let root: Root | null = null;
-
-afterEach(async () => {
-  if (root) { await act(async () => { root!.unmount(); }); root = null; }
-  container?.remove();
-});
+import { mount } from '../testkit/render';
 
 async function render(node: React.ReactNode): Promise<void> {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
-  await act(async () => { root!.render(node); });
+  await mount(node);
 }
 
 const key = (k: string, shiftKey = false) => act(async () => {

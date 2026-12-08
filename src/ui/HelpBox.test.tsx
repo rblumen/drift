@@ -7,36 +7,26 @@
 // renders the popover via a portal to document.body with `position: fixed`
 // coordinates computed from the trigger's bounding rect, so it always
 // escapes ancestor scroll containers. These tests lock in that behavior.
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
 import { HelpTip } from './HelpBox';
-
-(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
-
-let container: HTMLDivElement | null = null;
-let root: Root | null = null;
+import { mount } from '../testkit/render';
 
 async function renderInScrollWrapper(): Promise<void> {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
-  await act(async () => {
-    root!.render(
-      <div className="overflow-x-auto" data-testid="scroll-wrapper" style={{ overflow: 'auto' }}>
-        <table>
-          <thead>
-            <tr>
-              <th>
-                Drift
-                <HelpTip dir="up">Help text content</HelpTip>
-              </th>
-            </tr>
-          </thead>
-        </table>
-      </div>,
-    );
-  });
+  await mount(
+    <div className="overflow-x-auto" data-testid="scroll-wrapper" style={{ overflow: 'auto' }}>
+      <table>
+        <thead>
+          <tr>
+            <th>
+              Drift
+              <HelpTip dir="up">Help text content</HelpTip>
+            </th>
+          </tr>
+        </thead>
+      </table>
+    </div>,
+  );
 }
 
 function openTip(): Promise<void> {
@@ -45,12 +35,6 @@ function openTip(): Promise<void> {
     btn.click();
   });
 }
-
-afterEach(async () => {
-  if (root) { await act(async () => { root!.unmount(); }); root = null; }
-  container?.remove();
-  container = null;
-});
 
 describe('HelpTip popover portal (issue #190)', () => {
   it('renders the tooltip outside the scrollable ancestor (as a child of document.body)', async () => {

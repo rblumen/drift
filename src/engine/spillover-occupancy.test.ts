@@ -1,39 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import type { Account, Position, Strategy, AssetClass, PlacementTarget, Flag } from './types';
-import { DEFAULT_STRATEGY } from './strategy';
+import type { Account, Position, AssetClass } from './types';
 import { rebalance } from './rebalance';
+import { stratWithPlacement as strat, spillovers } from './testkit';
 
 // Issue #199: PLACEMENT_SPILLOVER carries preferredBucket + occupiedBy so the UI
 // can say what fills the overflowed home ("$10,000 locked (VOO) and $2,000 cash
 // occupy taxable") instead of a bare "preferred bucket full".
 
 // ─── helpers ───────────────────────────────────────────────────────────────────────
-
-function targets(partial: Partial<Record<AssetClass, number>>): Record<AssetClass, number> {
-  const base = Object.fromEntries(
-    (Object.keys(DEFAULT_STRATEGY.targets) as AssetClass[]).map(ac => [ac, 0]),
-  ) as Record<AssetClass, number>;
-  return { ...base, ...partial };
-}
-
-function strat(
-  tg: Partial<Record<AssetClass, number>>,
-  placement: Partial<Record<AssetClass, PlacementTarget[]>>,
-  toleranceAbs = 0,
-): Strategy {
-  return {
-    ...DEFAULT_STRATEGY,
-    targets: targets(tg),
-    placement: { ...DEFAULT_STRATEGY.placement, ...placement } as Strategy['placement'],
-    toleranceAbs,
-    minTradeUsd: 0,
-  };
-}
-
-type SpilloverFlag = Extract<Flag, { kind: 'PLACEMENT_SPILLOVER' }>;
-
-const spillovers = (flags: Flag[]): SpilloverFlag[] =>
-  flags.filter((f): f is SpilloverFlag => f.kind === 'PLACEMENT_SPILLOVER');
 
 // ─── locked position + in-band cash occupy the preferred taxable bucket ─────────────
 

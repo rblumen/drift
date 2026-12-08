@@ -4,16 +4,11 @@
 // sites was replaced with this styled, accessible ConfirmDialog. These tests
 // cover the a11y contract directly: role/labelling, initial focus, Escape,
 // Tab trap, backdrop click, and focus restoration to the trigger.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
 import { useState } from 'react';
 import { ConfirmDialog } from './ConfirmDialog';
-
-(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
-
-let container: HTMLDivElement;
-let root: Root | null = null;
+import { mount } from '../testkit/render';
 
 function Harness() {
   const [open, setOpen] = useState(false);
@@ -36,10 +31,7 @@ function Harness() {
 }
 
 async function render(): Promise<void> {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
-  await act(async () => { root!.render(<Harness />); });
+  await mount(<Harness />);
 }
 
 function fire(el: Document, type: string, opts: KeyboardEventInit = {}): Promise<void> {
@@ -58,11 +50,6 @@ async function openDialog(): Promise<void> {
 
 beforeEach(async () => {
   await render();
-});
-
-afterEach(async () => {
-  if (root) { await act(async () => { root!.unmount(); }); root = null; }
-  container?.remove();
 });
 
 describe('ConfirmDialog (issue #151)', () => {

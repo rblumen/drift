@@ -3,17 +3,10 @@ import type { Account, Position, AssetClass, Strategy } from './types';
 import { ALL_ASSET_CLASSES } from './types';
 import { DEFAULT_STRATEGY } from './strategy';
 import { rebalance } from './rebalance';
+import { tradeFor, NO_POSITIONS } from './testkit';
 import { zeroByClass } from './utils';
 
 // â”€â”€â”€ helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-function tradeFor(
-  trades: ReturnType<typeof rebalance>['trades'],
-  accountId: string,
-  assetClass: AssetClass,
-) {
-  return trades.find(t => t.accountId === accountId && t.assetClass === assetClass);
-}
 
 function accountSum(trades: ReturnType<typeof rebalance>['trades'], accountId: string) {
   return trades.filter(t => t.accountId === accountId).reduce((s, t) => s + t.deltaUsd, 0);
@@ -36,8 +29,6 @@ const BASE_ACCOUNTS: Account[] = [
   { id: 'ira',    name: 'Fidelity Trad IRA',   institution: 'Fidelity', type: 'TRADITIONAL_IRA', newCash: 300_000 },
   { id: 'k401',   name: 'Empower 401k',        institution: 'Empower',  type: 'FOUR_OH_ONE_K',   newCash: 500_000 },
 ];
-
-const NO_POSITIONS: Position[] = [];
 
 // Positions that exactly match the Â§9 target location â€” used for tolerance tests.
 const ON_TARGET_POSITIONS: Position[] = [

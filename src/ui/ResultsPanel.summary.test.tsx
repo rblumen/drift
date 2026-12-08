@@ -5,13 +5,11 @@
 //     dollars ÷ household value).
 //  2. FlagStrip: renders the short tracking tag and keeps the full advisory
 //     message reachable behind "See reasoning" (no information may be lost).
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
 import { computeTurnover, FlagStrip, FLAG_META } from './ResultsPanel';
 import type { Flag } from '../engine/types';
-
-(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+import { mount, container } from '../testkit/render';
 
 describe('computeTurnover (#194 summary strip)', () => {
   it('sums the absolute trade dollars and divides by household value', () => {
@@ -38,24 +36,11 @@ describe('computeTurnover (#194 summary strip)', () => {
   });
 });
 
-let container: HTMLDivElement | null = null;
-let root: Root | null = null;
 
 async function render(flag: Flag) {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
-  await act(async () => {
-    root!.render(<FlagStrip flag={flag} accounts={[]} />);
-  });
+  await mount(<FlagStrip flag={flag} accounts={[]} />);
   return container;
 }
-
-afterEach(async () => {
-  if (root) { await act(async () => { root!.unmount(); }); root = null; }
-  container?.remove();
-  container = null;
-});
 
 describe('FlagStrip (#194 flag strips)', () => {
   const sale: Flag = { kind: 'TAXABLE_SALE', accountId: 'schwab', assetClass: 'US_LARGE_CAP', amountUsd: 12_345 };

@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import type { Account, Position, Strategy, AssetClass, PlacementTarget } from './types';
+import type { Account } from './types';
 import { DEFAULT_STRATEGY } from './strategy';
 import { rebalance } from './rebalance';
+import { stratWithPlacement as strat, tradeFor, spillovers, NO_POSITIONS } from './testkit';
 import { parseStrategy } from '../ingest/schema';
 
 // Issue #89 Phase 1: placement preferences can target tax-deferred (Traditional/401k)
@@ -10,44 +11,14 @@ import { parseStrategy } from '../ingest/schema';
 
 // ─── helpers ───────────────────────────────────────────────────────────────────────
 
-function targets(partial: Partial<Record<AssetClass, number>>): Record<AssetClass, number> {
-  const base = Object.fromEntries(
-    (Object.keys(DEFAULT_STRATEGY.targets) as AssetClass[]).map(ac => [ac, 0]),
-  ) as Record<AssetClass, number>;
-  return { ...base, ...partial };
-}
-
 // Build a strategy with explicit placement overrides; zero tolerance + zero minTrade so
 // every targeted class participates and we read raw placement output.
-function strat(
-  tg: Partial<Record<AssetClass, number>>,
-  placement: Partial<Record<AssetClass, PlacementTarget[]>>,
-): Strategy {
-  return {
-    ...DEFAULT_STRATEGY,
-    targets: targets(tg),
-    placement: { ...DEFAULT_STRATEGY.placement, ...placement } as Strategy['placement'],
-    toleranceAbs: 0,
-    minTradeUsd: 0,
-  };
-}
-
-const tradeFor = (
-  trades: ReturnType<typeof rebalance>['trades'],
-  accountId: string,
-  ac: AssetClass,
-) => trades.find(t => t.accountId === accountId && t.assetClass === ac);
-
-const spillovers = (flags: ReturnType<typeof rebalance>['flags']) =>
-  flags.filter(f => f.kind === 'PLACEMENT_SPILLOVER');
-
 // Roth (small) · Traditional (large) → $100k household so target weights map directly to
 // dollars. Greenfield: value is all newCash.
 const ACCOUNTS: Account[] = [
   { id: 'roth', name: 'Roth IRA',     institution: 'Fid', type: 'ROTH_IRA',        newCash: 20_000 },
   { id: 'trad', name: 'Trad IRA',     institution: 'Fid', type: 'TRADITIONAL_IRA', newCash: 80_000 },
 ];
-const NO_POSITIONS: Position[] = [];
 
 // ─── subdivision: tax-deferred vs tax-free ───────────────────────────────────────────
 
