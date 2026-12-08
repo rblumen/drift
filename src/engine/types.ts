@@ -297,6 +297,36 @@ export interface RebalanceResult {
      *  withdrawal or RMD is being funded (issue #14). Mirror of newCashDeployed. */
     withdrawalRaised: number;
   };
+  /** Household drift from target, today and after trades (#326). The one source for
+   *  every "drift" figure the UI shows, so Overview and Results cannot disagree.
+   *  In the after-tax space when tax adjustment is on. See engine/driftSummary.ts. */
+  driftSummary: DriftSummary;
+}
+
+/** One class's drift from target, before and after the recommended trades (#326). */
+export interface ClassDrift {
+  assetClass: AssetClass;
+  current: number;
+  target: number;
+  projected: number;
+  /** current − target (signed). */
+  drift: number;
+  /** projected − target (signed). */
+  projectedDrift: number;
+  /** Out of its 5/25 band today AND large enough to act on (see summarizeDrift). */
+  outOfBand: boolean;
+}
+
+/** Household drift summary (#326), built by engine/driftSummary.ts. */
+export interface DriftSummary {
+  /** Every class carrying current, projected or target weight, in ALL_ASSET_CLASSES order. */
+  classes: ClassDrift[];
+  /** Largest |current − target| across `classes`. */
+  maxDrift: number;
+  /** Largest |projected − target| across `classes`. */
+  maxProjectedDrift: number;
+  /** Number of classes with `outOfBand` set. */
+  outOfBandCount: number;
 }
 
 /** One thing occupying a spillover flag's preferred bucket (issue #199) — the

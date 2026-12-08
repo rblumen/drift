@@ -18,8 +18,6 @@ import { ClassifyPanel } from './ui/ClassifyPanel';
 import { StrategyPanel } from './ui/StrategyPanel';
 import { ResultsPanel } from './ui/ResultsPanel';
 import { fmtUsd, rollupFamilies, ALLOCATION_FAMILIES } from './ui/fmt';
-import { effectiveTolerance } from './engine/utils';
-import { ALL_ASSET_CLASSES } from './engine/types';
 import { DriftWordmark } from './ui/Logo';
 import { HowItWorksDrawer } from './ui/HowItWorksDrawer';
 import { ConfirmDialog } from './ui/ConfirmDialog';
@@ -315,25 +313,6 @@ export default function App() {
   const hasAccounts   = accounts.length > 0;
   const hasPositions  = enginePositions.length > 0;
   const allClassified = hasPositions && unmappedCount === 0;
-
-  // ── Drift-from-target summary (Overview "Drift from target" cell) ───────────
-  // Max absolute per-class drift (current − target) across every class, plus a
-  // count of classes currently out of their rebalance band. Pure derivation from
-  // the same currentWeights / targets / tolerance the engine already exposes, so
-  // the Overview cell and the Results allocation table agree.
-  const driftInfo = useMemo(() => {
-    let maxAbs = 0;
-    let outOfBand = 0;
-    for (const ac of ALL_ASSET_CLASSES) {
-      const cur = result.currentWeights[ac] ?? 0;
-      const tgt = strategy.targets[ac] ?? 0;
-      if (cur === 0 && tgt === 0) continue;
-      const dev = Math.abs(cur - tgt);
-      if (dev > maxAbs) maxAbs = dev;
-      if (dev > effectiveTolerance(ac, strategy)) outOfBand += 1;
-    }
-    return { maxAbs, outOfBand };
-  }, [result.currentWeights, strategy]);
 
   // ── Allocation-vs-target family rows (Overview table) ───────────────────────
   // Roll the per-class current/target weights up to the five brand families and
@@ -746,8 +725,8 @@ export default function App() {
               positions={enginePositions}
               unmappedCount={unmappedCount}
               householdValue={result.householdValue}
-              driftMaxAbs={driftInfo.maxAbs}
-              driftOutOfBand={driftInfo.outOfBand}
+              driftMaxAbs={result.driftSummary.maxDrift}
+              driftOutOfBand={result.driftSummary.outOfBandCount}
               familyRows={familyRows}
               onNavigate={(tab) => setActiveTab(tab as Tab)}
             />
