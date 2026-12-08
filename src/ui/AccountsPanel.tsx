@@ -345,9 +345,36 @@ function EligibilityFormFields({ f, onChange }: { f: FormState; onChange: (next:
   );
 }
 
+/** Dollar text field shown for a stored amount: blank for 0. */
+function dollarText(v: number): string {
+  return v > 0 ? String(v) : '';
+}
+
+/** Stored value a dollar text field stands for (blank, invalid or negative → 0). */
+function dollarValue(text: string): number {
+  const v = parseFloat(text);
+  return isNaN(v) || v < 0 ? 0 : v;
+}
+
+/**
+ * The text of a dollar input that follows its stored value (#333). The text is
+ * kept locally so a half-typed "12." survives; when the stored value changes from
+ * elsewhere (Load sample, Reset, Load file, a sync from another device) and no
+ * longer matches the text, the text is replaced with the new value.
+ */
+function useDollarDraft(value: number): [string, (text: string) => void] {
+  const [text, setText] = useState(() => dollarText(value));
+  const [seen, setSeen] = useState(value);
+  if (value !== seen) {
+    setSeen(value);
+    if (dollarValue(text) !== value) setText(dollarText(value));
+  }
+  return [text, setText];
+}
+
 export function AccountsPanel({ accounts, setAccounts, people, setPeople, onDeleteAccount, freeCash, setFreeCash, plannedWithdrawal, setPlannedWithdrawal, onLoadSample }: Props) {
-  const [freeCashInput, setFreeCashInput] = useState(freeCash > 0 ? String(freeCash) : '');
-  const [withdrawalInput, setWithdrawalInput] = useState(plannedWithdrawal > 0 ? String(plannedWithdrawal) : '');
+  const [freeCashInput, setFreeCashInput] = useDollarDraft(freeCash);
+  const [withdrawalInput, setWithdrawalInput] = useDollarDraft(plannedWithdrawal);
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm]       = useState(blankForm);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -598,8 +625,7 @@ export function AccountsPanel({ accounts, setAccounts, people, setPeople, onDele
                 value={freeCashInput}
                 onChange={e => {
                   setFreeCashInput(e.target.value);
-                  const v = parseFloat(e.target.value);
-                  setFreeCash(isNaN(v) || v < 0 ? 0 : v);
+                  setFreeCash(dollarValue(e.target.value));
                 }}
                 onBlur={() => {
                   if (!freeCashInput.trim() || parseFloat(freeCashInput) === 0) {
@@ -637,8 +663,7 @@ export function AccountsPanel({ accounts, setAccounts, people, setPeople, onDele
                 value={withdrawalInput}
                 onChange={e => {
                   setWithdrawalInput(e.target.value);
-                  const v = parseFloat(e.target.value);
-                  setPlannedWithdrawal(isNaN(v) || v < 0 ? 0 : v);
+                  setPlannedWithdrawal(dollarValue(e.target.value));
                 }}
                 onBlur={() => {
                   if (!withdrawalInput.trim() || parseFloat(withdrawalInput) === 0) {
@@ -903,7 +928,7 @@ export function AccountsPanel({ accounts, setAccounts, people, setPeople, onDele
                     </span>
                     {/* New cash */}
                     <span className={`text-right font-mono text-[12px] tabular-nums ${acct.newCash ? 'text-brand-ink' : 'text-faint'}`}>
-                      {acct.newCash ? `$${acct.newCash.toLocaleString()}` : '—'}
+                      {acct.newCash ? fmtUsd(acct.newCash) : '—'}
                     </span>
                     {/* Deposits */}
                     <span>
