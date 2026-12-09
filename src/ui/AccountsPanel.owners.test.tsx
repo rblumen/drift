@@ -78,37 +78,36 @@ describe('AccountsPanel owner labels', () => {
     expect(text()).toContain('Accounts · 3');
   });
 
-  it('adds a person and assigns them as an owner through the edit form', async () => {
+  it('adds a person in the edit form, already ticked as an owner of that account', async () => {
     await render(START_ACCOUNTS, []);
     expect(container!.querySelector('select[aria-label="Filter accounts by owner"]')).toBeNull();
+    await act(async () => { button('Edit Sam 401k').click(); });
     const input = container!.querySelector('input[aria-label="New owner name"]') as HTMLInputElement;
-    await act(async () => {
-      nativeInputValueSetter.call(input, 'Alex');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    await act(async () => { nativeInputValueSetter.call(input, 'Alex'); });
     await act(async () => { button('Add person').click(); });
     expect(latest.people.map(p => p.name)).toEqual(['Alex']);
-
-    await act(async () => { button('Edit Sam 401k').click(); });
     const box = [...container!.querySelectorAll('label')]
       .find(l => l.textContent?.trim() === 'Alex')!.querySelector('input') as HTMLInputElement;
-    await act(async () => { box.click(); });
+    expect(box.checked).toBe(true);
     await act(async () => { button('Save').click(); });
     expect(latest.accounts.find(a => a.id === 'a3')?.ownerPersonIds).toEqual([latest.people[0].id]);
   });
 
-  it('removing a person removes their label from accounts', async () => {
+  it('removing a person in the edit form removes their label from every account', async () => {
     await render();
+    await act(async () => { button('Edit Sam 401k').click(); });
     await act(async () => { button('Remove owner Alex').click(); });
     expect(latest.people).toEqual([{ id: 'p2', name: 'Sam' }]);
     expect(latest.accounts.find(a => a.id === 'a1')?.ownerPersonIds).toEqual(['p2']);
     expect(latest.accounts.find(a => a.id === 'a2')).not.toHaveProperty('ownerPersonIds');
   });
 
-  it('renders no owner controls in the account list when there are no people', async () => {
+  it('has no separate Owners pane: owners are set in the account form', async () => {
     await render(START_ACCOUNTS.map(({ ownerPersonIds: _o, ...a }) => a), []);
     expect(text()).toContain('Accounts · 3');
-    expect(text()).toContain('Add the people in your household');
+    expect(container!.querySelector('input[aria-label="New owner name"]')).toBeNull();
+    await act(async () => { button('+ Add account').click(); });
+    expect(container!.querySelector('input[aria-label="New owner name"]')).not.toBeNull();
   });
 });
 

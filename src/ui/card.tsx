@@ -16,6 +16,7 @@
 // also hold an action (e.g. "+ Add account") via `action`.
 
 import type { ReactNode } from 'react';
+import { IconChevronDown, IconChevronRight } from './icons';
 
 /**
  * The standard tinted-header card. `title` is the mono eyebrow; `meta` is the
@@ -23,23 +24,38 @@ import type { ReactNode } from 'react';
  * interactive element (button) in the header's right slot.
  */
 export function Card({
-  title, meta, action, children, className = '',
+  title, meta, action, children, className = '', open = true, onToggle,
 }: {
   title: string;
   meta?: string;
   action?: ReactNode;
   children: ReactNode;
   className?: string;
+  /** With onToggle: whether the body is shown. */
+  open?: boolean;
+  /** Makes the card collapsible: its title becomes the show/hide control. */
+  onToggle?: () => void;
 }) {
+  const titleCls = 'font-mono text-[10px] tracking-[.12em] uppercase text-[#6b7685]';
   return (
     <div className={`bg-white border border-line rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(8,40,85,.04)] ${className}`}>
-      <div className="flex items-center justify-between gap-3 px-4 py-2 border-b border-line bg-tint">
-        <span className="font-mono text-[10px] tracking-[.12em] uppercase text-[#6b7685]">{title}</span>
+      <div className={`flex items-center justify-between gap-3 px-4 py-2 bg-tint ${open ? 'border-b border-line' : ''}`}>
+        {onToggle ? (
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={open}
+            className={`${titleCls} inline-flex items-center gap-1.5 hover:text-brand-600 transition-colors`}
+          >
+            {open ? <IconChevronDown size={13} /> : <IconChevronRight size={13} />}
+            {title}
+          </button>
+        ) : <span className={titleCls}>{title}</span>}
         {action ? action : meta ? (
           <span className="font-mono text-[10px] text-muted-3">{meta}</span>
         ) : null}
       </div>
-      {children}
+      {open && children}
     </div>
   );
 }

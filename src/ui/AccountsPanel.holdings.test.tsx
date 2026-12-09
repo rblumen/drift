@@ -66,6 +66,11 @@ describe('Accounts screen with holdings (#355)', () => {
     expect(byLabel('Remove VTI')).not.toBeNull();
     expect(byLabel('Remove VXUS')).not.toBeNull();
     expect(byLabel('Add position to Alex Roth')).not.toBeNull();
+    // Every column says what it is.
+    const heads = [...container!.querySelectorAll('th')].map(h => h.textContent);
+    expect(heads).toEqual(expect.arrayContaining(['Ticker', 'Description', 'Market value', 'Price', 'Cost basis', 'Lock']));
+    expect(text()).toContain('Value');
+    expect(text()).toContain('Share');
   });
 
   it('collapses and expands one account without touching the others', async () => {
@@ -88,8 +93,11 @@ describe('Accounts screen with holdings (#355)', () => {
     expect(sourceTabs()).toHaveLength(0);
     await click(button('Add holdings'));
     expect(sourceTabs().map(t => t.textContent)).toEqual(['Import from file', 'Class totals', 'Manual entry']);
-    await click(button('Hide add holdings'));
+    // The pane's own title collapses it again; the pane stays in place.
+    expect(button('Add holdings')!.getAttribute('aria-expanded')).toBe('true');
+    await click(button('Add holdings'));
     expect(sourceTabs()).toHaveLength(0);
+    expect(button('Add holdings')!.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('opens Add holdings by itself while nothing is held, even with no accounts', async () => {

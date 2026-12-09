@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import type { Account, AccountType, AssetClass, Position } from '../engine/types';
 import { defaultWithdrawalPriority, withdrawalPriorityOf } from '../engine/rebalance';
 import { ACCT_TYPE_COLOR, ACCT_TYPE_LABEL, ACCT_TYPE_TAG_LABEL, AC_LABEL, fmtUsd } from './fmt';
@@ -407,19 +407,13 @@ export function AccountsPanel({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm]   = useState<FormState>(blankForm);
   const [removeTarget, setRemoveTarget] = useState<Account | null>(null);
-  const [newPersonName, setNewPersonName] = useState('');
+  const newPersonRef = useRef<HTMLInputElement>(null);
   const [ownerFilter, setOwnerFilter] = useState<OwnerFilter>('all');
 
   // Owner filter (households R3.4). Display only: the engine still sees every account.
   const visibleAccounts = people.length > 0
     ? accounts.filter(a => matchesOwnerFilter(a, ownerFilter, people))
     : accounts;
-
-  function handleAddPerson() {
-    const next = addPerson(people, newPersonName, crypto.randomUUID());
-    if (next !== people) setPeople(next);
-    setNewPersonName('');
-  }
 
   function handleRemovePerson(id: string) {
     const r = removePerson(people, accounts, id);
@@ -524,10 +518,19 @@ export function AccountsPanel({
     );
   }
 
-  // Owner checkboxes for the add and edit forms (households R3.3). Hidden until
-  // at least one person exists.
+  // Owners in the add and edit forms (households R3.3): tick the people this
+  // account belongs to, and add or remove people in the same place. The name box
+  // is uncontrolled (read through a ref) because this component is rebuilt on
+  // every render of the panel, which would drop focus from a controlled input.
   function OwnerFields({ f, onChange }: { f: FormState; onChange: (next: FormState) => void }) {
-    if (people.length === 0) return null;
+    function addOwner() {
+      const id = crypto.randomUUID();
+      const next = addPerson(people, newPersonRef.current?.value ?? '', id);
+      if (newPersonRef.current) newPersonRef.current.value = '';
+      if (next === people) return;
+      setPeople(next);
+      onChange({ ...f, owners: [...f.owners, id] });
+    }
     return (
       <div className="pt-1 border-t border-gray-200">
         <p className="text-xs font-medium text-gray-600">
@@ -537,21 +540,40 @@ export function AccountsPanel({
             Owners never change trade suggestions.
           </HelpTip>
         </p>
-        <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1">
+        <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1.5">
           {people.map(p => (
-            <label key={p.id} className="flex items-center gap-1.5 text-xs cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={f.owners.includes(p.id)}
-                onChange={e => onChange({
-                  ...f,
-                  owners: e.target.checked ? [...f.owners, p.id] : f.owners.filter(id => id !== p.id),
-                })}
-                className="rounded"
-              />
-              {p.name}
-            </label>
+            <span key={p.id} className="inline-flex items-center gap-1">
+              <label className="flex items-center gap-1.5 text-xs cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={f.owners.includes(p.id)}
+                  onChange={e => onChange({
+                    ...f,
+                    owners: e.target.checked ? [...f.owners, p.id] : f.owners.filter(id => id !== p.id),
+                  })}
+                  className="rounded"
+                />
+                {p.name}
+              </label>
+              <button
+                type="button"
+                onClick={() => { handleRemovePerson(p.id); onChange({ ...f, owners: f.owners.filter(id => id !== p.id) }); }}
+                title={`Remove ${p.name} from every account`}
+                aria-label={`Remove owner ${p.name}`}
+                className="inline-flex text-faint-2 hover:text-danger transition-colors"
+              ><IconX size={11} /></button>
+            </span>
           ))}
+          <span className="inline-flex items-center gap-1.5">
+            <input
+              ref={newPersonRef}
+              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addOwner(); } }}
+              placeholder={people.length === 0 ? 'Name, e.g. Alex' : 'Another name'}
+              aria-label="New owner name"
+              className="w-32 border border-line rounded px-2 py-1 text-xs"
+            />
+            <button type="button" onClick={addOwner} className={btnGhostCompact}>Add person</button>
+          </span>
         </div>
       </div>
     );
@@ -674,8 +696,11 @@ export function AccountsPanel({
         </div>
       )}
 
-      {holdings && (accounts.length === 0 || showAddHoldings) && (
+      {holdings && (
         <AddHoldings
+          open={accounts.length === 0 || showAddHoldings}
+          onToggle={accounts.length === 0 ? undefined : () => setShowAddHoldings(v => !v)}
+          onImported={() => setShowAddHoldings(false)}
           accounts={accounts}
           positions={holdings.positions}
           setPositions={holdings.setPositions}
@@ -706,16 +731,6 @@ export function AccountsPanel({
                   <option value="none">No owner</option>
                 </select>
               )}
-              {holdings && (
-                <button
-                  type="button"
-                  onClick={() => setShowAddHoldings(v => !v)}
-                  aria-expanded={showAddHoldings}
-                  className={btnGhostCompact}
-                >
-                  {showAddHoldings ? 'Hide add holdings' : 'Add holdings'}
-                </button>
-              )}
               <button onClick={() => { setShowAdd(true); setEditingId(null); }} className={btnTintedInfo}>
                 + Add account
               </button>
@@ -725,6 +740,16 @@ export function AccountsPanel({
           <div className="px-4 pt-1 pb-2">
             {visibleAccounts.length === 0 && (
               <p className="py-4 text-center text-xs text-muted-2">No accounts match this owner.</p>
+            )}
+            {summary && visibleAccounts.length > 0 && (
+              <div className="flex items-center gap-x-2.5 pt-1.5 pb-1 border-b border-line-3 font-mono text-[10px] tracking-[.06em] uppercase text-muted-3">
+                <span className="pl-[22px]">Account</span>
+                <span className="ml-auto flex items-center gap-3">
+                  <span>Value</span>
+                  <span className="w-12 text-right" title="Share of household value">Share</span>
+                  <span className="w-[58px] text-right">Actions</span>
+                </span>
+              </div>
             )}
             {visibleAccounts.map((acct, i) => {
               const s = summary?.get(acct.id);
@@ -846,7 +871,7 @@ export function AccountsPanel({
                           </span>
                         </>
                       )}
-                      <span className="flex gap-2 items-center">
+                      <span className="flex gap-2 items-center w-[58px] justify-end">
                         <button
                           onClick={() => setAccounts(accounts.map(a =>
                             a.id === acct.id ? { ...a, locked: !a.locked } : a
@@ -997,49 +1022,6 @@ export function AccountsPanel({
               <button onClick={handleAdd} disabled={!form.name.trim()} className={btnPrimaryCompact}>Add</button>
               <button onClick={() => { setShowAdd(false); setForm(blankForm()); }} className={btnGhostCompact}>Cancel</button>
             </div>
-          </div>
-        </Card>
-      )}
-
-      {(accounts.length > 0 || people.length > 0) && (
-        <Card title="Owners" meta="Labels only · never change trades">
-          <div className="px-4 py-3 flex flex-wrap items-center gap-2">
-            {people.length === 0 && (
-              <span className="text-xs text-muted-2">
-                Add the people in your household to label accounts as theirs or joint, then filter by owner.
-              </span>
-            )}
-            {people.map(p => (
-              <span
-                key={p.id}
-                className="inline-flex items-center gap-1 rounded-full border border-line bg-paper pl-2.5 pr-1.5 py-0.5 text-[12px] text-brand-ink"
-              >
-                {p.name}
-                <button
-                  type="button"
-                  onClick={() => handleRemovePerson(p.id)}
-                  title={`Remove ${p.name}`}
-                  aria-label={`Remove owner ${p.name}`}
-                  className="inline-flex text-faint-2 hover:text-danger transition-colors"
-                ><IconX size={12} /></button>
-              </span>
-            ))}
-            <span className="inline-flex items-center gap-1.5">
-              <input
-                value={newPersonName}
-                onChange={e => setNewPersonName(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && handleAddPerson()}
-                placeholder="Name, e.g. Alex"
-                aria-label="New owner name"
-                className="w-36 border border-line rounded px-2 py-1 text-xs"
-              />
-              <button
-                type="button"
-                onClick={handleAddPerson}
-                disabled={!newPersonName.trim()}
-                className={btnGhostCompact}
-              >Add person</button>
-            </span>
           </div>
         </Card>
       )}
