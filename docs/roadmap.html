@@ -28,7 +28,8 @@
     { "version": "0.4.0", "date": "2026-07-09", "note": "Composite buys of blended funds" },
     { "version": "0.5.0", "date": "2026-09-13", "note": "Positions tab, freshness, dollar amounts" },
     { "version": "0.6.0", "date": "2026-10-23", "note": "Fund-specific trades, quieter warnings" },
-    { "version": "0.7.0", "date": "2026-12-01", "note": "Invite-only sign-in and sync (M4), owner labels", "signedIn": true }
+    { "version": "0.7.0", "date": "2026-12-01", "note": "Invite-only sign-in and sync (M4), owner labels", "signedIn": true },
+    { "version": "0.8.0", "date": "2026-12-06", "note": "Brokerage linking for the owner (M5)", "signedIn": true }
   ],
   "track": [
     { "id": "M0a", "type": "milestone", "phase": "personal", "title": "Domain spike", "status": "done", "date": "2026-11-20",
@@ -65,9 +66,9 @@
         { "text": "A waitlist entry arrives in production", "done": true, "owner": "you" },
         { "text": "Production /api/v1/health reports production, db ok", "done": true, "owner": "you" }
       ] },
-    { "id": "M5", "type": "milestone", "phase": "personal", "title": "Linking", "status": "active",
+    { "id": "M5", "type": "milestone", "phase": "personal", "title": "Linking", "status": "done", "date": "2026-12-08",
       "summary": "SnapTrade connect, assign, sync and reconnect in the Positions tab; engine runs on composed positions.",
-      "links": [{ "label": "#286", "url": "/issues/286" }],
+      "links": [{ "label": "#286", "url": "/issues/286" }, { "label": "v0.8.0", "url": "/releases/tag/v0.8.0" }],
       "work": [
         { "text": "Server foundation: server-only writes, SnapTrade client, connect and connections", "done": true, "ref": "PR 287" },
         { "text": "Sync: leases, time budget, partial runs, needs re-authentication", "done": true, "ref": "PR 288" },
@@ -82,7 +83,7 @@
           { "text": "M4 released to production; you sign in there", "owner": "you", "done": true },
           { "text": "SnapTrade Personal key in Vercel env vars (Production only)", "owner": "you", "done": true },
           { "text": "Linking built: connect, assign, sync, map, reconnect", "owner": "agent", "done": true },
-          { "text": "Link → assign → sync → map → rebalance works with your real brokerages", "owner": "you" }
+          { "text": "Link → assign → sync → map → rebalance works with your real brokerages", "owner": "you", "done": true }
         ]
       } },
     { "id": "M6", "type": "milestone", "phase": "personal", "title": "Deletion, terms, support, AI summary", "status": "planned",
