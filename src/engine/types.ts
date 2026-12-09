@@ -239,6 +239,11 @@ export interface ResolvedTrade extends Trade {
   // from the account's current holdings. Absent for greenfield buys (no existing
   // position covers the class) or when multiple positions are ambiguous.
   ticker?: string;
+  // Set on a ticker-less trade when two or more holdings in the account could
+  // carry it and the strategy does not say which (e.g. a sell at the Alternatives
+  // level with both a crypto and a metals fund held). Each is a valid choice; the
+  // UI shows them as "X or Y". Unlocked holdings only, largest first.
+  candidateTickers?: string[];
   // Set when a single blended fund (e.g. a US_TOTAL_MARKET ETF) covers several
   // engine-level asset-class trades. Lists each constituent trade so the UI can
   // explain what the merged amount represents.

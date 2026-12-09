@@ -3,9 +3,6 @@ import type { ClassifyFn } from './classify';
 import { classGroup, PARENT_CLASS, isChildClass, synthesizeImplicitDecompositions, normalizeDecompositions } from './hierarchy';
 import { decompositionFor } from './utils';
 
-/** Below this a split piece is rounding noise, not an order. */
-const DUST_USD = 0.005;
-
 // Returns every asset class a ticker can satisfy a trade for, accounting for the
 // hierarchy and explicit decompositions. A ticker covers its whole class *family*:
 //   • the class itself (a FIXED_INCOME fund like BND satisfies a FIXED_INCOME trade);
@@ -54,16 +51,13 @@ function coveredClasses(
 //
 // A trade is left without a ticker when:
 //   - No position in the account covers the class (greenfield buy — user picks fund).
-//   - It is a buy, and multiple positions in the account cover the class
-//     (ambiguous — user decides which fund to add to).
+//   - Multiple positions in the account cover the class (ambiguous — user decides).
+//     The trade then lists them in candidateTickers, so the row can read "X or Y"
+//     instead of naming only the class (#397). A more specific strategy (child
+//     targets) produces child-level trades, which resolve to one ticker each.
 //     Exception (#228): for a sub-class trade, if exactly one unlocked, non-blended
 //     holding is classified as the trade's exact class, it wins over funds that
 //     only cover the class via the hierarchy.
-//
-// A sell always names what to sell. When several unlocked single-class holdings
-// cover the class, the sell is split across them in proportion to their value,
-// so the mix inside the class is left as the user had it. Only a part that no
-// such holding can supply is left without a ticker.
 //
 // strategyTargets — when provided, gates greenfield-buy promotion: child-class
 // buys are only collapsed to the parent when the strategy targets the parent
@@ -104,6 +98,12 @@ export function resolveTradeVehicles(
     const tradeable = new Set(
       positions.filter(p => p.accountId === accountId && !p.locked).map(p => p.ticker),
     );
+    // Unlocked value held per ticker, to list candidates largest first.
+    const held = new Map<string, number>();
+    for (const p of positions) {
+      if (p.accountId !== accountId || p.locked) continue;
+      held.set(p.ticker, (held.get(p.ticker) ?? 0) + p.marketValue);
+    }
     const seen = new Set<string>();
     for (const pos of positions) {
       if (pos.accountId !== accountId || seen.has(pos.ticker)) continue;
@@ -123,10 +123,7 @@ export function resolveTradeVehicles(
 
     // Assign each trade to a ticker, or mark it unresolvable.
     const tickerTrades = new Map<string, Trade[]>();
-    const unresolvable: Trade[] = [];
-    // Sells that several holdings could supply: split once every other trade has
-    // claimed its ticker, so a holding is never asked for more than is left of it.
-    const ambiguousSells: Array<{ trade: Trade; tickers: string[] }> = [];
+    const unresolvable: Unresolved[] = [];
 
     for (const trade of accountTrades) {
       // Honor blended-fund routing hints (#40). forceTicker pins the trade to a
@@ -165,43 +162,13 @@ export function resolveTradeVehicles(
       if (tickers.length === 1) {
         if (!tickerTrades.has(tickers[0])) tickerTrades.set(tickers[0], []);
         tickerTrades.get(tickers[0])!.push(trade);
-      } else if (trade.deltaUsd < 0 && tickers.length > 1) {
-        ambiguousSells.push({ trade, tickers });
       } else {
-        // Zero (no holding covers it) or an ambiguous buy — emit without ticker.
-        unresolvable.push(trade);
+        // Zero (no holding covers it) or >1 (ambiguous) — emit without ticker.
+        // When several holdings could carry it, name them: the strategy does not
+        // say which, so each is a valid choice and the user picks (#397).
+        const candidates = candidateTickers(tickers, tradeable, decompositions, held);
+        unresolvable.push(candidates.length > 0 ? { ...trade, candidateTickers: candidates } : trade);
       }
-    }
-
-    // Split each ambiguous sell across the unlocked single-class holdings that
-    // cover it, in proportion to what is left of each. A blended fund is not a
-    // candidate: selling it moves its other sleeves too (the blended-fund steps
-    // pin those sells with forceTicker).
-    const left = new Map<string, number>();
-    for (const pos of positions) {
-      if (pos.accountId !== accountId || pos.locked) continue;
-      left.set(pos.ticker, (left.get(pos.ticker) ?? 0) + pos.marketValue);
-    }
-    for (const [ticker, group] of tickerTrades) {
-      const sold = group.reduce((sum, t) => sum + Math.min(0, t.deltaUsd), 0);
-      left.set(ticker, Math.max(0, (left.get(ticker) ?? 0) + sold));
-    }
-    for (const { trade, tickers } of ambiguousSells) {
-      const candidates = tickers.filter(t =>
-        !decompositionFor(decompositions, t) && (left.get(t) ?? 0) > DUST_USD);
-      const available = candidates.reduce((sum, t) => sum + left.get(t)!, 0);
-      const need = -trade.deltaUsd;
-      const share = available > 0 ? Math.min(1, need / available) : 0;
-      let placed = 0;
-      for (const t of candidates) {
-        const piece = left.get(t)! * share;
-        if (piece <= DUST_USD) continue;
-        left.set(t, left.get(t)! - piece);
-        placed += piece;
-        if (!tickerTrades.has(t)) tickerTrades.set(t, []);
-        tickerTrades.get(t)!.push({ ...trade, deltaUsd: -piece });
-      }
-      if (need - placed > DUST_USD) unresolvable.push({ ...trade, deltaUsd: -(need - placed) });
     }
 
     // Emit: single-class funds pass through with a ticker; blended funds are merged.
@@ -242,17 +209,34 @@ export function resolveTradeVehicles(
   return resolved;
 }
 
+type Unresolved = Trade & { candidateTickers?: string[] };
+
+// The holdings a ticker-less trade could be placed in, largest first: unlocked
+// (a locked position is frozen), and single-class when any single-class holding
+// qualifies (trading a blended fund moves its other sleeves too).
+function candidateTickers(
+  tickers: string[],
+  tradeable: Set<string>,
+  decompositions: Record<string, FundDecomposition>,
+  held: Map<string, number>,
+): string[] {
+  const unlocked = tickers.filter(t => tradeable.has(t));
+  const plain = unlocked.filter(t => !decompositionFor(decompositions, t));
+  return (plain.length > 0 ? plain : unlocked)
+    .sort((a, b) => (held.get(b) ?? 0) - (held.get(a) ?? 0));
+}
+
 function promoteGreenfieldBuys(
-  unresolvable: Trade[],
+  unresolvable: Unresolved[],
   strategyTargets?: Partial<Record<AssetClass, number>>,
-): Trade[] {
+): Unresolved[] {
   // Only consider buy trades (deltaUsd > 0) for promotion.
   const buys = unresolvable.filter(t => t.deltaUsd > 0);
   const nonBuys = unresolvable.filter(t => t.deltaUsd <= 0);
 
   // Group buys by parent class.
-  const byParent = new Map<AssetClass, Trade[]>();
-  const noParent: Trade[] = [];
+  const byParent = new Map<AssetClass, Unresolved[]>();
+  const noParent: Unresolved[] = [];
   for (const t of buys) {
     const parent = PARENT_CLASS[t.assetClass];
     if (parent) {
@@ -263,7 +247,7 @@ function promoteGreenfieldBuys(
     }
   }
 
-  const result: Trade[] = [...nonBuys, ...noParent];
+  const result: Unresolved[] = [...nonBuys, ...noParent];
   for (const [parent, group] of byParent) {
     const siblings = classGroup(parent)!.children;
     // Promote only when (a) ALL siblings are unresolved — the user has no
@@ -275,12 +259,14 @@ function promoteGreenfieldBuys(
       siblings.some(c => (strategyTargets[c] ?? 0) > 0);
     if (group.length === siblings.length && !childrenHaveTargets) {
       // All siblings unresolved + parent-level targeting — promote.
+      const candidates = [...new Set(group.flatMap(t => t.candidateTickers ?? []))];
       result.push({
         ...group[0],
         assetClass: parent,
         deltaUsd: group.reduce((s, t) => s + t.deltaUsd, 0),
         forceTicker: undefined,
         excludeTickers: undefined,
+        candidateTickers: candidates.length > 0 ? candidates : undefined,
       });
     } else {
       // Partial coverage OR child-level targets set — leave as individual leaf trades.
