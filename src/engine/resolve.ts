@@ -3,6 +3,9 @@ import type { ClassifyFn } from './classify';
 import { classGroup, PARENT_CLASS, isChildClass, synthesizeImplicitDecompositions, normalizeDecompositions } from './hierarchy';
 import { decompositionFor } from './utils';
 
+/** Below this a split piece is rounding noise, not an order. */
+const DUST_USD = 0.005;
+
 // Returns every asset class a ticker can satisfy a trade for, accounting for the
 // hierarchy and explicit decompositions. A ticker covers its whole class *family*:
 //   • the class itself (a FIXED_INCOME fund like BND satisfies a FIXED_INCOME trade);
@@ -51,10 +54,16 @@ function coveredClasses(
 //
 // A trade is left without a ticker when:
 //   - No position in the account covers the class (greenfield buy — user picks fund).
-//   - Multiple positions in the account cover the class (ambiguous — user decides).
+//   - It is a buy, and multiple positions in the account cover the class
+//     (ambiguous — user decides which fund to add to).
 //     Exception (#228): for a sub-class trade, if exactly one unlocked, non-blended
 //     holding is classified as the trade's exact class, it wins over funds that
 //     only cover the class via the hierarchy.
+//
+// A sell always names what to sell. When several unlocked single-class holdings
+// cover the class, the sell is split across them in proportion to their value,
+// so the mix inside the class is left as the user had it. Only a part that no
+// such holding can supply is left without a ticker.
 //
 // strategyTargets — when provided, gates greenfield-buy promotion: child-class
 // buys are only collapsed to the parent when the strategy targets the parent
@@ -115,6 +124,9 @@ export function resolveTradeVehicles(
     // Assign each trade to a ticker, or mark it unresolvable.
     const tickerTrades = new Map<string, Trade[]>();
     const unresolvable: Trade[] = [];
+    // Sells that several holdings could supply: split once every other trade has
+    // claimed its ticker, so a holding is never asked for more than is left of it.
+    const ambiguousSells: Array<{ trade: Trade; tickers: string[] }> = [];
 
     for (const trade of accountTrades) {
       // Honor blended-fund routing hints (#40). forceTicker pins the trade to a
@@ -153,10 +165,43 @@ export function resolveTradeVehicles(
       if (tickers.length === 1) {
         if (!tickerTrades.has(tickers[0])) tickerTrades.set(tickers[0], []);
         tickerTrades.get(tickers[0])!.push(trade);
+      } else if (trade.deltaUsd < 0 && tickers.length > 1) {
+        ambiguousSells.push({ trade, tickers });
       } else {
-        // Zero (no holding covers it) or >1 (ambiguous) — emit without ticker.
+        // Zero (no holding covers it) or an ambiguous buy — emit without ticker.
         unresolvable.push(trade);
       }
+    }
+
+    // Split each ambiguous sell across the unlocked single-class holdings that
+    // cover it, in proportion to what is left of each. A blended fund is not a
+    // candidate: selling it moves its other sleeves too (the blended-fund steps
+    // pin those sells with forceTicker).
+    const left = new Map<string, number>();
+    for (const pos of positions) {
+      if (pos.accountId !== accountId || pos.locked) continue;
+      left.set(pos.ticker, (left.get(pos.ticker) ?? 0) + pos.marketValue);
+    }
+    for (const [ticker, group] of tickerTrades) {
+      const sold = group.reduce((sum, t) => sum + Math.min(0, t.deltaUsd), 0);
+      left.set(ticker, Math.max(0, (left.get(ticker) ?? 0) + sold));
+    }
+    for (const { trade, tickers } of ambiguousSells) {
+      const candidates = tickers.filter(t =>
+        !decompositionFor(decompositions, t) && (left.get(t) ?? 0) > DUST_USD);
+      const available = candidates.reduce((sum, t) => sum + left.get(t)!, 0);
+      const need = -trade.deltaUsd;
+      const share = available > 0 ? Math.min(1, need / available) : 0;
+      let placed = 0;
+      for (const t of candidates) {
+        const piece = left.get(t)! * share;
+        if (piece <= DUST_USD) continue;
+        left.set(t, left.get(t)! - piece);
+        placed += piece;
+        if (!tickerTrades.has(t)) tickerTrades.set(t, []);
+        tickerTrades.get(t)!.push({ ...trade, deltaUsd: -piece });
+      }
+      if (need - placed > DUST_USD) unresolvable.push({ ...trade, deltaUsd: -(need - placed) });
     }
 
     // Emit: single-class funds pass through with a ticker; blended funds are merged.

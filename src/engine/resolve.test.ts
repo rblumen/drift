@@ -136,34 +136,53 @@ describe('Resolution (supports Goal 4): greenfield with no current positions', (
 // ─── ambiguous resolution (multiple tickers cover the same class) ─────────────
 
 describe('Resolution (supports Goal 4): ambiguous — multiple tickers cover the same class', () => {
-  it('emits trade without ticker when two exact-class funds (FXAIX, VOO) both cover LC', () => {
-    const trades: Trade[] = [
-      { accountId: 'ira', assetClass: 'US_LARGE_CAP', deltaUsd: -20_000, inTaxableAccount: false },
-    ];
+  const sell = (deltaUsd: number, assetClass: Trade['assetClass'] = 'US_LARGE_CAP'): Trade =>
+    ({ accountId: 'ira', assetClass, deltaUsd, inTaxableAccount: false });
+  const byTicker = (rs: ReturnType<typeof resolveTradeVehicles>) =>
+    Object.fromEntries(rs.map(r => [r.ticker ?? 'none', Math.round(r.deltaUsd)]));
+
+  it('a sell names every holding it draws on, split in proportion to their value', () => {
     const positions: Position[] = [
-      { accountId: 'ira', ticker: 'FXAIX', marketValue: 50_000 },  // US_LARGE_CAP
-      { accountId: 'ira', ticker: 'VOO',   marketValue: 50_000 },  // US_LARGE_CAP
+      { accountId: 'ira', ticker: 'FXAIX', marketValue: 75_000 },  // US_LARGE_CAP
+      { accountId: 'ira', ticker: 'VOO',   marketValue: 25_000 },  // US_LARGE_CAP
     ];
-    const [r] = resolveTradeVehicles(trades, positions, {}, classify);
+    const result = resolveTradeVehicles([sell(-20_000)], positions, {}, classify);
+    expect(byTicker(result)).toEqual({ FXAIX: -15_000, VOO: -5_000 });
+    expect(result.every(r => r.assetClass === 'US_LARGE_CAP')).toBe(true);
+  });
+
+  it('a buy with several candidate funds is still left for the user to choose', () => {
+    const positions: Position[] = [
+      { accountId: 'ira', ticker: 'FXAIX', marketValue: 50_000 },
+      { accountId: 'ira', ticker: 'VOO',   marketValue: 50_000 },
+    ];
+    const [r] = resolveTradeVehicles([sell(20_000)], positions, {}, classify);
     expect(r.ticker).toBeUndefined();
   });
 
+  it('never draws on a locked holding, and never asks a holding for more than it has', () => {
+    const positions: Position[] = [
+      { accountId: 'ira', ticker: 'FXAIX', marketValue: 50_000, locked: true },
+      { accountId: 'ira', ticker: 'VOO',   marketValue: 10_000 },
+      { accountId: 'ira', ticker: 'IVV',   marketValue: 5_000 },
+    ];
+    const result = resolveTradeVehicles([sell(-20_000)], positions, {}, classify);
+    // The two unlocked holdings are sold out; the rest has no holding to name.
+    expect(byTicker(result)).toEqual({ VOO: -10_000, IVV: -5_000, none: -5_000 });
+  });
+
   it('still resolves unambiguous classes in the same account', () => {
-    // MUNY covers only FIXED_INCOME → unambiguous; FXAIX+VOO both exactly LC → ambiguous.
     const trades: Trade[] = [
-      { accountId: 'ira', assetClass: 'FIXED_INCOME', deltaUsd:  10_000, inTaxableAccount: false },
-      { accountId: 'ira', assetClass: 'US_LARGE_CAP', deltaUsd: -20_000, inTaxableAccount: false },
+      { accountId: 'ira', assetClass: 'FIXED_INCOME', deltaUsd: 10_000, inTaxableAccount: false },
+      sell(-20_000),
     ];
     const positions: Position[] = [
       { accountId: 'ira', ticker: 'MUNY',  marketValue: 50_000 },
       { accountId: 'ira', ticker: 'FXAIX', marketValue: 30_000 },
       { accountId: 'ira', ticker: 'VOO',   marketValue: 30_000 },
     ];
-    const result = resolveTradeVehicles(trades, positions, {}, classify);
-    const fi = result.find(r => r.assetClass === 'FIXED_INCOME');
-    const lc = result.find(r => r.assetClass === 'US_LARGE_CAP');
-    expect(fi?.ticker).toBe('MUNY');
-    expect(lc?.ticker).toBeUndefined();
+    expect(byTicker(resolveTradeVehicles(trades, positions, {}, classify)))
+      .toEqual({ MUNY: 10_000, FXAIX: -10_000, VOO: -10_000 });
   });
 });
 

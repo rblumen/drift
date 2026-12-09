@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- A sell now always names the holdings to sell. When an account holds several funds in one asset class, the sell is split across them in proportion to their value instead of naming only the class (#397)
+
 ## [0.9.0] - 2026-12-09
 
 ### Added
