@@ -316,10 +316,12 @@ describe('PositionsPanel import: an empty preview cannot empty an account (#304)
       fidRow('Z91', 'Brokerage IRA', '', '$0.00'),        // name matches "Brokerage", but nothing to import
       fidRow('Z92', 'Test Roth', 'FZILX', '$300.00'),
     ));
-    const z91 = container!.querySelector('select[aria-label="Account for Brokerage IRA"]') as HTMLSelectElement;
-    expect(z91.value).toBe('');
+    const z91 = (container!.querySelector('input[aria-label="Import Brokerage IRA"]') as HTMLInputElement);
+    expect(z91.checked).toBe(false);
+    expect(container!.querySelector('select[aria-label="Account for Brokerage IRA"]')).toBeNull();
     expect(button('Confirm import').disabled).toBe(false);   // Z92 → Roth by name
 
+    await act(async () => { z91.click(); });
     await choose('Account for Brokerage IRA', 'a1');
     expect(container!.textContent).toContain('Nothing to import from this account. Importing it would empty Brokerage');
     const confirm = button('Confirm import');
@@ -388,13 +390,16 @@ describe('PositionsPanel multi-account import: file accounts sharing a target ar
       fidRow('Z92', 'Joint Two', 'FZILX', '$300.00'),
       fidRow('Z93', 'Joint Three', 'FXNAX', '$100.00'),
     ));
+    const three = () => (container!.querySelector('input[aria-label="Import Joint Three"]') as HTMLInputElement);
     await choose('Account for Joint One', 'a1');
     await choose('Account for Joint Two', 'a1');
+    await act(async () => { three().click(); });   // not importing the third, for now
     const agree = () => container!.querySelector('[role="alert"] input[type="checkbox"]') as HTMLInputElement;
     await act(async () => { agree().click(); });
     expect(button('Confirm import').disabled).toBe(false);
 
     // A third account joins the same target: a different combination.
+    await act(async () => { three().click(); });
     await choose('Account for Joint Three', 'a1');
     expect(container!.textContent).toContain('Joint One, Joint Two and Joint Three are all mapped to Brokerage.');
     expect(agree().checked).toBe(false);
@@ -402,7 +407,7 @@ describe('PositionsPanel multi-account import: file accounts sharing a target ar
 
     // Separating them removes the warning and the block.
     await choose('Account for Joint Two', 'a2');
-    await choose('Account for Joint Three', '');
+    await act(async () => { three().click(); });
     expect(container!.querySelector('[role="alert"]')).toBeNull();
     expect(button('Confirm import').disabled).toBe(false);
   });
@@ -416,9 +421,11 @@ describe('PositionsPanel multi-account import: file accounts sharing a target ar
     ));
     const value = (name: string) =>
       (container!.querySelector(`select[aria-label="Account for ${name}"]`) as HTMLSelectElement).value;
-    expect(value('Brokerage One')).toBe('');
-    expect(value('Brokerage Two')).toBe('');
-    expect(value('Brokerage Roth')).toBe('');
+    // Ticked for import, with the account left for the user to choose.
+    expect(value('Brokerage One')).toBe('__choose__');
+    expect(value('Brokerage Two')).toBe('__choose__');
+    expect(value('Brokerage Roth')).toBe('__choose__');
+    expect(container!.textContent).toContain('Choose the account these positions go into.');
     expect(button('Confirm import').disabled).toBe(true);
   });
 });
@@ -454,6 +461,8 @@ describe('PositionsPanel import review step (issue #354)', () => {
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
+  const ticks = () => [...container!.querySelectorAll('input[aria-label^="Import "]')] as HTMLInputElement[];
+
   it('without a way to create accounts, an empty portfolio still asks for one first', async () => {
     await mount({});
     expect(container!.textContent).toContain('Add at least one account');
@@ -468,7 +477,11 @@ describe('PositionsPanel import review step (issue #354)', () => {
 
     await loadFile('fidelity-multi-sample.csv');
     // Both default to "create", with the type suggested from the file's name.
-    expect(selects('Account for ').map(s => s.value)).toEqual(['__new__', '__new__']);
+    // Both are ticked as new accounts; with no accounts yet there is no destination to pick.
+    expect(ticks().map(t => t.checked)).toEqual([true, true]);
+    expect(selects('Account for ')).toEqual([]);
+    expect([...container!.querySelectorAll('th')].map(h => h.textContent))
+      .toEqual(['Import', 'Account in file', 'Account name', 'Account type']);
     expect(selects('New account type').map(s => s.value)).toEqual(['TRADITIONAL_IRA', 'ROTH_IRA']);
 
     await act(async () => { confirmBtn().click(); });
@@ -493,7 +506,7 @@ describe('PositionsPanel import review step (issue #354)', () => {
     expect(confirmBtn().disabled).toBe(true);
 
     // Skip all but the first, and give it a type: confirm opens up.
-    for (const s of selects('Account for ').slice(1)) await act(async () => { choose(s, ''); });
+    for (const t of ticks().slice(1)) await act(async () => { t.click(); });
     await act(async () => { choose(selects('New account type')[0], 'TAXABLE'); });
     expect(confirmBtn().disabled).toBe(false);
     await act(async () => { confirmBtn().click(); });
@@ -545,8 +558,19 @@ describe('PositionsPanel import review step (issue #354)', () => {
     await upload(fidCsv(fidRow('Z1', 'ROTH IRA', 'VTI', '$100.00'), fidRow('Z2', 'Individual - TOD', 'BND', '$50.00')));
     // "ROTH IRA" contains the existing "Roth"; "Individual - TOD" matches nothing
     // and may be the existing Brokerage under the broker's name: the user chooses.
-    expect(selects('Account for ').map(s => s.value)).toEqual(['a2', '']);
+    expect(selects('Account for ').map(s => s.value)).toEqual(['a2', '__choose__']);
     expect(container!.textContent).not.toContain('Creates new account');
+  });
+
+  it('re-importing a file finds the accounts it created, even when one name contains another', async () => {
+    const made: Account[] = [
+      { id: 'c1', name: 'Roth Contributory IRA', institution: 'Fidelity', type: 'ROTH_IRA' },
+      { id: 'c2', name: 'Contributory', institution: 'Fidelity', type: 'TRADITIONAL_IRA' },
+    ];
+    await mount({ accounts: made, addAccounts: () => {} });
+    await upload(fidCsv(fidRow('Z1', 'Roth Contributory IRA', 'VTI', '$100.00'), fidRow('Z2', 'Contributory', 'BND', '$50.00')));
+    expect(selects('Account for ').map(s => s.value)).toEqual(['c1', 'c2']);
+    expect(confirmBtn().disabled).toBe(false);
   });
 
   it('says so in the summary when confirming will create an account', async () => {
@@ -560,7 +584,7 @@ describe('PositionsPanel import review step (issue #354)', () => {
     const roth: Account[] = [{ id: 'r1', name: 'My Roth', institution: 'Fidelity', type: 'ROTH_IRA' }];
     await mount({ accounts: roth, addAccounts: () => {} });
     await upload(fidCsv(fidRow('Z1', 'Individual Brokerage', 'VTI', '$100.00')));
-    expect(selects('Account for ').map(s => s.value)).toEqual(['']);
+    expect(selects('Account for ').map(s => s.value)).toEqual(['__choose__']);
     expect(confirmBtn().disabled).toBe(true);
   });
 

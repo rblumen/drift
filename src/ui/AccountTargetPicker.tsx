@@ -1,6 +1,6 @@
 // Where one incoming account goes: an existing account, a new one, or nowhere.
-// Shared by every source that brings accounts in (a broker file's review step
-// and a linked brokerage account), so the choice reads the same everywhere (#378).
+// Used for a linked brokerage account. A broker file's review step lays the same
+// choice out as a table (Holdings.tsx) and shares the draft type and its rules.
 import type { Account, AccountType } from '../engine/types';
 import { ACCT_TYPE_LABEL } from './fmt';
 
@@ -19,6 +19,7 @@ export interface NewAccountDraft {
 export const draftReady = (d: NewAccountDraft | undefined): d is NewAccountDraft & { type: AccountType } =>
   d !== undefined && d.name.trim() !== '' && d.type !== '';
 
+const fieldLabel = 'font-mono text-[10px] tracking-[.06em] uppercase text-muted-3';
 const fieldCls = 'border rounded-lg px-2.5 py-1.5 text-sm bg-white min-w-0 max-w-full';
 
 interface Props {
@@ -34,13 +35,11 @@ interface Props {
   onDraftChange: (draft: NewAccountDraft) => void;
   /** Hide the new-account editor (the choice can't be used as it stands). */
   hideDraft?: boolean;
-  /** Right-align the new-account editor under a right-hand picker. */
-  alignEnd?: boolean;
 }
 
 /** Renders as siblings of a `flex flex-wrap` row: the picker, then the new-account editor on its own line. */
 export function AccountTargetPicker({
-  label, value, onChange, accounts, canCreate, draft, onDraftChange, hideDraft, alignEnd,
+  label, value, onChange, accounts, canCreate, draft, onDraftChange, hideDraft,
 }: Props) {
   const creating = value === NEW_ACCOUNT && draft !== undefined && !hideDraft;
   return (
@@ -58,29 +57,35 @@ export function AccountTargetPicker({
         {canCreate && <option value={NEW_ACCOUNT}>Create a new account</option>}
       </select>
       {creating && (
-        <div className={`basis-full flex items-center gap-2 flex-wrap ${alignEnd ? 'justify-end' : ''}`}>
-          <input
-            value={draft.name}
-            onChange={e => onDraftChange({ ...draft, name: e.target.value })}
-            placeholder="Account name"
-            aria-label={`New account name for ${label}`}
-            className={`${fieldCls} border-line w-56`}
-          />
-          <select
-            value={draft.type}
-            onChange={e => onDraftChange({ ...draft, type: e.target.value as AccountType | '' })}
-            aria-label={`New account type for ${label}`}
-            className={`${fieldCls} min-w-44 ${draft.type ? 'border-line' : 'border-warn-banner-border'}`}
-          >
-            <option value="">Choose a type</option>
-            {(Object.keys(ACCT_TYPE_LABEL) as AccountType[]).map(t => (
-              <option key={t} value={t}>{ACCT_TYPE_LABEL[t]}</option>
-            ))}
-          </select>
+        <div className="basis-full flex items-end gap-2 flex-wrap">
+          <label className="flex flex-col gap-1">
+            <span className={fieldLabel}>Account name</span>
+            <input
+              value={draft.name}
+              onChange={e => onDraftChange({ ...draft, name: e.target.value })}
+              placeholder="Account name"
+              aria-label={`New account name for ${label}`}
+              className={`${fieldCls} border-line w-56`}
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className={fieldLabel}>Account type</span>
+            <select
+              value={draft.type}
+              onChange={e => onDraftChange({ ...draft, type: e.target.value as AccountType | '' })}
+              aria-label={`New account type for ${label}`}
+              className={`${fieldCls} min-w-44 ${draft.type ? 'border-line' : 'border-warn-banner-border'}`}
+            >
+              <option value="">Choose a type</option>
+              {(Object.keys(ACCT_TYPE_LABEL) as AccountType[]).map(t => (
+                <option key={t} value={t}>{ACCT_TYPE_LABEL[t]}</option>
+              ))}
+            </select>
+          </label>
         </div>
       )}
       {creating && !draft.type && (
-        <p className={`basis-full m-0 text-xs text-warn ${alignEnd ? 'text-right' : ''}`}>
+        <p className="basis-full m-0 text-xs text-warn">
           Choose the account type: it decides which asset classes belong here.
         </p>
       )}
