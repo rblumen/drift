@@ -390,7 +390,7 @@ role).
 ### M9 — Premium linking (only if Gate 3 says go)
 | Owner | Task |
 |---|---|
-| 🤝 | Agent runs a short Plaid spike (coverage, production-access review, real per-login rate) and computes the break-even against SnapTrade (spec §10); you pick the provider |
+| 🤝 | Agent runs a short Plaid spike (coverage, production-access review, real per-login rate) and computes the break-even against SnapTrade (spec §10); you pick the provider. You create the Plaid account: its free Trial (10 logins) covers the coverage test, Empower 401(k) first, and the rate shows in the Production access request before you submit it. Also ask SnapTrade for a Custom quote |
 | 👤 | Buy the plan, request production access, keys into Vercel env vars (checklist 17) |
 | 🤖 | Commercial mode: per-user SnapTrade registration (or the Plaid adapter, D20); SnapTrade end-user consent step (§10); Premium entitlement on the profile. M5 built personal mode only (#286). How per-user credentials are read (the narrow server writer M5 built, or caller-scoped RPCs) is decided at the start of M9; they stay encrypted with `TOKEN_ENC_KEYS` |
 | 🤖 | If Premium is paid from day one: billing (spec §10) |
