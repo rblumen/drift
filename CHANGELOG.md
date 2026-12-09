@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-09
+
 ### Added
 
 - **Import can create accounts** ([#354](https://github.com/rblumen/drift/issues/354)) — importing a broker file no longer needs the accounts to exist first. After you load a file, a review step lists each account found in it and lets you put it into an account you've added, create a new account for it, or skip it. A new account's name and type are suggested from the file, and its institution is set from the file's format; the type is never saved without you seeing it, and you must pick one when the file's name for the account doesn't clearly say (an account number such as "...529" is not read as a type). "Create new account" is the default only when you have no account at that broker yet; otherwise you choose, so re-importing under the broker's names can't duplicate your accounts in one click. The summary says "Creates new account …" before you confirm, and a new account can't take the name of one you already have. This works from an empty portfolio, so you can start from the Positions tab, and the empty Accounts tab now offers "Import from a file". Single-account files use the same step.
@@ -341,7 +343,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - All computation is client-side — no backend, no network calls, no telemetry.
 - Synthetic fixtures only; real financial data is git-ignored.
 
-[Unreleased]: https://github.com/rblumen/drift/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/rblumen/drift/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/rblumen/drift/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/rblumen/drift/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/rblumen/drift/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/rblumen/drift/compare/v0.5.0...v0.6.0
