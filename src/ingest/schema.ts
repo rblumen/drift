@@ -44,6 +44,8 @@ export const positionSchema = z.object({
   // Epoch ms when this position was last created/confirmed by an import or hand-edited
   // (issue #212). Optional — absent on legacy saves; no migration backfill needed.
   lastUpdatedAt: z.number().optional(),
+  // Epoch ms (device clock) of the hand edit to a linked account's rows (#387). Display-only.
+  editedAt: z.number().optional(),
 });
 
 export const accountSchema = z.object({

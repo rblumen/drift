@@ -73,6 +73,17 @@ describe('Accounts screen with holdings (#355)', () => {
     expect(text()).toContain('Share');
   });
 
+  it('shows the edit time, not the sync time, for a hand-edited linked account (#387)', async () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const synced = Date.now() - 3 * DAY;
+    await render(ACCOUNTS, [
+      { accountId: 'a1', ticker: 'VTI', marketValue: 7500, lastUpdatedAt: synced + 1, editedAt: Date.now() },
+      { accountId: 'a2', ticker: 'VXUS', marketValue: 2500, lastUpdatedAt: synced },
+    ]);
+    expect(text()).toContain('Updated just now');
+    expect(text()).toContain('Updated 3 days ago');
+  });
+
   it('collapses and expands one account without touching the others', async () => {
     await render();
     await click(byLabel('Hide details for Joint Brokerage'));

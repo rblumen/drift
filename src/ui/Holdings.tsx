@@ -13,7 +13,7 @@ import { AC_LABEL, ACCT_TYPE_COLOR, ACCT_TYPE_LABEL, ACCOUNT_SERIES_COLORS, fmtP
 import { PieChart } from './PieChart';
 import { HelpBox, HelpDef, HelpSection } from './HelpBox';
 import { IconLock, IconLockOpen, IconX, IconPencil, IconUpload } from './icons';
-import { accountFreshness, formatRelativeUpdate, isLagging } from '../ingest/freshness';
+import { accountFreshness, formatRelativeUpdate, isLagging, positionFreshness } from '../ingest/freshness';
 import { combineSameTicker } from '../ingest/compose';
 import { Card, StatusChip } from './card';
 import { NEW_ACCOUNT, draftReady, type NewAccountDraft } from './AccountTargetPicker';
@@ -1071,7 +1071,7 @@ export function AccountHoldings({ account, positions, setPositions }: AccountHol
                           {/* Status indicators: stale-lag dot (issue #212) + manual-edit pencil */}
                           <td className="pl-3 pr-0 py-1.5 w-6">
                             <span className="inline-flex items-center gap-1">
-                              {isLagging(p.lastUpdatedAt, freshest) && (
+                              {isLagging(positionFreshness(p), freshest) && (
                                 <span
                                   className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
                                   style={{ background: '#c98500' }}
