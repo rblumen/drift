@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Accounts: a Collapse all / Expand all button for the account list (#403)
+- Accounts: a quiet "+ add account" link at the bottom of the account list, in addition to the button at the top (#405)
 - Accounts: "Add another…" in the Institution list lets you type an institution that isn't listed. It is offered in the list from then on, for as long as an account uses it (#403)
 
 ## [0.9.1] - 2026-12-09
