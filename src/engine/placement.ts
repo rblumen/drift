@@ -427,3 +427,128 @@ export function redirectTaxableSells(
     }
   }
 }
+
+/**
+ * Step 7.8 — Unwind swaps that move classes between accounts for no placement
+ * gain (issue #408, Goal 10).
+ *
+ * greedyPlace builds every class's location from scratch and never asks where a
+ * class already sits. When two classes are equally entitled to the same room, the
+ * first one placed takes it even if the other already holds it, and the reshuffle
+ * comes out as trades: account A sells X to buy Y while account B buys X.
+ *
+ * For such a pair, shift m dollars with the same 4-way move redirectTaxableSells uses:
+ *
+ *   targetLocation[A][X] += m   A sells m less of X  (keeps what it holds)
+ *   targetLocation[A][Y] -= m   A buys m less of Y
+ *   targetLocation[B][X] -= m   B buys m less of X
+ *   targetLocation[B][Y] += m   B takes the Y that A no longer buys
+ *
+ * Per-account totals and household class totals are unchanged, so the final
+ * allocation is the same; only where X and Y sit changes, and at least 2m less
+ * is traded (4m when B was also selling Y).
+ *
+ * Applied only when placement is no worse:
+ *   • each class lands in a home it ranks at least as high (X in A vs B, Y in B
+ *     vs A) — covers a class relocated between two accounts of the same tier; or
+ *   • X and Y have identical preference lists, so exchanging their room is
+ *     neutral: one moves up exactly as far as the other moves down.
+ * and only when the hard constraints hold: A may hold X, B may hold Y, a
+ * concentrate account keeps its class, and no leg is pushed past zero — so no
+ * sell is created or enlarged anywhere (taxable accounts included).
+ *
+ * Spillover flags are re-attributed when a swap changes which class sits outside
+ * its first choice. Mutates targetLocation and the flags array (flag objects are
+ * replaced, not edited, so the caller can pass a copy and discard it).
+ */
+export function unwindNeutralSwaps(
+  accounts: Account[],
+  unlockedCurrent: ValuesByAccount,
+  targetLocation: ValuesByAccount,
+  effectiveAllowed: Record<string, Set<AssetClass>>,
+  strategy: Strategy,
+  flags: Flag[],
+): void {
+  const targetsOf = (ac: AssetClass): PlacementTarget[] =>
+    strategy.placement[ac] ?? ['TAX_ADVANTAGED', 'TAXABLE'];
+
+  // How well an account suits a class: the index of the first preference it
+  // satisfies. An account outside the list is a spill home, ranked after every
+  // listed one; spilled bonds rank tax-deferred space ahead of the rest (#319).
+  // A class with no preference is equally at home anywhere.
+  const rank = (ac: AssetClass, acct: Account): number => {
+    const targets = targetsOf(ac);
+    if (targets.length === 0) return 0;
+    const i = targets.findIndex(t => accountSatisfiesPlacement(acct, t));
+    if (i >= 0) return i;
+    return targets.length + (isFixedIncome(ac) && !accountSatisfiesTarget(acct.type, 'TAX_DEFERRED') ? 1 : 0);
+  };
+  const sameLists = (x: AssetClass, y: AssetClass): boolean => {
+    const a = targetsOf(x), b = targetsOf(y);
+    return isFixedIncome(x) === isFixedIncome(y) && a.length === b.length && a.every((t, i) => t === b[i]);
+  };
+  const concentrates = (acct: Account, ac: AssetClass) => !!acct.concentrateClasses?.includes(ac);
+
+  const sell = (a: Account, ac: AssetClass) => unlockedCurrent[a.id][ac] - targetLocation[a.id][ac];
+  const buy  = (a: Account, ac: AssetClass) => targetLocation[a.id][ac] - unlockedCurrent[a.id][ac];
+
+  // Move m of a class's spillover flag from one class to the other when the swap
+  // changed which of them sits in B outside its first choice.
+  const reattribute = (B: Account, X: AssetClass, Y: AssetClass, m: number) => {
+    const i = flags.findIndex(f =>
+      f.kind === 'PLACEMENT_SPILLOVER' && f.assetClass === X && accountSatisfiesPlacement(B, f.bucket));
+    if (i < 0) return;
+    const from = flags[i] as Extract<Flag, { kind: 'PLACEMENT_SPILLOVER' }>;
+    const moved = Math.min(m, from.amountUsd);
+    if (from.amountUsd - moved <= EPSILON) flags.splice(i, 1);
+    else {
+      // Y gave up `moved` of the preferred room, so it occupies that much less of it.
+      const occupiedBy = from.occupiedBy
+        ?.map(o => o.kind === 'PLACED_CLASS' && o.assetClass === Y ? { ...o, amountUsd: o.amountUsd - moved } : o)
+        .filter(o => o.amountUsd > EPSILON);
+      const { occupiedBy: _was, ...rest } = from;
+      flags[i] = { ...rest, amountUsd: from.amountUsd - moved, ...(occupiedBy?.length ? { occupiedBy } : {}) };
+    }
+    const to = flags.find((f): f is Extract<Flag, { kind: 'PLACEMENT_SPILLOVER' }> =>
+      f.kind === 'PLACEMENT_SPILLOVER' && f.assetClass === Y && f.bucket === from.bucket);
+    // Replace, never mutate: the caller may be working on a copy of the flag list.
+    if (to) flags[flags.indexOf(to)] = { ...to, amountUsd: to.amountUsd + moved };
+    else flags.push({
+      kind: 'PLACEMENT_SPILLOVER', assetClass: Y, bucket: from.bucket, amountUsd: moved,
+      ...(from.preferredBucket ? { preferredBucket: from.preferredBucket } : {}),
+    });
+  };
+
+  // Full swaps first (B also sells Y: all four legs shrink), then the rest, so a
+  // smaller saving never uses up room a larger one needed.
+  for (const fullSwapOnly of [true, false]) {
+    for (const A of accounts) {
+      for (const B of accounts) {
+        if (A.id === B.id) continue;
+        for (const X of ALL_ASSET_CLASSES) {
+          if (sell(A, X) <= EPSILON || buy(B, X) <= EPSILON) continue;
+          if (!effectiveAllowed[A.id].has(X)) continue;
+          if (concentrates(B, X) && !concentrates(A, X)) continue;
+          for (const Y of ALL_ASSET_CLASSES) {
+            if (Y === X) continue;
+            if (!effectiveAllowed[B.id].has(Y)) continue;
+            if (concentrates(A, Y) && !concentrates(B, Y)) continue;
+            let m = Math.min(sell(A, X), buy(A, Y), buy(B, X));
+            if (fullSwapOnly) m = Math.min(m, sell(B, Y));
+            if (m <= EPSILON) continue;
+
+            const dX = rank(X, A) - rank(X, B);   // ≤ 0: X is no worse off in A
+            const dY = rank(Y, B) - rank(Y, A);   // ≤ 0: Y is no worse off in B
+            if (!(dX <= 0 && dY <= 0) && !sameLists(X, Y)) continue;
+
+            targetLocation[A.id][X] += m;
+            targetLocation[A.id][Y] -= m;
+            targetLocation[B.id][X] -= m;
+            targetLocation[B.id][Y] += m;
+            if (dX < 0 && dY > 0) reattribute(B, X, Y, m);
+          }
+        }
+      }
+    }
+  }
+}

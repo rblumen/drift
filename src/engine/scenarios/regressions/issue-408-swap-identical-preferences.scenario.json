@@ -1,0 +1,154 @@
+{
+  "name": "issue-408-swap-identical-preferences",
+  "description": "Regression #408: crypto and precious metals have the same placement preferences, and the Roth already holds gold. The engine must not sell the Roth's gold to make room for crypto while the 401k sells crypto to buy gold. Each account keeps what it holds and buys only the shortfall",
+  "principle": 10,
+  "accounts": [
+    {
+      "id": "roth",
+      "name": "Roth IRA",
+      "institution": "Schwab",
+      "type": "ROTH_IRA"
+    },
+    {
+      "id": "k401",
+      "name": "401k",
+      "institution": "Fidelity",
+      "type": "FOUR_OH_ONE_K"
+    },
+    {
+      "id": "tax",
+      "name": "Brokerage",
+      "institution": "Schwab",
+      "type": "TAXABLE"
+    }
+  ],
+  "holdings": [
+    {
+      "accountId": "roth",
+      "ticker": "GLDM",
+      "marketValue": 3000
+    },
+    {
+      "accountId": "roth",
+      "ticker": "VEA",
+      "marketValue": 3000
+    },
+    {
+      "accountId": "k401",
+      "ticker": "IBIT",
+      "marketValue": 2000
+    },
+    {
+      "accountId": "k401",
+      "ticker": "VOO",
+      "marketValue": 30000
+    },
+    {
+      "accountId": "k401",
+      "ticker": "VEA",
+      "marketValue": 22000
+    },
+    {
+      "accountId": "tax",
+      "ticker": "VOO",
+      "marketValue": 30000
+    },
+    {
+      "accountId": "tax",
+      "ticker": "VTEB",
+      "marketValue": 10000
+    }
+  ],
+  "strategy": {
+    "targets": {
+      "US_TOTAL_MARKET": 0.0,
+      "US_LARGE_CAP": 0.6,
+      "DEVELOPED_INTL": 0.2,
+      "EMERGING_INTL": 0.0,
+      "FIXED_INCOME": 0.1,
+      "ALTERNATIVES": 0.0,
+      "CASH": 0.0,
+      "CRYPTO": 0.05,
+      "PRECIOUS_METALS": 0.05
+    },
+    "placement": {
+      "US_LARGE_CAP": [
+        "TAX_FREE",
+        "TAX_DEFERRED",
+        "TAXABLE"
+      ],
+      "DEVELOPED_INTL": [
+        "TAX_DEFERRED",
+        "TAXABLE"
+      ],
+      "FIXED_INCOME": [
+        "TAXABLE"
+      ],
+      "MUNI_BOND": [
+        "TAXABLE"
+      ],
+      "CRYPTO": [
+        "TAX_FREE",
+        "TAX_DEFERRED"
+      ],
+      "PRECIOUS_METALS": [
+        "TAX_FREE",
+        "TAX_DEFERRED"
+      ]
+    },
+    "toleranceAbs": 0.01,
+    "toleranceRel": 0,
+    "rebalanceTargetFraction": 0.5,
+    "minTradeUsd": 250
+  },
+  "expected": {
+    "resolvedTrades": [
+      {
+        "accountId": "roth",
+        "ticker": "VEA",
+        "deltaUsd": -3000
+      },
+      {
+        "accountId": "roth",
+        "ticker": null,
+        "assetClass": "CRYPTO",
+        "deltaUsd": 3000
+      },
+      {
+        "accountId": "k401",
+        "ticker": "VEA",
+        "deltaUsd": -2000
+      },
+      {
+        "accountId": "k401",
+        "ticker": null,
+        "assetClass": "PRECIOUS_METALS",
+        "deltaUsd": 2000
+      }
+    ],
+    "projectedWeights": {
+      "US_LARGE_CAP": 0.6,
+      "DEVELOPED_INTL": 0.2,
+      "FIXED_INCOME": 0.1,
+      "CRYPTO": 0.05,
+      "PRECIOUS_METALS": 0.05
+    },
+    "flags": [
+      {
+        "kind": "PLACEMENT_SPILLOVER",
+        "assetClass": "PRECIOUS_METALS",
+        "amountUsd": 2000
+      },
+      {
+        "kind": "PLACEMENT_SPILLOVER",
+        "assetClass": "CRYPTO",
+        "amountUsd": 2000
+      }
+    ],
+    "absentFlags": [
+      {
+        "kind": "ENGINE_CHECK_FAILED"
+      }
+    ]
+  }
+}
