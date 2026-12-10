@@ -99,6 +99,17 @@ function setOverride(overrides: Overrides, accountId: string, ticker: string, lo
   if (locked !== null) overrides[linkedOverrideKey(accountId, ticker)] = { locked };
 }
 
+/**
+ * The state to write to a portfolio file: every position the app shows, linked
+ * holdings included (#401). `AppState.positions` alone holds only the manual
+ * rows, so a file built from it would drop every linked account's holdings.
+ * Loaded back, a linked account's rows are no newer than its synced set, so the
+ * synced set still wins; in guest mode they load as ordinary rows.
+ */
+export function exportState<S extends { positions: Position[] }>(state: S, shown: Position[]): S {
+  return { ...state, positions: shown };
+}
+
 /** Move removed rows' locks to overrides: the row's choice is the latest one. */
 export function moveLocks(overrides: Overrides, rows: Position[]): Overrides {
   const out = { ...overrides };

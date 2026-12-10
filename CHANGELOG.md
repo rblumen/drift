@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- The saved portfolio file now includes holdings from linked accounts. Before, it held only hand-entered and imported positions. If linked accounts haven't loaded, the save is refused with a message instead of writing a partial file (#401)
 - A trade that several holdings could carry now names them, as "X or Y", instead of naming only the asset class. This happens when the strategy sets a target for a class as a whole and the account holds more than one fund in it; setting targets for the sub-classes gives one holding per trade (#397)
 
 ## [0.9.0] - 2026-12-09
