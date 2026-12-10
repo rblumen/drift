@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Groundwork for drift history and alerts** (signed-in alpha, #431) — the rules that decide when drift has lasted long enough to email about, and the daily record they read. An alert fires only when a class has stayed outside its band (by default on 3 of the last 5 recorded days, with the latest day still out), emails once, and can fire again only after the class returns to its band and then drifts out on new days. The daily record holds weights, targets and bands only: no dollar amounts, tickers or account names. Nothing in the app uses this yet.
+
 ## [0.11.0] - 2026-12-10
 
 ### Added
