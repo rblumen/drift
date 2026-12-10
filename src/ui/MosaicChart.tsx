@@ -7,13 +7,12 @@
 // and holdings after the recommended trades, so the change in where each class
 // lives is visible, which the household-level views can't show.
 
-import { useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { Account, AssetClass } from '../engine/types';
 import { accountBucket, accountSatisfiesTarget } from '../engine/placementHierarchy';
 import { FAMILY_COLOR, FAMILY_LABEL, FAMILY_OF, fmtPct, fmtUsd } from './fmt';
 import type { AllocationFamily } from './fmt';
-import { segmentedTrackStyle, segmentStyle } from './segmented';
+import { HelpTip } from './HelpBox';
 
 const FAMILY_ORDER: AllocationFamily[] = ['US', 'INTL', 'EM', 'BONDS', 'ALTS', 'CASH'];
 
@@ -84,22 +83,21 @@ const ROW_GAP = 2;
 const GROUP_GAP = 5;
 // A cell shows its label only when it is big enough to hold one.
 const LABEL_MIN_SHARE = 0.14;
-const LABEL_MIN_PX = 13;
 // Extra room between the Current and After blocks, so they read as two charts.
 const SIDE_GAP = 28;
 
-export type MosaicGrouping = 'account' | 'class';
 type Side = 'before' | 'after';
-const SIDES: Side[] = ['before', 'after'];
 const SIDE_TITLE: Record<Side, string> = { before: 'Current', after: 'After trades' };
 const WHEN: Record<Side, string> = { before: 'now', after: 'after trades' };
 
 const cellText: CSSProperties = { fontSize: 10, lineHeight: 1 };
 const quiet: CSSProperties = { fontSize: '10.5px', color: '#9ca3af' };
 
-/** The left gutter (tax group, account name) and the two sides, on one grid. */
-function Frame({ group, label, before, after, height, style }: {
-  group?: ReactNode; label?: ReactNode; before: ReactNode; after: ReactNode; height?: number; style?: CSSProperties;
+/** The left gutter (tax group, account name) and the two sides, on one grid.
+ *  `across` fills both chart columns instead, e.g. the legend. */
+function Frame({ group, label, before, after, across, height, style }: {
+  group?: ReactNode; label?: ReactNode; before?: ReactNode; after?: ReactNode; across?: ReactNode;
+  height?: number; style?: CSSProperties;
 }) {
   return (
     <div
@@ -108,8 +106,14 @@ function Frame({ group, label, before, after, height, style }: {
     >
       <div className="min-w-0">{group}</div>
       <div className="min-w-0 flex flex-col justify-center">{label}</div>
-      <div className="min-w-0 h-full">{before}</div>
-      <div className="min-w-0 h-full" style={{ paddingLeft: SIDE_GAP - 8 }}>{after}</div>
+      {across !== undefined ? (
+        <div className="min-w-0" style={{ gridColumn: '3 / span 2' }}>{across}</div>
+      ) : (
+        <>
+          <div className="min-w-0 h-full">{before}</div>
+          <div className="min-w-0 h-full" style={{ paddingLeft: SIDE_GAP - 8 }}>{after}</div>
+        </>
+      )}
     </div>
   );
 }
@@ -155,19 +159,29 @@ function ByAccount({ rows, totals }: { rows: MosaicRow[]; totals: Record<Side, n
   const groups = GROUP_ORDER.map(g => ({ g, idx: rows.map((r, i) => (r.group === g ? i : -1)).filter(i => i >= 0) }))
     .filter(x => x.idx.length > 0);
   return (
-    <div aria-hidden="true">
+    <div>
       <Frame
         style={{ ...quiet, paddingBottom: 5 }}
+        label={(
+          // What the caption used to say, on demand: hover for the browser
+          // tooltip, or click the "?" (which also works on touch).
+          <span className="flex items-center gap-1" title={HOW_TO_READ}>
+            Accounts
+            <HelpTip dir="up">{HOW_TO_READ}</HelpTip>
+          </span>
+        )}
         before={SIDE_TITLE.before}
         after={SIDE_TITLE.after}
       />
+      {/* The drawing is hidden from screen readers; the table below has the numbers. */}
+      <div aria-hidden="true">
       {groups.map(({ g, idx }, gi) => (
         <div key={g} className="relative" style={{ marginTop: gi === 0 ? 0 : GROUP_GAP }}>
           {/* The group name sits in the left gutter beside its accounts, with a
               rule down the group's height, so it costs no row of its own. */}
           <div
-            className="absolute left-0 top-0 bottom-0 flex items-start font-mono uppercase text-muted-3 overflow-hidden"
-            style={{ width: 'calc((100% - 24px) * 0.34 / 2.84)', minWidth: 44, fontSize: 9.5, letterSpacing: '.04em', lineHeight: 1.25, borderLeft: '2px solid #dfe4ea', paddingLeft: 5, paddingTop: 1 }}
+            className="absolute left-0 top-0 bottom-0 flex items-center font-mono uppercase text-muted-3 overflow-hidden"
+            style={{ width: 'calc((100% - 24px) * 0.34 / 2.84)', minWidth: 44, fontSize: 9.5, letterSpacing: '.04em', lineHeight: 1.25, borderLeft: '2px solid #dfe4ea', paddingLeft: 5 }}
             title={GROUP_LABEL[g]}
             data-testid={`mosaic-group-${g}`}
           >
@@ -204,75 +218,7 @@ function ByAccount({ rows, totals }: { rows: MosaicRow[]; totals: Record<Side, n
           })}
         </div>
       ))}
-    </div>
-  );
-}
-
-/** Columns are classes (width by share of the household), stacked by account. */
-function ClassColumns({ rows, side, families, total }: {
-  rows: MosaicRow[]; side: Side; families: AllocationFamily[]; total: number;
-}) {
-  return (
-    <div className="flex w-full" style={{ height: CHART_HEIGHT, gap: ROW_GAP }} data-testid={`mosaic-classes-${side}`}>
-      {families.filter(f => rows.some(r => r[side][f] > 0.005)).map(f => {
-        const famTotal = rows.reduce((s, r) => s + r[side][f], 0);
-        const colShare = total > 0 ? famTotal / total : 0;
-        return (
-          <div
-            key={f}
-            data-family={f}
-            className="h-full flex flex-col overflow-hidden rounded-[3px] min-w-0"
-            style={{ width: `${colShare * 100}%`, gap: 1 }}
-          >
-            {rows.filter(r => r[side][f] > 0.005).map((r, k, held) => {
-              const share = r[side][f] / famTotal;
-              const accountTotal = sum(r[side]);
-              const tip = `${FAMILY_LABEL[f]} · ${r.name} (${GROUP_LABEL[r.group].toLowerCase()}) ${WHEN[side]}: ${fmtUsd(r[side][f])} · ${fmtPct(share)} of the class · ${fmtPct(accountTotal > 0 ? r[side][f] / accountTotal : 0)} of the account`;
-              const roomy = share * CHART_HEIGHT >= LABEL_MIN_PX && colShare >= LABEL_MIN_SHARE;
-              // Accounts stack in tax-treatment order, taxable at the top; a
-              // slightly wider break marks where the treatment changes.
-              const newGroup = k > 0 && held[k - 1].group !== r.group;
-              return (
-                <div
-                  key={r.id}
-                  title={tip}
-                  data-account={r.id}
-                  className="w-full overflow-hidden flex items-center justify-center font-mono text-white"
-                  style={{ height: `${share * 100}%`, background: FAMILY_COLOR[f], marginTop: newGroup ? 2 : 0, ...cellText }}
-                >
-                  {roomy && <span className="truncate px-1">{r.name}</span>}
-                </div>
-              );
-            })}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function ByClass({ rows, families, totals }: {
-  rows: MosaicRow[]; families: AllocationFamily[]; totals: Record<Side, number>;
-}) {
-  return (
-    <div aria-hidden="true" className="grid" style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', columnGap: SIDE_GAP }}>
-      {SIDES.map(side => (
-        <div key={side} className="min-w-0">
-          <div style={{ ...quiet, paddingBottom: 5 }}>{SIDE_TITLE[side]}</div>
-          {/* Class names above the columns, where a column is wide enough. */}
-          <div className="flex" style={{ gap: ROW_GAP, paddingBottom: 3, fontSize: 10.5, color: '#4b5563' }}>
-            {families.filter(f => rows.some(r => r[side][f] > 0.005)).map(f => {
-              const colShare = totals[side] > 0 ? rows.reduce((s, r) => s + r[side][f], 0) / totals[side] : 0;
-              return (
-                <div key={f} className="min-w-0 truncate text-center" style={{ width: `${colShare * 100}%` }}>
-                  {colShare >= 0.1 ? `${FAMILY_LABEL[f]} ${fmtPct(colShare, 0)}` : ''}
-                </div>
-              );
-            })}
-          </div>
-          <ClassColumns rows={rows} side={side} families={families} total={totals[side]} />
-        </div>
-      ))}
+      </div>
     </div>
   );
 }
@@ -305,11 +251,9 @@ function TotalBar({ rows, side, families, total }: {
 
 const GROUP_SHORT: Record<TaxGroup, string> = { TAXABLE: 'Taxable', TAX_DEFERRED: 'Deferred', TAX_FREE: 'Tax-free', OTHER: 'Other' };
 
-const GROUPINGS: MosaicGrouping[] = ['account', 'class'];
-const GROUPING_LABEL: Record<MosaicGrouping, string> = { account: 'Accounts', class: 'Classes' };
+const HOW_TO_READ = "Each row is an account. Its height is its share of the household, and each segment's width is that class's share of the account, so area is dollars. Very small accounts are drawn slightly taller than their share so they stay visible. The bars at the bottom are the household as a whole.";
 
-export function MosaicChart({ rows, initialGrouping = 'account' }: { rows: MosaicRow[]; initialGrouping?: MosaicGrouping }) {
-  const [grouping, setGrouping] = useState<MosaicGrouping>(initialGrouping);
+export function MosaicChart({ rows }: { rows: MosaicRow[] }) {
   const totals: Record<Side, number> = {
     before: rows.reduce((s, r) => s + sum(r.before), 0),
     after: rows.reduce((s, r) => s + sum(r.after), 0),
@@ -318,75 +262,38 @@ export function MosaicChart({ rows, initialGrouping = 'account' }: { rows: Mosai
 
   if (rows.length === 0 || Math.max(totals.before, totals.after) <= 0) return null;
 
-  const byAccount = grouping === 'account';
   const bar = (side: Side) => <TotalBar rows={rows} side={side} families={families} total={totals[side]} />;
 
   return (
     <div className="w-full" style={{ maxWidth: 780 }}>
-      <div className="flex items-center justify-end gap-2 pb-2" style={quiet}>
-        <span>Group by</span>
-        <div role="group" aria-label="Group the chart by" style={{ ...segmentedTrackStyle, padding: 2 }}>
-          {GROUPINGS.map(g => (
-            <button
-              key={g}
-              type="button"
-              aria-pressed={grouping === g}
-              onClick={() => setGrouping(g)}
-              style={{ ...segmentStyle(grouping === g), padding: '4px 10px', lineHeight: 1.2, fontSize: 11.5 }}
-            >
-              {GROUPING_LABEL[g]}
-            </button>
-          ))}
-        </div>
-      </div>
+      <ByAccount rows={rows} totals={totals} />
 
-      {byAccount
-        ? <ByAccount rows={rows} totals={totals} />
-        : <ByClass rows={rows} families={families} totals={totals} />}
-
-      {/* The legend sits between the mosaic and the household bars. */}
-      <div
-        className="flex flex-wrap items-center justify-center my-3 py-2 border-y"
-        style={{ columnGap: 14, rowGap: 4, fontSize: 11.5, color: '#4b5563', borderColor: '#f1f3f6' }}
-        data-testid="mosaic-legend"
-      >
-        {families.map(f => (
-          <span key={f} className="flex items-center gap-1.5">
-            <span className="shrink-0" style={{ width: 9, height: 9, borderRadius: 2, background: FAMILY_COLOR[f] }} />
-            {FAMILY_LABEL[f]}
-          </span>
-        ))}
-      </div>
-
-      <div aria-hidden="true">
-        {byAccount ? (
-          <Frame
-            label={<span style={{ fontSize: 11.5, color: '#4b5563', fontWeight: 500 }}>Household</span>}
-            before={bar('before')}
-            after={bar('after')}
-          />
-        ) : (
-          <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', columnGap: SIDE_GAP }}>
-            {bar('before')}
-            {bar('after')}
+      {/* The legend sits between the mosaic and the household bars, centred on
+          the two charts rather than on the card. */}
+      <Frame
+        style={{ margin: '10px 0' }}
+        across={(
+          <div
+            className="flex flex-wrap items-center justify-center py-2 border-y"
+            style={{ columnGap: 14, rowGap: 4, fontSize: 11.5, color: '#4b5563', borderColor: '#f1f3f6' }}
+            data-testid="mosaic-legend"
+          >
+            {families.map(f => (
+              <span key={f} className="flex items-center gap-1.5">
+                <span className="shrink-0" style={{ width: 9, height: 9, borderRadius: 2, background: FAMILY_COLOR[f] }} />
+                {FAMILY_LABEL[f]}
+              </span>
+            ))}
           </div>
         )}
-      </div>
+      />
 
-      <div className="mt-3" style={{ fontSize: '11.5px', color: '#8a94a1', lineHeight: 1.5 }}>
-        {byAccount ? (
-          <span>
-            Each row is an account: its height is its share of the household, and each segment's width is
-            that class's share of the account, so area is dollars. Very small accounts are drawn slightly
-            taller than their share so they stay visible.
-          </span>
-        ) : (
-          <span>
-            Each column is a class: its width is its share of the household, and it is stacked by the
-            accounts that hold it, taxable accounts at the top, so area is dollars.
-          </span>
-        )}
-        {' '}The bars underneath are the household as a whole.
+      <div aria-hidden="true">
+        <Frame
+          label={<span style={{ fontSize: 11.5, color: '#4b5563', fontWeight: 500 }}>Household</span>}
+          before={bar('before')}
+          after={bar('after')}
+        />
       </div>
 
       {/* The same numbers as a table, for screen readers. The wrapper carries

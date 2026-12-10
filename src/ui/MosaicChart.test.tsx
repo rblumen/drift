@@ -119,21 +119,27 @@ describe('MosaicChart layout and grouping (#277)', () => {
     expect(before(legend, container.querySelector('[data-testid="mosaic-total-before"]')!)).toBe(true);
   });
 
-  it('groups by class on request: columns sized by household share, stacked by account', async () => {
+  it('centres the group name on its rule', async () => {
     await mount(<MosaicChart rows={rows()} />);
-    const buttons = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="Group the chart by"] button')];
-    expect(buttons.map(b => `${b.textContent}:${b.getAttribute('aria-pressed')}`)).toEqual(['Accounts:true', 'Classes:false']);
-    await act(async () => { buttons[1].click(); });
-    expect(container.querySelector('[data-testid="mosaic-before-tax"]')).toBeNull();
-    const cols = [...container.querySelectorAll<HTMLElement>('[data-testid="mosaic-classes-after"] > [data-family]')];
-    expect(cols.map(c => `${c.dataset.family}:${Math.round(parseFloat(c.style.width) * 10) / 10}%`))
-      .toEqual(['US:60%', 'INTL:15%', 'EM:5%', 'BONDS:17.5%', 'ALTS:2.5%']);
-    // US after trades: 15k brokerage, 60k 401(k), 40k Roth, 5k HSA, in tax-treatment order.
-    const us = [...cols[0].querySelectorAll<HTMLElement>('[data-account]')];
-    expect(us.map(c => `${c.dataset.account}:${Math.round(parseFloat(c.style.height) * 10) / 10}%`)).toEqual(['tax:12.5%', 'k401:50%', 'roth:33.3%', 'hsa:4.2%']);
-    expect(us[0].title).toBe('US · Brokerage (taxable) after trades: $15,000 · 12.5% of the class · 30.0% of the account');
-    // The household bars stay.
-    expect(container.querySelector('[data-testid="mosaic-total-after"]')).not.toBeNull();
+    expect(container.querySelector<HTMLElement>('[data-testid="mosaic-group-TAX_FREE"]')!.className).toContain('items-center');
+  });
+
+  it('centres the legend on the two charts, not the whole card', async () => {
+    await mount(<MosaicChart rows={rows()} />);
+    const cell = container.querySelector<HTMLElement>('[data-testid="mosaic-legend"]')!.parentElement!;
+    expect(cell.style.gridColumn).toContain('3');
+    expect(cell.style.gridColumn).toContain('span 2');
+  });
+
+  it('has no grouping toggle and no caption; the explanation is on the "?"', async () => {
+    await mount(<MosaicChart rows={rows()} />);
+    expect(container.querySelector('[aria-label="Group the chart by"]')).toBeNull();
+    expect(container.querySelector('[data-testid^="mosaic-classes"]')).toBeNull();
+    const help = [...container.querySelectorAll<HTMLElement>('[title]')].find(e => e.title.startsWith('Each row is an account'))!;
+    expect(help).toBeTruthy();
+    expect(help.querySelector('button')).not.toBeNull();
+    // Hidden until asked for: only the title attribute carries it.
+    expect(container.textContent).not.toContain('Each row is an account');
   });
 });
 
