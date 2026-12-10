@@ -1,13 +1,13 @@
-// src/ui/alerts/AlertsCard.tsx — Strategy → Alerts (spec §5.13). Signed-in mode
-// only, and only where the server says alerts are available. Off until the
-// user turns it on. The alert uses the portfolio's own bands.
+// src/ui/alerts/AlertsSettings.tsx — the Drift alerts settings (spec §5.13), shown
+// in a dialog opened from the account menu. Signed-in mode only, and only
+// where the server says alerts are available. Off until the user turns it on.
+// The alert uses the portfolio's own bands.
 
 import { useEffect, useState } from 'react';
 import type { AlertRule, AlertSchedule } from '../../alerts/types';
 import type { Alert, AlertSettingsInput } from '../../sync/alertsApi';
 import type { AlertsState } from '../../sync/useAlerts';
 import { btnDestructiveQuiet, btnPrimaryCompact } from '../buttons';
-import { Card } from '../card';
 import { AC_LABEL } from '../fmt';
 import { fmtDay } from './historyGeometry';
 
@@ -55,7 +55,7 @@ const same = (a: AlertSettingsInput, b: AlertSettingsInput) =>
 const field = 'border border-line rounded px-2 py-1.5 text-sm bg-white';
 const lab = 'block text-xs text-gray-500 mb-1';
 
-export function AlertsCard({ alerts }: { alerts: AlertsState }) {
+export function AlertsSettings({ alerts }: { alerts: AlertsState }) {
   const { alert, busy, error } = alerts;
   const [draft, setDraft] = useState<AlertSettingsInput>(() => settingsOf(alert));
   useEffect(() => { setDraft(settingsOf(alert)); }, [alert]);
@@ -73,14 +73,13 @@ export function AlertsCard({ alerts }: { alerts: AlertsState }) {
   const windowed = draft.rule !== 'instant';
 
   return (
-    <Card title="Drift alerts" meta="alpha">
-      <div className="p-4 flex flex-col gap-4">
+      <div className="flex flex-col gap-4">
         <div className="flex items-start justify-between gap-4">
           <div>
             <div className="text-sm text-gray-700">Email me when this portfolio drifts</div>
             <p className="text-xs text-gray-400 mt-0.5 max-w-md">
-              Each weekday evening Drift syncs your linked accounts and checks every asset class against the bands
-              above. The email goes to your sign-in address and says only that something drifted: no holdings,
+              Each weekday evening Drift syncs your linked accounts and checks every asset class against this
+              portfolio's bands (Strategy, Rebalance bands). The email goes to your sign-in address and says only that something drifted: no holdings,
               amounts or tickers. One email per drift, not one a day.
             </p>
           </div>
@@ -158,6 +157,5 @@ export function AlertsCard({ alerts }: { alerts: AlertsState }) {
         )}
         {error && <p role="alert" className="text-[13px] text-danger">{ERRORS[error] ?? "That didn't save. Try again in a minute."}</p>}
       </div>
-    </Card>
   );
 }

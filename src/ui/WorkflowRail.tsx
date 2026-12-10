@@ -46,11 +46,13 @@ interface Props {
   onLoad: () => void;
   onReset: () => void;
   onHowItWorks: () => void;
+  /** Opens Drift alerts from the account menu; given only where alerts are available. */
+  onAlerts?: () => void;
 }
 
 export function WorkflowRail({
   steps, activeTab, onSelect, tabRefs, onKeyDown, onBackHome,
-  onSave, onLoad, onReset, onHowItWorks,
+  onSave, onLoad, onReset, onHowItWorks, onAlerts,
 }: Props) {
   return (
     // Full height inside the h-screen desktop shell (App.tsx): wordmark header
@@ -132,7 +134,7 @@ export function WorkflowRail({
       {/* Footer — four global actions + privacy line. Pinned to the rail's
           bottom; never scrolls (flex-none, nav absorbs overflow). */}
       <div className="px-[18px] pt-3 pb-3.5 border-t border-line-2 flex flex-col gap-2.5 flex-none">
-        <AccountMenu placement="rail" />
+        <AccountMenu placement="rail" onAlerts={onAlerts} />
         <div className="flex gap-1.5">
           <button
             onClick={onSave}

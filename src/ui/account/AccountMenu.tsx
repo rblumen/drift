@@ -20,20 +20,21 @@ import { SignOutDialog } from './SignOutDialog';
 
 interface Props {
   placement: 'rail' | 'header';
+  /** Opens the Drift alerts settings. The item shows only when given (alerts are available). */
+  onAlerts?: () => void;
 }
 
-export function AccountMenu({ placement }: Props) {
+export function AccountMenu({ placement, onAlerts }: Props) {
   const session = useSession();
   const [open, setOpen] = useState(false);
   const [signOutOpen, setSignOutOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const menuId = useId();
 
   useEffect(() => {
     if (!open) return;
-    itemRefs.current[0]?.focus();
+    wrapRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
     const onDown = (e: MouseEvent) => {
       if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -50,7 +51,8 @@ export function AccountMenu({ placement }: Props) {
   };
 
   const onMenuKey = (e: React.KeyboardEvent) => {
-    const items = itemRefs.current.filter((el): el is HTMLButtonElement => el != null);
+    // In the order shown, whichever items are present.
+    const items = [...(wrapRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
     const i = items.indexOf(document.activeElement as HTMLButtonElement);
     let next: number;
     if (e.key === 'ArrowDown') next = (i + 1) % items.length;
@@ -111,8 +113,18 @@ export function AccountMenu({ placement }: Props) {
             <div className="font-mono text-[9.5px] tracking-[.14em] uppercase text-faint">Signed in as</div>
             <div className="text-[13px] text-ink break-all mt-0.5">{email}</div>
           </div>
+          {onAlerts && (
+            <button
+              role="menuitem"
+              type="button"
+              tabIndex={-1}
+              className={itemCls}
+              onClick={() => { setOpen(false); onAlerts(); }}
+            >
+              Drift alerts
+            </button>
+          )}
           <button
-            ref={el => { itemRefs.current[0] = el; }}
             role="menuitem"
             type="button"
             tabIndex={-1}
@@ -122,7 +134,6 @@ export function AccountMenu({ placement }: Props) {
             Profile &amp; security
           </button>
           <button
-            ref={el => { itemRefs.current[1] = el; }}
             role="menuitem"
             type="button"
             tabIndex={-1}

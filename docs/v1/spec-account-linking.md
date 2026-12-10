@@ -804,7 +804,7 @@ Email when a portfolio has **stayed** outside its bands, not on every
 short-lived swing (#259). Volatile classes can cross a band for a day or two
 and come back; the right response then is to wait. So alerts read the daily
 drift history (§5.14), not just today's state.
-- **User-created and opt-in.** Under Strategy → Alerts, per portfolio: turn
+- **User-created and opt-in.** Under **Drift alerts** in the account menu (a dialog; moved out of the Strategy tab, which was already full: decided 2026-12-10, #431), per portfolio: turn
   an alert on, pick when it may email (`daily`, `weekly`, or `monthly`), and
   pick a rule. Off by default; pause or delete at any time. It uses that
   portfolio's own tolerance bands.

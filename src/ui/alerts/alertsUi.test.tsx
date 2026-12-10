@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The Alerts card and the History card (spec §5.13, §5.14). Synthetic data only.
+// The Drift alerts settings and the History card (spec §5.13, §5.14). Synthetic data only.
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Alert, HistoryDay } from '../../sync/alertsApi';
@@ -10,7 +10,7 @@ const history = vi.hoisted(() => ({ fetchHistory: vi.fn() }));
 vi.mock('../../sync/supabaseClient', () => ({ getSupabase: async () => ({}) }));
 vi.mock('../../sync/alertsApi', async orig => ({ ...(await orig<typeof import('../../sync/alertsApi')>()), fetchHistory: history.fetchHistory }));
 
-import { AlertsCard, DEFAULT_ALERT, statusText } from './AlertsCard';
+import { AlertsSettings, DEFAULT_ALERT, statusText } from './AlertsSettings';
 import { HistoryCard } from './HistoryCard';
 
 const P1 = 'c0000000-0000-4000-8000-000000000001';
@@ -24,10 +24,10 @@ const state = (over: Partial<AlertsState> = {}): AlertsState => ({
 const click = async (el: Element | null | undefined) => { await act(async () => { (el as HTMLElement).click(); }); };
 const button = (root: Element, text: string) => [...root.querySelectorAll('button')].find(b => b.textContent?.includes(text));
 
-describe('AlertsCard', () => {
+describe('AlertsSettings', () => {
   it('is off by default; turning it on saves the default settings', async () => {
     const s = state();
-    const el = await mount(<AlertsCard alerts={s} />);
+    const el = await mount(<AlertsSettings alerts={s} />);
     const sw = el.querySelector('[role="switch"]')!;
     expect(sw.getAttribute('aria-checked')).toBe('false');
     expect(el.querySelector('select')).toBeNull();
@@ -36,21 +36,21 @@ describe('AlertsCard', () => {
   });
 
   it('says what is emailed and where', async () => {
-    const el = await mount(<AlertsCard alerts={state()} />);
+    const el = await mount(<AlertsSettings alerts={state()} />);
     expect(el.textContent).toContain('sign-in address');
     expect(el.textContent).toContain('no holdings');
   });
 
   it('pauses with the switch and keeps the settings', async () => {
     const s = state({ alert: alert({ schedule: 'weekly', day: 3 }) });
-    const el = await mount(<AlertsCard alerts={s} />);
+    const el = await mount(<AlertsSettings alerts={s} />);
     await click(el.querySelector('[role="switch"]'));
     expect(s.save).toHaveBeenCalledWith({ ...DEFAULT_ALERT, schedule: 'weekly', day: 3, enabled: false });
   });
 
   it('saves edited settings, and only when something changed', async () => {
     const s = state({ alert: alert() });
-    const el = await mount(<AlertsCard alerts={s} />);
+    const el = await mount(<AlertsSettings alerts={s} />);
     const save = button(el, 'Save changes')!;
     expect(save.disabled).toBe(true);
     const schedule = el.querySelector<HTMLSelectElement>('#alert-schedule')!;
@@ -66,13 +66,13 @@ describe('AlertsCard', () => {
 
   it('deletes the alert', async () => {
     const s = state({ alert: alert() });
-    const el = await mount(<AlertsCard alerts={s} />);
+    const el = await mount(<AlertsSettings alerts={s} />);
     await click(button(el, 'Delete alert'));
     expect(s.remove).toHaveBeenCalled();
   });
 
   it('shows a plain message when a save fails', async () => {
-    const el = await mount(<AlertsCard alerts={state({ alert: alert(), error: 'db_unavailable' })} />);
+    const el = await mount(<AlertsSettings alerts={state({ alert: alert(), error: 'db_unavailable' })} />);
     expect(el.querySelector('[role="alert"]')?.textContent).toContain("didn't save");
   });
 

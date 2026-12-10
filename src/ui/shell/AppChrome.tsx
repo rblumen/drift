@@ -21,12 +21,13 @@ export const TABS: { id: Tab; label: string }[] = [
 
 /** Mobile top header (< md): compact wordmark + the four actions, so the rail's
  *  affordances stay reachable on phones (#142). */
-export function MobileHeader({ onBackHome, onSave, onLoad, onReset, onHowItWorks }: {
+export function MobileHeader({ onBackHome, onSave, onLoad, onReset, onHowItWorks, onAlerts }: {
   onBackHome: () => void;
   onSave: () => void;
   onLoad: () => void;
   onReset: () => void;
   onHowItWorks: () => void;
+  onAlerts?: () => void;
 }) {
   return (
     <div className="md:hidden flex items-center justify-between px-4 py-2.5 bg-white border-b border-line">
@@ -38,7 +39,7 @@ export function MobileHeader({ onBackHome, onSave, onLoad, onReset, onHowItWorks
         <DriftWordmark height={26} />
       </button>
       <div className="flex items-center gap-1.5">
-        <AccountMenu placement="header" />
+        <AccountMenu placement="header" onAlerts={onAlerts} />
         <button
           onClick={onSave}
           title="Save portfolio as JSON"
