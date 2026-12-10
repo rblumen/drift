@@ -82,6 +82,21 @@ export function fmtChoices(tickers: string[], mode: 'any' | 'combine' = 'any'): 
   return `${tickers.slice(0, -1).join(', ')} ${joiner} ${tickers[tickers.length - 1]}`;
 }
 
+// The same label in pieces, so a screen can set the joining word ("or",
+// "and/or") in a quieter style than the tickers. Joined, the pieces' text
+// equals fmtChoices.
+export function choiceParts(
+  tickers: string[],
+  mode: 'any' | 'combine' = 'any',
+): Array<{ text: string; joiner: boolean }> {
+  const word = mode === 'combine' ? 'and/or' : 'or';
+  const last = tickers.length - 1;
+  return tickers.flatMap((ticker, i) => {
+    const part = { text: i < last - 1 ? `${ticker},` : ticker, joiner: false };
+    return i === last - 1 ? [part, { text: word, joiner: true }] : [part];
+  });
+}
+
 export function fmtDelta(n: number): string {
   const shown = fmtUsd(Math.abs(n));
   return (n >= 0 || shown === '$0' ? '+' : '−') + shown;

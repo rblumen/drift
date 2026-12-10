@@ -15,7 +15,7 @@ import {
   rollupFamilies,
   activeFamilies,
   FAMILY_OF,
-  CASH_MATERIAL_THRESHOLD, fmtChoices } from './fmt';
+  CASH_MATERIAL_THRESHOLD, fmtChoices, choiceParts } from './fmt';
 import { ALL_ASSET_CLASSES } from '../engine/types';
 
 // ─── fmtUsd ───────────────────────────────────────────────────────────────────
@@ -353,5 +353,25 @@ describe('fmtChoices (#397, #407)', () => {
   it('joins with "and/or" when it takes two or more', () => {
     expect(fmtChoices(['VEA', 'VXUS'], 'combine')).toBe('VEA and/or VXUS');
     expect(fmtChoices(['VEA', 'VXUS', 'SCHF'], 'combine')).toBe('VEA, VXUS and/or SCHF');
+  });
+});
+
+describe('choiceParts (#414)', () => {
+  const text = (tickers: string[], mode?: 'any' | 'combine') =>
+    choiceParts(tickers, mode).map(p => p.text).join(' ');
+
+  it('reads the same as fmtChoices when joined', () => {
+    for (const tickers of [[], ['VOO'], ['VOO', 'IVV'], ['VOO', 'IVV', 'SPY'], ['A', 'B', 'C', 'D']]) {
+      expect(text(tickers)).toBe(fmtChoices(tickers));
+      expect(text(tickers, 'combine')).toBe(fmtChoices(tickers, 'combine'));
+    }
+  });
+
+  it('marks only the joining word, so it can be styled apart from the tickers', () => {
+    expect(choiceParts(['VEA', 'VXUS'], 'combine')).toEqual([
+      { text: 'VEA', joiner: false }, { text: 'and/or', joiner: true }, { text: 'VXUS', joiner: false },
+    ]);
+    expect(choiceParts(['VOO', 'IVV', 'SPY']).filter(p => p.joiner)).toEqual([{ text: 'or', joiner: true }]);
+    expect(choiceParts(['VOO']).some(p => p.joiner)).toBe(false);
   });
 });

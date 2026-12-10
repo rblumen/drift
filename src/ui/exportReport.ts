@@ -18,7 +18,7 @@ import type { Account, AssetClass, Flag, RebalanceResult, ResolvedTrade } from '
 import { ALL_ASSET_CLASSES } from '../engine/types';
 import { withdrawalPriorityOf, isWithdrawalEligible } from '../engine/rebalance';
 import { isTaxableSale } from '../engine/taxableSale';
-import { AC_COLOR, AC_LABEL, ACCT_TYPE_LABEL, fmtUsd, fmtPct, fmtDelta, fmtChoices } from './fmt';
+import { AC_COLOR, AC_LABEL, ACCT_TYPE_LABEL, fmtUsd, fmtPct, fmtDelta, fmtChoices, choiceParts } from './fmt';
 import { spilloverReason } from './spilloverCopy';
 import { annularPath, slicePath } from './chartGeometry';
 import { localIsoDate } from './dates';
@@ -469,8 +469,14 @@ export function buildHtml(result: RebalanceResult, accounts: Account[], resolved
       const taxWarn = isTaxableSale(t)
         ? `<span style="font-size:11px;color:#d97706;margin-left:8px">⚠ taxable sale</span>` : '';
       const named = t.ticker ?? (t.candidateTickers?.length ? fmtChoices(t.candidateTickers, t.candidateMode) : undefined);
+      // The joining word ("or", "and/or") is set in the quiet asset-class style.
+      const namedHtml = t.ticker ? esc(t.ticker) : choiceParts(t.candidateTickers ?? [], t.candidateMode)
+        .map(part => part.joiner
+          ? `<span style="font-family:system-ui,sans-serif;font-weight:400;font-size:11px;color:#9ca3af">${esc(part.text)}</span>`
+          : esc(part.text))
+        .join(' ');
       const tradeLabel = named
-        ? `<span style="font-family:monospace;font-weight:600;color:#111827">${esc(named)}</span>
+        ? `<span style="font-family:monospace;font-weight:600;color:#111827">${namedHtml}</span>
            <span style="font-size:11px;color:#9ca3af;margin-left:4px">${esc(AC_LABEL[t.assetClass])}</span>`
         : esc(AC_LABEL[t.assetClass]);
       const ariaLabel = `${named ?? AC_LABEL[t.assetClass]} ${isBuy ? 'buy' : 'sell'}`;
