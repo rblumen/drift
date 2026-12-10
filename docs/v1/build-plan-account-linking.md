@@ -306,7 +306,7 @@ map, read results, edit strategy, report a problem.
 | 🤖 | Migrations: `portfolio_snapshots`, `alert_checks` (spec §4.2) |
 | 🤖 | `src/alerts/evaluate.ts`: pure rule evaluation (instant, persistence, average; episodes) with synthetic-sequence tests (spec §5.13) |
 | 🤖 | Daily (weekday) Vercel Cron → `POST /api/v1/cron/alerts` with `CRON_SECRET`: cron sync → server-side compose + `rebalance()` → snapshot → evaluate → neutral email |
-| 🤖 | Strategy → Alerts UI and `/api/v1/alerts`; Results → History chart and `/api/v1/portfolios/:id/history`; owner only (spec §5.14) |
+| 🤖 | Drift alerts settings (account menu) and `/api/v1/alerts`; Results → History chart and `/api/v1/portfolios/:id/history`; owner only (spec §5.14) |
 | 🤖 | Tests: one snapshot per day, a one-day spike stays quiet, persistent drift emails once per episode, failure email throttled, non-owner gets 403, email body has no amounts or tickers |
 | 👤 | `CRON_SECRET` into Vercel env vars (checklist 9); turn on an alert for your portfolio |
 

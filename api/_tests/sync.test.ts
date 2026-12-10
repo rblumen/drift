@@ -125,6 +125,7 @@ function setup(opts: {
   connections?: SnapTradeConnection[];
   api?: Partial<SnapTradeApi>;
   clock?: { now: number };
+  snapshot?: () => Promise<unknown>;
   db?: FakeDb;
   limit?: SyncDeps['limit'];
 } = {}) {
@@ -157,6 +158,7 @@ function setup(opts: {
     writer: () => db,
     syncDb: () => db,
     now: () => clock.now,
+    snapshot: vi.fn(opts.snapshot ?? (async () => 1)),
     limit: vi.fn(opts.limit ?? (async () => {})),
   };
   const lines: string[] = [];
@@ -561,6 +563,36 @@ describe('POST /api/v1/snaptrade/sync', () => {
     const forged = setup();
     expect((await forged.sync(undefined, 'forged')).status).toBe(401);
     expect(forged.deps.limit).not.toHaveBeenCalled();
+  });
+
+  it("a manual sync records the day's drift snapshot for the verified caller", async () => {
+    const { sync, deps } = setup();
+    expect((await sync()).body.run.status).toBe('ok');
+    expect(deps.snapshot).toHaveBeenCalledTimes(1);
+    expect(deps.snapshot).toHaveBeenCalledWith(OWNER, T0);
+  });
+
+  it('no snapshot for an automatic sync, a failed one, or one that left accounts unread', async () => {
+    const auto = setup();
+    await auto.sync({ trigger: 'auto_on_open' });
+    expect(auto.deps.snapshot).not.toHaveBeenCalled();
+
+    const failed = setup({ api: { balances: vi.fn(async () => { throw new HttpError(502, 'snaptrade_unavailable'); }) } });
+    expect((await failed.sync()).body.run.status).toBe('error');
+    expect(failed.deps.snapshot).not.toHaveBeenCalled();
+
+    const partial = setup({
+      api: { positions: vi.fn(async (id: string) => { if (id === 'a2') throw new HttpError(502, 'snaptrade_unavailable'); return positionsFor(id); }) },
+    });
+    expect((await partial.sync()).body.run.error_code).toBe('account_fetch_failed');
+    expect(partial.deps.snapshot).not.toHaveBeenCalled();
+  });
+
+  it('a snapshot that fails does not change the sync answer', async () => {
+    const { sync } = setup({ snapshot: async () => { throw new HttpError(503, 'db_unavailable'); } });
+    const res = await sync();
+    expect(res.status).toBe(200);
+    expect(res.body.run).toMatchObject({ status: 'ok', error_code: null });
   });
 
   it('no accounts is a clean, empty sync', async () => {

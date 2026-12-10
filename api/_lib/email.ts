@@ -11,7 +11,7 @@ export type AlertEmailKind = 'drift' | 'failure';
 
 const APP_URL = 'https://drift.bayleaflabs.com';
 const FROM = 'Drift <no-reply@mail.bayleaflabs.com>';
-const FOOTER = 'You set up this check in Drift, under Strategy, Alerts. You can pause or delete it there.';
+const FOOTER = 'You set up this check in Drift, under Drift alerts in the account menu. You can pause or delete it there.';
 
 export const ALERT_EMAILS: Record<AlertEmailKind, { subject: string; text: string }> = {
   drift: {

@@ -220,10 +220,12 @@ from cases c;
 select is(
   tests.try_as('lena', c.session,
     $$with i as (insert into public.alert_checks (portfolio_id, schedule)
-                 values ('c0000000-0000-4000-8000-000000000061', 'weekly') returning 1) select count(*) from i$$),
+                 values ('c0000000-0000-4000-8000-000000000061', 'weekly')
+                 on conflict (user_id, portfolio_id) do update set schedule = excluded.schedule
+                 returning 1) select count(*) from i$$),
   case when c.live then '1'
        else 'error 42501 new row violates row-level security policy for table "alert_checks"' end,
-  'lena with ' || c.label || ': inserting an alert setting '
+  'lena with ' || c.label || ': saving an alert setting '
     || case when c.live then 'works' else 'fails row-level security (42501)' end
 )
 from cases c;

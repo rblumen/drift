@@ -84,6 +84,8 @@ interface Props {
   reminder: Reminder;
   setReminder: (r: Reminder) => void;
   onSave: () => void;
+  /** Signed-in, where drift alerts are available: opens their settings. `on` when an alert is running. */
+  alertCta?: { on: boolean; open: () => void };
 }
 
 // ── Flag strips + banners ───────────────────────────────────────────────────
@@ -787,11 +789,12 @@ interface NextStepsSectionProps {
   reminder:          Reminder;
   setReminder:       (r: Reminder) => void;
   onSave:            () => void;
+  alertCta?:         { on: boolean; open: () => void };
 }
 
-function NextStepsSection({
+export function NextStepsSection({
   result, accounts, resolvedTrades, freeCash, plannedWithdrawal,
-  reminder, setReminder, onSave,
+  reminder, setReminder, onSave, alertCta,
 }: NextStepsSectionProps) {
   const card = 'bg-white border border-line rounded-xl p-5 flex flex-col gap-3 shadow-[0_1px_2px_rgba(8,40,85,.04)]';
   const num  = 'font-mono text-[9.5px] text-accent uppercase tracking-[.12em] mb-1.5';
@@ -841,6 +844,21 @@ function NextStepsSection({
             <div className="font-semibold text-[14px] text-brand-ink">Schedule your next run</div>
           </div>
           <ReminderPanel reminder={reminder} setReminder={setReminder} />
+          {alertCta && (
+            <div className="border-t border-line-2 pt-3 flex flex-col gap-2" data-alert-cta>
+              <p className="text-[13px] text-muted-1 leading-relaxed">
+                {alertCta.on
+                  ? 'Your drift alert is on: Drift checks each weekday and emails you when drift lasts.'
+                  : 'Or let Drift watch for you: it checks each weekday and emails you when drift lasts.'}
+              </p>
+              <div>
+                <button type="button" onClick={alertCta.open}
+                  className="inline-flex items-center gap-1.5 border border-line text-muted-1 text-[12.5px] font-medium px-3.5 py-1.5 rounded-lg hover:border-muted-2 transition-colors">
+                  {alertCta.on ? 'Manage drift alert' : 'Set a drift alert'}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
       <FeedbackSection />
@@ -851,7 +869,7 @@ function NextStepsSection({
 // ── Main panel ────────────────────────────────────────────────────────────────────
 
 export function ResultsPanel({
-  result, accounts, resolvedTrades, freeCash, plannedWithdrawal, reminder, setReminder, onSave,
+  result, accounts, resolvedTrades, freeCash, plannedWithdrawal, reminder, setReminder, onSave, alertCta,
 }: Props) {
   const {
     householdValue, currentWeights, targetWeights, projectedWeights,
@@ -1442,6 +1460,7 @@ export function ResultsPanel({
         reminder={reminder}
         setReminder={setReminder}
         onSave={onSave}
+        alertCta={alertCta}
       />
     </div>
   );

@@ -51,13 +51,16 @@ import {
   type SnapTradeAccountData,
   type SnapTradeConnection,
 } from '../../../src/ingest/adapters/snaptrade.js';
+import { alertStore } from '../../_lib/alertStore.js';
 import { readOptionalJsonObject } from '../../_lib/body.js';
+import { env } from '../../_lib/env.js';
 import { badRequest, HttpError } from '../../_lib/errors.js';
 import { handler, json, type RequestContext } from '../../_lib/handler.js';
 import { dbError } from '../../_lib/dbError.js';
 import type { BrokerageWriter } from '../../_lib/brokerageWriter.js';
 import { defaultLinkingDeps, LINKING_RATE_RULES, linkingContext, type LinkingDeps } from '../../_lib/linking.js';
 import type { SnapTradeApi } from '../../_lib/snaptrade.js';
+import { CURRENT_ENOUGH, snapshotAfterSync } from '../../_lib/snapshots.js';
 import { userClient } from '../../_lib/supabase.js';
 
 /** §6.2: checked between accounts, well inside the function's 300 s limit and the 2-minute lease. */
@@ -99,6 +102,8 @@ export interface SyncDeps extends LinkingDeps {
   syncDb(accessToken: string): SyncDb;
   /** Milliseconds; injectable so tests can run the budget out. */
   now(): number;
+  /** Records today's drift snapshot for the user's portfolios (§5.14). */
+  snapshot(userId: string, now: number): Promise<unknown>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -342,6 +347,11 @@ export function createSyncHandler(deps: SyncDeps) {
       await link.api.deleteConnection(id).catch(() => false);
     }
     if (errorCode) ctx.setErrorCode(errorCode);
+    // A manual sync also records the day's drift (§5.14); the evening check's row
+    // replaces it. Best effort: the sync's answer never depends on it.
+    if (trigger === 'manual' && outcome.status !== 'error' && CURRENT_ENOUGH.has(outcome.errorCode)) {
+      await deps.snapshot(link.userId, deps.now()).catch(() => undefined);
+    }
     const stored = await db.stored(link.userId).catch(() => ({ accounts: null, holdings: null }));
     return json({
       run: {
@@ -427,6 +437,8 @@ export const defaultSyncDeps: SyncDeps = {
   ...defaultLinkingDeps,
   syncDb: token => supabaseSyncDb(userClient(token)),
   now: () => Date.now(),
+  // Snapshots are server-written (D18). The user ID is the verified caller's.
+  snapshot: (userId, now) => snapshotAfterSync(alertStore(userId), now, env.gitShaShort()),
 };
 
 export const syncRoute = handler(

@@ -16,8 +16,13 @@ import { AccountsPanel } from './ui/AccountsPanel';
 import { ClassifyPanel } from './ui/ClassifyPanel';
 import { StrategyPanel } from './ui/StrategyPanel';
 import { ResultsPanel } from './ui/ResultsPanel';
+import { AlertsSettings } from './ui/alerts/AlertsSettings';
+import { HistoryCard } from './ui/alerts/HistoryCard';
+import { useAlerts } from './sync/useAlerts';
 import { fmtUsd, rollupFamilies, ALLOCATION_FAMILIES } from './ui/fmt';
 import { HowItWorksDrawer } from './ui/HowItWorksDrawer';
+import { Modal } from './ui/Modal';
+import { btnGhost } from './ui/buttons';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { LandingPage } from './ui/LandingPage';
 import { WorkflowRail, type RailStep } from './ui/WorkflowRail';
@@ -258,6 +263,9 @@ export default function App() {
     portfolioId, householdId: sync.snapshot?.householdId ?? null,
     linked, shown: enginePositions, autoSync, returned: _linkedReturn, saveMapped: sync.saveMapped,
   });
+  // Drift alerts and history (spec §5.13, §5.14): signed-in mode only. Guests have no portfolio ID, so nothing is asked.
+  const alerts = useAlerts(sync.active && session.status === 'signedIn' && !isDemoMode ? portfolioId : null);
+  const [alertsOpen, setAlertsOpen] = useState(false);
   const notices = linked.data ? resultNotices(linked.data, new Set(accounts.map(a => a.id)), syncedIds, Date.now()) : [];
   /** The user agreed to drop manual rows an incomplete sync replaced. */
   function removeOldRows(id: string) {
@@ -553,6 +561,7 @@ export default function App() {
         onLoad={() => loadFileRef.current?.click()}
         onReset={handleReset}
         onHowItWorks={() => setHowItWorksOpen(true)}
+        onAlerts={alerts.available ? () => setAlertsOpen(true) : undefined}
       />
 
       {/* ── Content column ─────────────────────────────────────────────────────
@@ -567,6 +576,7 @@ export default function App() {
           onLoad={() => loadFileRef.current?.click()}
           onReset={handleReset}
           onHowItWorks={() => setHowItWorksOpen(true)}
+          onAlerts={alerts.available ? () => setAlertsOpen(true) : undefined}
         />
 
         <MobileTabBar
@@ -696,7 +706,11 @@ export default function App() {
               reminder={reminder}
               setReminder={setReminder}
               onSave={handleSave}
+              alertCta={alerts.available ? { on: alerts.alert?.enabled === true, open: () => setAlertsOpen(true) } : undefined}
             />
+          )}
+          {activeTab === 'results' && !linked.withheld && alerts.available && portfolioId !== null && (
+            <HistoryCard portfolioId={portfolioId} alert={alerts.alert} />
           )}
         </main>
 
@@ -704,6 +718,18 @@ export default function App() {
       </div>
 
       <HowItWorksDrawer open={howItWorksOpen} onClose={() => setHowItWorksOpen(false)} />
+
+      {alertsOpen && alerts.available && (
+        <Modal
+          titleId="alerts-title"
+          title="Drift alerts"
+          onClose={() => setAlertsOpen(false)}
+          cardClassName="max-w-2xl max-h-[calc(100vh-2rem)] overflow-y-auto"
+          actions={<button type="button" className={btnGhost} onClick={() => setAlertsOpen(false)}>Close</button>}
+        >
+          <AlertsSettings alerts={alerts} />
+        </Modal>
+      )}
 
       <ConfirmDialog
         open={resetConfirmOpen}

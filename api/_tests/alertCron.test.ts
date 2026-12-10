@@ -14,6 +14,7 @@ import { ALERT_EMAILS, sendAlertEmail, type AlertEmailKind } from '../_lib/email
 import { HttpError } from '../_lib/errors.js';
 import { handler } from '../_lib/handler.js';
 import type { SnapTradeApi } from '../_lib/snaptrade.js';
+import { snapshotAfterSync } from '../_lib/snapshots.js';
 import { createAlertCronHandler, FAILURE_EMAIL_EVERY_MS, type AlertCronDeps } from '../v1/cron/alerts.js';
 
 const OWNER = 'a0000000-0000-4000-8000-000000000001';
@@ -97,7 +98,7 @@ class FakeStore implements AlertStore {
   async ownerEmail() { return this.email; }
 
   seed(portfolioId: string, date: string, classes: SnapshotClasses) {
-    void this.writeSnapshot(portfolioId, { date, takenAt: `${date}T22:00:00Z`, classes, inBand: false, engineSha: 'seed' });
+    void this.writeSnapshot(portfolioId, { date, takenAt: `${date}T22:00:00Z`, classes, inBand: false, engineSha: 'seed', source: 'cron' });
   }
   alert(id: string, portfolioId: string, over: Partial<AlertRow> = {}) {
     this.alertRows.push({
@@ -113,8 +114,8 @@ const account = (id: string): SnapTradeAccount => ({
   institution_name: 'Brokerage A', raw_type: 'investmentAccount',
 });
 
-function setup(opts: { api?: Partial<SnapTradeApi>; mode?: 'personal' | null; owner?: string | undefined; secret?: string | undefined } = {}) {
-  const store = new FakeStore();
+function setup(opts: { api?: Partial<SnapTradeApi>; mode?: 'personal' | null; owner?: string | undefined; secret?: string | undefined; store?: FakeStore } = {}) {
+  const store = opts.store ?? new FakeStore();
   const clock = { now: WED };
   const sent: { to: string; kind: AlertEmailKind }[] = [];
   const sendResult = { ok: true };
@@ -516,5 +517,30 @@ describe('stored alert columns', () => {
     };
     expect(parseEpisodes(stored)).toEqual(expected);
     expect(parseEpisodes('x')).toEqual({});
+  });
+});
+
+describe('snapshotAfterSync (a manual sync, §5.14)', () => {
+  it("writes today's row for each portfolio, marked as from a sync; the cron's later row replaces it", async () => {
+    const store = new FakeStore();
+    store.portfolioRows = [{ id: 'p1', state: manualState(0.7) }, { id: 'p2', state: { nonsense: true } }];
+    expect(await snapshotAfterSync(store, WED - 6 * 3_600_000, 'abc1234')).toBe(1);
+    const row = store.snaps.get('p1')!.get('2026-12-09')!;
+    expect(row).toMatchObject({ source: 'sync', inBand: false, engineSha: 'abc1234' });
+    expect(row.classes.US_LARGE_CAP.drift).toBeCloseTo(0.1);
+    expect(JSON.stringify(row)).not.toMatch(/123400|86380|VOO|Synthetic/); // weights only
+    expect(store.snaps.has('p2')).toBe(false);
+
+    const { run } = setup({ store });
+    await run();
+    expect(store.snaps.get('p1')!.get('2026-12-09')!.source).toBe('cron');
+    expect(store.snaps.get('p1')!.size).toBe(1);
+  });
+
+  it('writes nothing on a weekend', async () => {
+    const store = new FakeStore();
+    store.portfolioRows = [{ id: 'p1', state: manualState(0.7) }];
+    expect(await snapshotAfterSync(store, WED + 3 * DAY, 'abc1234')).toBe(0);
+    expect(store.snaps.size).toBe(0);
   });
 });

@@ -55,6 +55,23 @@ afterEach(async () => {
 });
 
 describe('AccountMenu', () => {
+  it('offers Drift alerts first, only when it is given a way to open them', async () => {
+    await render();
+    await act(async () => { menuButton()!.click(); });
+    expect(buttonNamed('Drift alerts')).toBeUndefined();
+    await key(document.activeElement!, 'Escape');
+
+    const onAlerts = vi.fn();
+    await act(async () => { root.render(<AccountMenu placement="rail" onAlerts={onAlerts} />); });
+    await act(async () => { menuButton()!.click(); });
+    expect(document.activeElement).toBe(buttonNamed('Drift alerts'));
+    await key(document.activeElement!, 'ArrowDown');
+    expect(document.activeElement?.textContent).toContain('Profile');
+    await act(async () => { buttonNamed('Drift alerts')!.click(); });
+    expect(onAlerts).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
   it('renders nothing for guests or while a session is loading', async () => {
     session = { status: 'guest' };
     await render();

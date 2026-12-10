@@ -232,8 +232,10 @@ cross join lateral (values
    format($$select count(*) from public.portfolios where id = %L$$, w.portfolio_id), '1'),
   ('updates own profile',
    format($$with u as (update public.profiles set display_name = 'Renamed' where user_id = %L returning 1) select count(*) from u$$, w.user_id), '1'),
-  ('inserts an alert setting',
-   format($$with i as (insert into public.alert_checks (portfolio_id, schedule) values (%L, 'weekly') returning 1) select count(*) from i$$, w.portfolio_id), '1'),
+  -- Tess already has an alert for her portfolio, and there is one per user per portfolio: hers is replaced.
+  ('saves an alert setting',
+   format($$with i as (insert into public.alert_checks (portfolio_id, schedule) values (%L, 'weekly')
+     on conflict (user_id, portfolio_id) do update set schedule = excluded.schedule returning 1) select count(*) from i$$, w.portfolio_id), '1'),
   ('calls save_portfolio',
    format($$select public.save_portfolio(%L, 0, '{"version": 1}', '{}') ->> 'status'$$, w.portfolio_id), 'ok'),
   ('calls create_portfolio',
