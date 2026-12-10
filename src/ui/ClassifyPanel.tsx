@@ -10,6 +10,7 @@ import { PieChart } from './PieChart';
 import { StackedBars } from './StackedBars';
 import type { StackedRow, LegendEntry } from './StackedBars';
 import { detectTargetDateFund } from '../data/targetDateFunds';
+import { BUILTIN_BLEND_AS_OF, builtinBlendFor, withBuiltinBlends } from '../data/totalInternationalFunds';
 import { HelpBox, HelpDef, HelpSection } from './HelpBox';
 import { IconX, IconCheck, IconPencil } from './icons';
 import { Card, StatusChip } from './card';
@@ -204,6 +205,11 @@ export function ClassifyPanel({
   }
   const tickerValue = (t: string) => valueByTicker.get(t.toUpperCase()) ?? 0;
 
+  // The user's fund splits plus the built-in ones for known total-international
+  // funds they haven't decided about (#417). A built-in split is never stored: it
+  // becomes the user's own only when they edit it.
+  const fundSplits = withBuiltinBlends(decompositions, tickerOverrides);
+
   // Build one row per unique ticker across all positions.
   const seen = new Set<string>();
   const rows: TickerRow[] = [];
@@ -211,7 +217,7 @@ export function ClassifyPanel({
     const t = p.ticker.toUpperCase();
     if (seen.has(t)) continue;
     seen.add(t);
-    if (decompositions[t]) {
+    if (fundSplits[t]) {
       rows.push({ ticker: t, description: p.description, effective: null, source: 'decomposed' });
       continue;
     }
@@ -241,7 +247,7 @@ export function ClassifyPanel({
   // Per-account, per-class values come from the engine's holdings lens (#334) —
   // the same roll-up behind the Results per-account breakdowns (unmapped tickers
   // skipped, blended funds split by their decomposition).
-  const byAccount = nativeAllocationByAccount(accounts, positions, classify, decompositions);
+  const byAccount = nativeAllocationByAccount(accounts, positions, classify, fundSplits);
   for (const [accountId, byClass] of Object.entries(byAccount)) {
     const acct   = accountMap.get(accountId);
     const bucket = acct ? accountBucket(acct.type) : 'TAXABLE';
@@ -479,15 +485,23 @@ export function ClassifyPanel({
               </thead>
               <tbody>
                 {decomposed.map(row => {
-                  const decomp = decompositions[row.ticker]!;
+                  const decomp = fundSplits[row.ticker]!;
                   const isEditing = editState?.ticker === row.ticker;
+                  // A known fund: its built-in split is in use until the user sets their own.
+                  const known = builtinBlendFor(row.ticker);
+                  const isBuiltin = !!known && !decompositions[row.ticker];
                   return (
                     <tr key={row.ticker} className="border-b border-line-3 last:border-b-0 hover:bg-paper">
                       <td className="py-1.5 font-mono font-semibold text-brand-ink">{row.ticker}</td>
                       <td className="py-1.5 text-muted-1 text-[12px] truncate max-w-[180px]">
-                        {row.description ?? <span className="text-faint">—</span>}
+                        {row.description ?? known?.label ?? <span className="text-faint">—</span>}
                       </td>
                       <td className="py-1.5">
+                        {isBuiltin && !isEditing && (
+                          <div className="mb-1 font-mono text-[10px] text-muted-3">
+                            Built-in estimate · {BUILTIN_BLEND_AS_OF} · edit to match the fund's fact sheet
+                          </div>
+                        )}
                         {isEditing ? null : (
                           <div className="flex items-center gap-2">
                             <DecompWeightBars decomp={decomp} />
@@ -541,10 +555,14 @@ export function ClassifyPanel({
                               <IconPencil size={14} />
                             </button>
                             <button
-                              onClick={() => removeDecomp(row.ticker)}
+                              onClick={() => isBuiltin ? assign(row.ticker, known!.singleClass) : removeDecomp(row.ticker)}
                               className="inline-flex text-faint-2 hover:text-danger transition-colors"
-                              title="Remove decomposition"
-                              aria-label={`Remove decomposition for ${row.ticker}`}
+                              title={isBuiltin
+                                ? `Count as ${AC_LABEL[known!.singleClass]} only`
+                                : known ? 'Reset to the built-in estimate' : 'Remove decomposition'}
+                              aria-label={isBuiltin
+                                ? `Count ${row.ticker} as ${AC_LABEL[known!.singleClass]} only`
+                                : known ? `Reset ${row.ticker} to the built-in estimate` : `Remove decomposition for ${row.ticker}`}
                             >
                               <IconX size={14} />
                             </button>
