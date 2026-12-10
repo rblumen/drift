@@ -76,6 +76,8 @@ export const env = {
   supabaseSecretKey: () => requireEnv('SUPABASE_SECRET_KEY'),
   /** `staging` | `production`; undefined locally. */
   driftEnv: () => optionalEnv('DRIFT_ENV'),
+  /** Resend API key, for the server's own emails (spec §7). Unset: none are sent. */
+  resendApiKey: () => optionalEnv('RESEND_API_KEY'),
   sentryDsn: () => optionalEnv('SENTRY_DSN'),
   tickerRefKey: () => requireEnv('TICKER_REF_KEY'),
   tokenEncKeys: () => requireEnv('TOKEN_ENC_KEYS'),

@@ -1,4 +1,4 @@
-import { EPSILON } from './utils';
+import { EPSILON } from './utils.js';
 
 /**
  * Sequential "concentrate-then-spill" fill (backlog #37).

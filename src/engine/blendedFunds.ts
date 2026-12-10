@@ -2,12 +2,12 @@
 // with a fixed composition, so its per-class trades must move together: Step 8.7
 // sells it proportionally, Step 8.8 buys it in place of several per-class buys.
 
-import type { Account, Position, Strategy, AssetClass, Flag, FundDecomposition, Trade, ClassValues, ValuesByAccount } from './types';
-import { ALL_ASSET_CLASSES } from './types';
-import { childrenOf, classGroup, PARENT_CLASS } from './hierarchy';
-import { isTaxableAccount } from './placementHierarchy';
-import { EPSILON, decompositionFor, targetTolerance, zeroByClass } from './utils';
-import { correctAccountNets } from './taxAdjust';
+import type { Account, Position, Strategy, AssetClass, Flag, FundDecomposition, Trade, ClassValues, ValuesByAccount } from './types.js';
+import { ALL_ASSET_CLASSES } from './types.js';
+import { childrenOf, classGroup, PARENT_CLASS } from './hierarchy.js';
+import { isTaxableAccount } from './placementHierarchy.js';
+import { EPSILON, decompositionFor, targetTolerance, zeroByClass } from './utils.js';
+import { correctAccountNets } from './taxAdjust.js';
 
 /**
  * Step 8.7 — Composite-sell synthesis for blended funds (issue #40).

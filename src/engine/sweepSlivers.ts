@@ -1,5 +1,5 @@
-import type { Account, AssetClass, Trade, ClassValues } from './types';
-import { EPSILON } from './utils';
+import type { Account, AssetClass, Trade, ClassValues } from './types.js';
+import { EPSILON } from './utils.js';
 
 /**
  * Step 8.65 — sell a holding out instead of leaving a sliver (#416, Goal 10).

@@ -1,4 +1,4 @@
-import type { AssetClass, FundDecomposition } from '../engine/types';
+import type { AssetClass, FundDecomposition } from '../engine/types.js';
 
 // Built-in splits for total-international funds (#417).
 //

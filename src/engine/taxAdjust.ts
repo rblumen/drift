@@ -12,11 +12,11 @@
 // glue (context, TA→nominal conversion, per-account net correction) is at the
 // end of this file. correctAccountNets mutates the trade list it is given.
 
-import type { Account, AccountType, AssetClass, FundDecomposition, Position, Strategy, Trade, ValuesByAccount } from './types';
-import { ALL_ASSET_CLASSES } from './types';
-import { EPSILON, clamp01, decompositionFor, zeroByClass } from './utils';
-import type { ClassifyFn } from './classify';
-import { isTaxableAccount } from './placementHierarchy';
+import type { Account, AccountType, AssetClass, FundDecomposition, Position, Strategy, Trade, ValuesByAccount } from './types.js';
+import { ALL_ASSET_CLASSES } from './types.js';
+import { EPSILON, clamp01, decompositionFor, zeroByClass } from './utils.js';
+import type { ClassifyFn } from './classify.js';
+import { isTaxableAccount } from './placementHierarchy.js';
 
 /**
  * Per-position tax-adjustment factor (0..1]. Multiply marketValue by this to get

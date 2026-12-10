@@ -62,7 +62,8 @@ function resolveRelative(from: string, spec: string): string | null {
     if (part === '.' || part === '') continue;
     if (part === '..') dir.pop(); else dir.push(part);
   }
-  const base = dir.join('/');
+  // A `.js` specifier names the `.ts` source (server code needs the extension).
+  const base = dir.join('/').replace(/\.js$/, '');
   for (const candidate of [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) {
     if (candidate in SOURCES) return candidate;
   }

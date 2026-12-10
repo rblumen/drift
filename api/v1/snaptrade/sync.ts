@@ -55,7 +55,9 @@ import { readOptionalJsonObject } from '../../_lib/body.js';
 import { badRequest, HttpError } from '../../_lib/errors.js';
 import { handler, json, type RequestContext } from '../../_lib/handler.js';
 import { dbError } from '../../_lib/dbError.js';
+import type { BrokerageWriter } from '../../_lib/brokerageWriter.js';
 import { defaultLinkingDeps, LINKING_RATE_RULES, linkingContext, type LinkingDeps } from '../../_lib/linking.js';
+import type { SnapTradeApi } from '../../_lib/snaptrade.js';
 import { userClient } from '../../_lib/supabase.js';
 
 /** §6.2: checked between accounts, well inside the function's 300 s limit and the 2-minute lease. */
@@ -149,6 +151,153 @@ export interface SyncOutcome {
   snaptradeCalls: number;
 }
 
+/** What one sync run works with. The route runs it for the signed-in caller; the
+ *  alert cron runs it for the personal key's owner (spec §5.13). */
+export interface SyncRunInput {
+  api: Pick<SnapTradeApi, 'listConnections' | 'listAccounts' | 'positions' | 'balances'>;
+  writer: Pick<BrokerageWriter, 'upsert' | 'replaceHoldings'>;
+  /** The user's stored accounts, by ID. */
+  lastSynced(): Promise<Map<string, { lastSyncedAt: string | null; loginId: string }>>;
+  /** Milliseconds. */
+  now(): number;
+  /** When the run began (its lease started). */
+  started: number;
+  /** Told of each batch of SnapTrade calls as it is made, so a run that throws
+   *  can still record how many it cost. */
+  onCall?(count: number): void;
+}
+
+/** Steps 2 and 3 of the sync (see the top of this file): fetch, normalize, store.
+ *  The caller begins and finishes the run. Throws when SnapTrade's lists or the
+ *  first write fail; per-account failures are counted in the outcome. */
+export async function performSync(run: SyncRunInput): Promise<SyncOutcome> {
+  const started = run.started;
+  const listedAt = new Date(started).toISOString();
+  let calls = 0;
+  const count = (n: number) => { calls += n; run.onCall?.(n); };
+  const [connections, accounts, lastSynced] = await Promise.all([
+    run.api.listConnections(),
+    run.api.listAccounts(),
+    run.lastSynced(),
+  ]);
+  count(2);
+  const connById = new Map<string, SnapTradeConnection>();
+  for (const c of connections) {
+    const id = str(c?.id);
+    if (id !== null) connById.set(id, c);
+  }
+  // Longest-waiting first (never synced before all), so accounts left out when
+  // the budget runs out are not left out again.
+  const age = (a: SnapTradeAccount) => Date.parse(lastSynced.get(a.id)?.lastSyncedAt ?? '') || 0;
+  const loginOf = (a: SnapTradeAccount) => str(a.brokerage_authorization) ?? '';
+  const listed = accounts.filter((a): a is SnapTradeAccount => str(a?.id) !== null);
+  // The two lists are separate calls and can disagree. An account whose
+  // connection isn't listed waits, and then neither list counts as complete.
+  const queue = listed.filter(a => connById.has(loginOf(a))).sort((a, b) => age(a) - age(b));
+  const unlisted = listed.length - queue.length;
+
+  // Fetch, SYNC_CONCURRENCY accounts at a time; stop starting new ones when
+  // the budget is spent.
+  const fetched: SnapTradeAccountData[] = [];
+  const failed = new Set<string>();
+  let rateLimited = false;
+  let next = 0;
+  const worker = async () => {
+    while (next < queue.length && !rateLimited && run.now() - started < SYNC_BUDGET_MS) {
+      const account = queue[next++];
+      const [positions, balances] = await Promise.allSettled([
+        run.api.positions(account.id),
+        run.api.balances(account.id),
+      ]);
+      count(2);
+      for (const r of [positions, balances]) {
+        if (r.status !== 'rejected') continue;
+        failed.add(account.id);
+        if (r.reason instanceof HttpError && r.reason.code === 'snaptrade_rate_limited') rateLimited = true;
+      }
+      fetched.push({
+        account,
+        connection: connById.get(loginOf(account)),
+        positions: positions.status === 'fulfilled' ? positions.value : null,
+        balances: balances.status === 'fulfilled' ? balances.value : null,
+        fetchedAt: new Date(run.now()).toISOString(),
+      });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(SYNC_CONCURRENCY, queue.length) }, worker));
+
+  const normalized = normalizeSnapTrade(fetched);
+  const logins = connectionLogins(connections);
+  const stored = await run.writer.upsert(logins, normalized.accounts, unlisted === 0 ? listedAt : null);
+  const written = new Set(stored.accountIds);
+  // Connections the user removed: SnapTrade may still list them for a while. The
+  // database skips them, and they don't count towards the result.
+  const removing = new Set(stored.removing);
+  const gone = new Set(queue.filter(a => removing.has(loginOf(a))).map(a => a.id));
+  for (const id of normalized.excluded) gone.add(id); // practice accounts, lines of credit
+  const incomplete = new Set(normalized.incomplete);
+
+  let synced = 0;
+  let writeFailures = 0;
+  let stale = 0;
+  let unwritten = 0;
+  let incompleteStored = 0;
+  for (const account of normalized.accounts) {
+    if (account.last_synced_at === null || !written.has(account.id)) continue; // keep what's stored
+    if (run.now() - started > WRITE_DEADLINE_MS) {
+      unwritten++;
+      continue;
+    }
+    const rows = normalized.holdings.filter(h => h.linked_account_id === account.id);
+    try {
+      if (!await run.writer.replaceHoldings(account.id, rows, account.last_synced_at, !incomplete.has(account.id))) {
+        stale++; // older than what is stored: ignored
+        continue;
+      }
+      synced++;
+      if (incomplete.has(account.id)) incompleteStored++;
+    } catch (err) {
+      // Forbidden: the user removed the connection since the upsert above.
+      if (err instanceof HttpError && err.code === 'forbidden') gone.add(account.id);
+      else writeFailures++;
+    }
+  }
+
+  // Stored accounts that dropped off SnapTrade's list while their connection is
+  // still on it (closed, or no longer readable). Their holdings are kept.
+  const listedIds = new Set(listed.map(a => a.id));
+  const missing = [...lastSynced].filter(([id, a]) =>
+    !listedIds.has(id) && connById.has(a.loginId) && !removing.has(a.loginId)).length;
+
+  const deferred = queue.slice(next).filter(a => !gone.has(a.id)).length + unwritten;
+  const total = queue.length - gone.size + unlisted;
+  const notSynced = total - synced;
+  const status: SyncStatus =
+    notSynced === 0 && missing === 0 && incompleteStored === 0 ? 'ok'
+    // Older data ignored is not a failure.
+    : synced > 0 || notSynced === stale ? 'partial'
+    : 'error';
+  const errorCode =
+    rateLimited ? 'snaptrade_rate_limited'
+    : deferred > 0 ? 'time_budget'
+    : writeFailures > 0 ? 'holdings_write_failed'
+    : [...failed].some(id => !gone.has(id)) ? 'account_fetch_failed'
+    : unlisted > 0 ? 'lists_disagree'
+    : stale > 0 && notSynced === stale ? 'stale_data'
+    : notSynced > 0 ? 'account_unreadable'
+    : missing > 0 ? 'account_missing'
+    : incompleteStored > 0 ? 'positions_skipped'
+    : logins.some(l => l.status === 'needs_reauth' && stored.loginIds.includes(l.id)) ? 'needs_reauth'
+    : stored.missing > 0 ? 'connection_missing'
+    : removing.size > 0 ? 'removal_pending'
+    : null;
+  return {
+    status, errorCode, accountsTotal: total, accountsSynced: synced,
+    accountsDeferred: deferred, accountsIncomplete: incompleteStored, snaptradeCalls: calls,
+    overdue: stored.overdue,
+  };
+}
+
 export function createSyncHandler(deps: SyncDeps) {
   return async (request: Request, ctx: RequestContext): Promise<Response> => {
     const link = await linkingContext(request, ctx, deps, LINKING_RATE_RULES.sync);
@@ -159,131 +308,17 @@ export function createSyncHandler(deps: SyncDeps) {
     if (!run.is_new) throw new HttpError(409, 'sync_in_progress');
 
     const started = deps.now();
-    const listedAt = new Date(started).toISOString();
     let calls = 0;
     let outcome: SyncOutcome;
     try {
-      const [connections, accounts, lastSynced] = await Promise.all([
-        link.api.listConnections(),
-        link.api.listAccounts(),
-        db.lastSynced(link.userId),
-      ]);
-      calls += 2;
-      const connById = new Map<string, SnapTradeConnection>();
-      for (const c of connections) {
-        const id = str(c?.id);
-        if (id !== null) connById.set(id, c);
-      }
-      // Longest-waiting first (never synced before all), so accounts left out when
-      // the budget runs out are not left out again.
-      const age = (a: SnapTradeAccount) => Date.parse(lastSynced.get(a.id)?.lastSyncedAt ?? '') || 0;
-      const loginOf = (a: SnapTradeAccount) => str(a.brokerage_authorization) ?? '';
-      const listed = accounts.filter((a): a is SnapTradeAccount => str(a?.id) !== null);
-      // The two lists are separate calls and can disagree. An account whose
-      // connection isn't listed waits, and then neither list counts as complete.
-      const queue = listed.filter(a => connById.has(loginOf(a))).sort((a, b) => age(a) - age(b));
-      const unlisted = listed.length - queue.length;
-
-      // Fetch, SYNC_CONCURRENCY accounts at a time; stop starting new ones when
-      // the budget is spent.
-      const fetched: SnapTradeAccountData[] = [];
-      const failed = new Set<string>();
-      let rateLimited = false;
-      let next = 0;
-      const worker = async () => {
-        while (next < queue.length && !rateLimited && deps.now() - started < SYNC_BUDGET_MS) {
-          const account = queue[next++];
-          const [positions, balances] = await Promise.allSettled([
-            link.api.positions(account.id),
-            link.api.balances(account.id),
-          ]);
-          calls += 2;
-          for (const r of [positions, balances]) {
-            if (r.status !== 'rejected') continue;
-            failed.add(account.id);
-            if (r.reason instanceof HttpError && r.reason.code === 'snaptrade_rate_limited') rateLimited = true;
-          }
-          fetched.push({
-            account,
-            connection: connById.get(loginOf(account)),
-            positions: positions.status === 'fulfilled' ? positions.value : null,
-            balances: balances.status === 'fulfilled' ? balances.value : null,
-            fetchedAt: new Date(deps.now()).toISOString(),
-          });
-        }
-      };
-      await Promise.all(Array.from({ length: Math.min(SYNC_CONCURRENCY, queue.length) }, worker));
-
-      const normalized = normalizeSnapTrade(fetched);
-      const logins = connectionLogins(connections);
-      const stored = await link.writer.upsert(logins, normalized.accounts, unlisted === 0 ? listedAt : null);
-      const written = new Set(stored.accountIds);
-      // Connections the user removed: SnapTrade may still list them for a while. The
-      // database skips them, and they don't count towards the result.
-      const removing = new Set(stored.removing);
-      const gone = new Set(queue.filter(a => removing.has(loginOf(a))).map(a => a.id));
-      for (const id of normalized.excluded) gone.add(id); // practice accounts, lines of credit
-      const incomplete = new Set(normalized.incomplete);
-
-      let synced = 0;
-      let writeFailures = 0;
-      let stale = 0;
-      let unwritten = 0;
-      let incompleteStored = 0;
-      for (const account of normalized.accounts) {
-        if (account.last_synced_at === null || !written.has(account.id)) continue; // keep what's stored
-        if (deps.now() - started > WRITE_DEADLINE_MS) {
-          unwritten++;
-          continue;
-        }
-        const rows = normalized.holdings.filter(h => h.linked_account_id === account.id);
-        try {
-          if (!await link.writer.replaceHoldings(account.id, rows, account.last_synced_at, !incomplete.has(account.id))) {
-            stale++; // older than what is stored: ignored
-            continue;
-          }
-          synced++;
-          if (incomplete.has(account.id)) incompleteStored++;
-        } catch (err) {
-          // Forbidden: the user removed the connection since the upsert above.
-          if (err instanceof HttpError && err.code === 'forbidden') gone.add(account.id);
-          else writeFailures++;
-        }
-      }
-
-      // Stored accounts that dropped off SnapTrade's list while their connection is
-      // still on it (closed, or no longer readable). Their holdings are kept.
-      const listedIds = new Set(listed.map(a => a.id));
-      const missing = [...lastSynced].filter(([id, a]) =>
-        !listedIds.has(id) && connById.has(a.loginId) && !removing.has(a.loginId)).length;
-
-      const deferred = queue.slice(next).filter(a => !gone.has(a.id)).length + unwritten;
-      const total = queue.length - gone.size + unlisted;
-      const notSynced = total - synced;
-      const status: SyncStatus =
-        notSynced === 0 && missing === 0 && incompleteStored === 0 ? 'ok'
-        // Older data ignored is not a failure.
-        : synced > 0 || notSynced === stale ? 'partial'
-        : 'error';
-      const errorCode =
-        rateLimited ? 'snaptrade_rate_limited'
-        : deferred > 0 ? 'time_budget'
-        : writeFailures > 0 ? 'holdings_write_failed'
-        : [...failed].some(id => !gone.has(id)) ? 'account_fetch_failed'
-        : unlisted > 0 ? 'lists_disagree'
-        : stale > 0 && notSynced === stale ? 'stale_data'
-        : notSynced > 0 ? 'account_unreadable'
-        : missing > 0 ? 'account_missing'
-        : incompleteStored > 0 ? 'positions_skipped'
-        : logins.some(l => l.status === 'needs_reauth' && stored.loginIds.includes(l.id)) ? 'needs_reauth'
-        : stored.missing > 0 ? 'connection_missing'
-        : removing.size > 0 ? 'removal_pending'
-        : null;
-      outcome = {
-        status, errorCode, accountsTotal: total, accountsSynced: synced,
-        accountsDeferred: deferred, accountsIncomplete: incompleteStored, snaptradeCalls: calls,
-        overdue: stored.overdue,
-      };
+      outcome = await performSync({
+        api: link.api,
+        writer: link.writer,
+        lastSynced: () => db.lastSynced(link.userId),
+        now: deps.now,
+        started,
+        onCall: n => { calls += n; },
+      });
     } catch (err) {
       // Record the failure, then answer with the original error. If even this
       // fails, the lease expires and the next sync isn't blocked.

@@ -1,7 +1,7 @@
-import type { AssetClass } from './types';
-import assetClassMapJson from '../data/assetclass-map.json';
+import type { AssetClass } from './types.js';
+import { ASSET_CLASS_MAP } from '../data/assetclass-map.js';
 
-const BASE_MAP = assetClassMapJson as Record<string, AssetClass>;
+const BASE_MAP = ASSET_CLASS_MAP as Record<string, AssetClass>;
 
 /** The seed ticker→AssetClass map shipped with the app. Exported for display purposes only. */
 export const BUILTIN_CLASS_MAP: Readonly<Record<string, AssetClass>> = BASE_MAP;

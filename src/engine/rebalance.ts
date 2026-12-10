@@ -1,16 +1,16 @@
-import type { Account, Position, Strategy, RebalanceResult, AssetClass, Flag, FundDecomposition, Trade, SpilloverOccupant, ClassValues, ValuesByAccount } from './types';
-import { ALL_ASSET_CLASSES } from './types';
-import { makeClassifier } from './classify';
-import { rollup } from './rollup';
-import { resolveTradeVehicles } from './resolve';
-import { nativeAllocationByAccount, projectedNativeAllocationByAccount } from './nativeAllocation';
-import { consolidateParentClasses, childrenOf, PARENT_CLASS, synthesizeImplicitDecompositions, normalizeDecompositions, blendWeightsOff, blendWeightSum } from './hierarchy';
-import { greedyPlace, redirectTaxableSells, unwindNeutralSwaps } from './placement';
-import { isTaxableAccount } from './placementHierarchy';
-import { fillOrdered } from './cashfill';
-import { deriveAdvisoryFlags } from './advisoryFlags';
-import { EPSILON, decompositionFor, effectiveTolerance, targetTolerance, zeroByClass } from './utils';
-import { checkAccountNets, checkDriftNotWorse } from './selfCheck';
+import type { Account, Position, Strategy, RebalanceResult, AssetClass, Flag, FundDecomposition, Trade, SpilloverOccupant, ClassValues, ValuesByAccount } from './types.js';
+import { ALL_ASSET_CLASSES } from './types.js';
+import { makeClassifier } from './classify.js';
+import { rollup } from './rollup.js';
+import { resolveTradeVehicles } from './resolve.js';
+import { nativeAllocationByAccount, projectedNativeAllocationByAccount } from './nativeAllocation.js';
+import { consolidateParentClasses, childrenOf, PARENT_CLASS, synthesizeImplicitDecompositions, normalizeDecompositions, blendWeightsOff, blendWeightSum } from './hierarchy.js';
+import { greedyPlace, redirectTaxableSells, unwindNeutralSwaps } from './placement.js';
+import { isTaxableAccount } from './placementHierarchy.js';
+import { fillOrdered } from './cashfill.js';
+import { deriveAdvisoryFlags } from './advisoryFlags.js';
+import { EPSILON, decompositionFor, effectiveTolerance, targetTolerance, zeroByClass } from './utils.js';
+import { checkAccountNets, checkDriftNotWorse } from './selfCheck.js';
 import {
   findMissingCostBasis,
   buildTaxAdjustContext,
@@ -18,15 +18,15 @@ import {
   convertTradeToNominal,
   correctAccountNets,
   type TaxAdjustContext,
-} from './taxAdjust';
-import { computeWithdrawalAllocations } from './withdrawal';
-import { blendedSlots, synthesizeBlendedFundSells, synthesizeCompositeBuys } from './blendedFunds';
-import { minimizeTrades } from './minimizeTrades';
-import { sweepSlivers } from './sweepSlivers';
-import { buildResult, surfaceIdleCash } from './result';
+} from './taxAdjust.js';
+import { computeWithdrawalAllocations } from './withdrawal.js';
+import { blendedSlots, synthesizeBlendedFundSells, synthesizeCompositeBuys } from './blendedFunds.js';
+import { minimizeTrades } from './minimizeTrades.js';
+import { sweepSlivers } from './sweepSlivers.js';
+import { buildResult, surfaceIdleCash } from './result.js';
 
 // UI code imports the withdrawal helpers from here.
-export { defaultWithdrawalPriority, withdrawalPriorityOf, isWithdrawalEligible } from './withdrawal';
+export { defaultWithdrawalPriority, withdrawalPriorityOf, isWithdrawalEligible } from './withdrawal.js';
 
 export function rebalance(
   accounts: Account[],

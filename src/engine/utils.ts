@@ -1,5 +1,5 @@
-import type { AssetClass, FundDecomposition, Strategy, ClassValues } from './types';
-import { ALL_ASSET_CLASSES } from './types';
+import type { AssetClass, FundDecomposition, Strategy, ClassValues } from './types.js';
+import { ALL_ASSET_CLASSES } from './types.js';
 
 // Dollar threshold below which a value difference is treated as floating-point noise.
 export const EPSILON = 0.005;

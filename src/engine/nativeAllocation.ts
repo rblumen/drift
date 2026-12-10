@@ -1,7 +1,7 @@
-import type { Account, AssetClass, FundDecomposition, Position, ResolvedTrade, ClassValues, ValuesByAccount } from './types';
-import type { ClassifyFn } from './classify';
-import { decompositionFor, zeroByClass } from './utils';
-import { childrenOf } from './hierarchy';
+import type { Account, AssetClass, FundDecomposition, Position, ResolvedTrade, ClassValues, ValuesByAccount } from './types.js';
+import type { ClassifyFn } from './classify.js';
+import { decompositionFor, zeroByClass } from './utils.js';
+import { childrenOf } from './hierarchy.js';
 
 // ── Holdings lens (issue #78) ─────────────────────────────────────────────────
 //

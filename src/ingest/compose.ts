@@ -4,9 +4,9 @@
 // Pure: no React, no Supabase, no network. Runs in the browser today and is
 // importable by server code later.
 
-import type { Position } from '../engine/types';
-import type { AppState } from './schema';
-import { secKey, type HoldingRow } from './adapters/snaptrade';
+import type { Position } from '../engine/types.js';
+import type { AppState } from './schema.js';
+import { secKey, type HoldingRow } from './adapters/snaptrade.js';
 
 /**
  * One `holdings` row for the portfolio, joined with its `account_assignments.account_id`:

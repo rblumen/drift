@@ -1,5 +1,5 @@
-import type { AssetClass, Strategy, Position, FundDecomposition, ClassValues, ValuesByAccount } from './types';
-import type { ClassifyFn } from './classify';
+import type { AssetClass, Strategy, Position, FundDecomposition, ClassValues, ValuesByAccount } from './types.js';
+import type { ClassifyFn } from './classify.js';
 
 export interface ClassGroup {
   readonly children: readonly AssetClass[];

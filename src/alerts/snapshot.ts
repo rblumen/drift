@@ -6,9 +6,9 @@
 // engine's own drift summary, the same one Overview and Results show, so the
 // History chart and the alert rules can't disagree with "Drift today".
 
-import type { DriftSummary, Strategy } from '../engine/types';
-import { effectiveTolerance } from '../engine/utils';
-import type { SnapshotClasses } from './types';
+import type { DriftSummary, Strategy } from '../engine/types.js';
+import { effectiveTolerance } from '../engine/utils.js';
+import type { SnapshotClasses } from './types.js';
 
 export interface SnapshotBody {
   classes: SnapshotClasses;

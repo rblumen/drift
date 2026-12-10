@@ -1,6 +1,6 @@
-import type { Strategy, Trade, ClassValues } from './types';
-import { ALL_ASSET_CLASSES } from './types';
-import { EPSILON, targetTolerance } from './utils';
+import type { Strategy, Trade, ClassValues } from './types.js';
+import { ALL_ASSET_CLASSES } from './types.js';
+import { EPSILON, targetTolerance } from './utils.js';
 
 /**
  * Step 8.6 — Trade-count minimization (backlog #16).

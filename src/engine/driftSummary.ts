@@ -1,6 +1,6 @@
-import type { ClassDrift, DriftSummary, Strategy, ClassValues } from './types';
-import { ALL_ASSET_CLASSES } from './types';
-import { effectiveTolerance } from './utils';
+import type { ClassDrift, DriftSummary, Strategy, ClassValues } from './types.js';
+import { ALL_ASSET_CLASSES } from './types.js';
+import { effectiveTolerance } from './utils.js';
 
 /**
  * Summarize household drift from target (#326). Computed once by the engine (it is

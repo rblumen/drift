@@ -1,9 +1,9 @@
 // Result assembly: the display-facing pieces of a RebalanceResult that are
 // derived from the final trade list (funding breakdown, idle cash, drift summary).
 
-import type { Account, Strategy, RebalanceResult, Flag, Trade, ClassValues, ValuesByAccount } from './types';
-import { EPSILON, zeroByClass } from './utils';
-import { summarizeDrift } from './driftSummary';
+import type { Account, Strategy, RebalanceResult, Flag, Trade, ClassValues, ValuesByAccount } from './types.js';
+import { EPSILON, zeroByClass } from './utils.js';
+import { summarizeDrift } from './driftSummary.js';
 
 /**
  * Contribution-first funding breakdown (backlog #2 / issue #3).

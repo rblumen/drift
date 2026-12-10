@@ -1,7 +1,7 @@
-import type { Account, Position, AssetClass, FundDecomposition, ClassValues, ValuesByAccount } from './types';
-import type { ClassifyFn } from './classify';
-import { CLASS_HIERARCHY } from './hierarchy';
-import { decompositionFor, zeroByClass } from './utils';
+import type { Account, Position, AssetClass, FundDecomposition, ClassValues, ValuesByAccount } from './types.js';
+import type { ClassifyFn } from './classify.js';
+import { CLASS_HIERARCHY } from './hierarchy.js';
+import { decompositionFor, zeroByClass } from './utils.js';
 
 interface RollupResult {
   // Only mapped positions + newCash. Unmapped positions are excluded so they

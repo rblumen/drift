@@ -377,6 +377,7 @@ writes only by the server. Deleted with the portfolio or the profile (§5.8).
 | `enabled` | `boolean` not null default true | Pausing keeps the row |
 | `episodes` | `jsonb` not null default `{}` | Episodes keyed `<class>:<direction>`: `since` (the date it started), `emailed`, and `closedOn` once closed. A closed episode is kept until its close leaves the rule's window, then dropped |
 | `last_run_at` / `last_notified_at` | `timestamptz` null | |
+| `last_failure_notified_at` | `timestamptz` null | When the "couldn't finish" email last went out (at most weekly, §5.13). Server-written |
 | `last_result` | `text` null | `in_band`, `drift`, `waiting` (out of band, rule not met yet), or `error`. No amounts or tickers |
 | `created_at` | `timestamptz` not null | |
 
@@ -445,6 +446,7 @@ atomically.
 | `require_session()` | user | The caller's ID, if the session satisfies MFA. Linking routes call it before any SnapTrade call, which RLS can't protect |
 | `begin_sync(trigger, portfolio_id)` | server (user's token) | Returns an existing unexpired `running` run instead of starting another. Refuses a new run (`sync_cooldown`, 429) while the user's previous run started under 60 s ago, or under 15 minutes ago for `auto_on_open` (each run costs 2 + 2 × accounts SnapTrade calls) |
 | `finish_sync(user_id, run_id, …)` | server (secret key) | Finishes the user's own running run. Server-only, so a user can't end their own lease and start again at once |
+| `begin_cron_sync(user_id)` | server (secret key) | The alert cron's `begin_sync` (§5.13): starts a `cron` run for the personal key's owner, or returns that user's unexpired running run. Same per-user lock as `begin_sync`; no cooldown (it runs once a day). The user ID comes from server configuration, never a request |
 
 `composePositions` treats a `account_id` that no longer exists in
 `AppState` as unmapped. The account reappears in the mapping UI and isn't
@@ -828,8 +830,9 @@ drift history (§5.14), not just today's state.
   `403 alerts_unavailable` and no Alerts UI. Opening history and alerts to
   free accounts (manual holdings are stored server-side too) or Premium is a
   Gate 3 decision.
-- **Run:** a daily (weekday) Vercel Cron calls `POST /api/v1/cron/alerts`
-  (protected by `CRON_SECRET`). For each of the owner's portfolios it syncs
+- **Run:** a daily (weekday) Vercel Cron calls `/api/v1/cron/alerts`
+  (protected by `CRON_SECRET`; Vercel Cron sends a GET, and POST is accepted
+  for a run by hand). The day is the US Eastern calendar date. For each of the owner's portfolios it syncs
   linked logins (`sync_runs.trigger = 'cron'`, same lease as manual syncs;
   manual accounts use their last saved holdings), composes positions, runs
   `rebalance()` server-side (D14), writes today's snapshot (§5.14), then
@@ -847,9 +850,15 @@ drift history (§5.14), not just today's state.
 - **Email:** from `mail.bayleaflabs.com`: "Your scheduled check found drift
   beyond your bands. Open Drift to review." No amounts, tickers, account
   names, or suggested trades; the analysis appears only in the app.
-- **Failures** (a sync error, or a login that needs re-authentication) send
-  "Your scheduled check couldn't finish. Open Drift to see why," at most once
-  a week per alert.
+- **Failures** (a sync error, a login that needs re-authentication, or an
+  account that couldn't be read) send "Your scheduled check couldn't finish.
+  Open Drift to see why," at most once a week per alert. On such a day a
+  portfolio with linked accounts gets **no snapshot**, so stale holdings never
+  count as a day in or out of band; portfolios with only manual holdings still
+  get theirs. A sync whose only shortfall is an unsupported position left out
+  still counts. The sync is skipped when every portfolio has automatic syncs
+  turned off, and when another sync holds the lease; the stored holdings are
+  used then.
 - **Pull-based rule:** SnapTrade's Compliance Policy wants analysis in
   read-enabled apps to be "pull-based." An alert you set up on your own
   portfolio, under your own Personal key, is your own automation. Confirm
@@ -901,13 +910,15 @@ All endpoints except waitlist:
 | `DELETE /me` | Delete the caller's Drift user profile and all their data (§5.8) |
 | `GET /alerts`, `PUT /alerts/:id`, `DELETE /alerts/:id` | The caller's alert settings (§5.13). Alpha: owner only |
 | `GET /portfolios/:id/history?from=&to=` | Drift snapshots for the history view (§5.14). Alpha: owner only |
-| `POST /cron/alerts` | Vercel Cron only (`CRON_SECRET`); writes daily snapshots and evaluates alerts (§5.13, §5.14) |
+| `GET` or `POST /cron/alerts` | Vercel Cron only (`CRON_SECRET`); syncs, writes daily snapshots and evaluates alerts (§5.13, §5.14). Answers with counts only |
 | `POST /waitlist` | Unauthenticated; honeypot + rate limit; insert into `waitlist` |
 | `GET /health` | Verifies the token; also the target of a daily Vercel Cron ping |
 
 Helpers in `api/_lib/`: `auth.ts` (JWKS verification), `supabase.ts` (user-scoped
 client; separate `supabaseAdmin.ts` for the secret key, imported only by the
-brokerage writer, waitlist, rate-limit, and deletion code), `brokerageWriter.ts`, `snaptrade.ts`,
+brokerage writer, waitlist, rate-limit, deletion and alert-cron code), `brokerageWriter.ts`,
+`alertStore.ts` (the cron's reads and writes, bound to the personal key's owner), `email.ts`
+(fixed-text emails through Resend), `snaptrade.ts`,
 `crypto.ts`, `rateLimit.ts`, `sentry.ts`.
 
 ### 6.1 Normalization: `src/ingest/adapters/snaptrade.ts`
