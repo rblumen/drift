@@ -222,3 +222,62 @@ describe('returning from the connection portal (PR 386 review)', () => {
     expect(text()).not.toContain('link-source-body');
   });
 });
+
+describe('collapse or expand every account at once (#403)', () => {
+  it('collapses all, then expands all', async () => {
+    await render();
+    expect(text()).toContain('VTI');
+    expect(text()).toContain('VXUS');
+    await click(button('Collapse all'));
+    expect(text()).not.toContain('VTI');
+    expect(text()).not.toContain('VXUS');
+    await click(button('Expand all'));
+    expect(text()).toContain('VTI');
+    expect(text()).toContain('VXUS');
+  });
+
+  it('offers Collapse all while any account is open', async () => {
+    await render();
+    await click(byLabel('Hide details for Joint Brokerage'));
+    expect(button('Collapse all')).toBeTruthy();
+    expect(button('Expand all')).toBeUndefined();
+  });
+
+  it('is not offered for a single account', async () => {
+    await render([ACCOUNTS[0]], [POSITIONS[0]]);
+    expect(button('Collapse all')).toBeUndefined();
+  });
+});
+
+describe('typing an institution that is not listed (#403)', () => {
+  const setValue = (el: Element | null, value: string) => act(async () => {
+    const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
+    el!.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+  });
+
+  it('saves the typed name and offers it for the next account', async () => {
+    await render();
+    await click(button('+ Add account'));
+    await setValue(byLabel('Account name'), 'Credit Union IRA');
+    await setValue(byLabel('Institution'), '__add__');
+    await setValue(byLabel('New institution name'), 'Lakeside Credit Union');
+    await click(button('Add'));
+    expect(latest.accounts.at(-1)?.institution).toBe('Lakeside Credit Union');
+
+    await click(button('+ Add account'));
+    const options = [...byLabel('Institution')!.querySelectorAll('option')].map(o => o.textContent);
+    expect(options).toContain('Lakeside Credit Union');
+    expect(options.at(-1)).toBe('Add another…');
+    expect(options.at(-2)).toBe('Other');
+  });
+
+  it('falls back to Other when the typed name is left empty', async () => {
+    await render();
+    await click(button('+ Add account'));
+    await setValue(byLabel('Account name'), 'Mystery');
+    await setValue(byLabel('Institution'), '__add__');
+    await click(button('Add'));
+    expect(latest.accounts.at(-1)?.institution).toBe('Other');
+  });
+});

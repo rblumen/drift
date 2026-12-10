@@ -110,6 +110,77 @@ interface FormState {
   owners: string[];
 }
 
+const ADD_INSTITUTION = '__add__';
+
+/** The institutions to offer: the built-in list, then any others the user's
+ *  accounts already use, with "Other" last. */
+function institutionOptions(accounts: Account[], current: string): string[] {
+  const builtIn = INSTITUTIONS.filter(i => i !== 'Other') as string[];
+  const lower = new Set(builtIn.map(i => i.toLowerCase()).concat('other'));
+  const extra: string[] = [];
+  for (const name of [...accounts.map(a => a.institution), current]) {
+    const n = name.trim();
+    if (!n || lower.has(n.toLowerCase())) continue;
+    lower.add(n.toLowerCase());
+    extra.push(n);
+  }
+  return [...builtIn, ...extra.sort((a, b) => a.localeCompare(b)), 'Other'];
+}
+
+/** Institution picker. "Add another…" swaps the list for a text box, so a name
+ *  that isn't listed can be typed. A typed name is offered in the list from then
+ *  on, for as long as an account uses it. */
+function InstitutionField({ value, onChange, accounts, inputClass }: {
+  value: string;
+  onChange: (institution: string) => void;
+  accounts: Account[];
+  inputClass: string;
+}) {
+  const [typing, setTyping] = useState(false);
+  const [before, setBefore] = useState(value);
+  if (typing) {
+    return (
+      <span className="flex items-center gap-1">
+        <input
+          type="text"
+          value={value}
+          onChange={e => onChange(e.target.value)}
+          placeholder="Institution name"
+          aria-label="New institution name"
+          maxLength={60}
+          autoFocus
+          className={inputClass}
+        />
+        <button
+          type="button"
+          onClick={() => { onChange(before); setTyping(false); }}
+          className={btnGhostCompact}
+          aria-label="Choose from the list"
+          title="Choose from the list"
+        >
+          List
+        </button>
+      </span>
+    );
+  }
+  return (
+    <select
+      value={value}
+      onChange={e => {
+        if (e.target.value !== ADD_INSTITUTION) { onChange(e.target.value); return; }
+        setBefore(value);
+        onChange('');
+        setTyping(true);
+      }}
+      aria-label="Institution"
+      className={inputClass}
+    >
+      {institutionOptions(accounts, value).map(i => <option key={i}>{i}</option>)}
+      <option value={ADD_INSTITUTION}>Add another…</option>
+    </select>
+  );
+}
+
 function blankForm(): FormState {
   return {
     name: '', institution: 'Schwab', type: 'TAXABLE', newCash: '',
@@ -400,6 +471,13 @@ export function AccountsPanel({
       return next;
     });
   }
+  function setAllCollapsed(ids: string[], on: boolean) {
+    setCollapsed(prev => {
+      const next = new Set(prev);
+      for (const id of ids) { if (on) next.add(id); else next.delete(id); }
+      return next;
+    });
+  }
   const [freeCashInput, setFreeCashInput] = useDollarDraft(freeCash);
   const [withdrawalInput, setWithdrawalInput] = useDollarDraft(plannedWithdrawal);
   const [showAdd, setShowAdd] = useState(false);
@@ -444,7 +522,7 @@ export function AccountsPanel({
     const acct: Account = {
       id:          crypto.randomUUID(),
       name:        form.name.trim(),
-      institution: form.institution,
+      institution: form.institution.trim() || 'Other',
       type:        form.type,
       ...formToAccountFields(form),
     };
@@ -482,7 +560,7 @@ export function AccountsPanel({
       a.id !== id ? a : {
         ...a,
         name:        editForm.name.trim(),
-        institution: editForm.institution,
+        institution: editForm.institution.trim() || 'Other',
         type:        editForm.type,
         ...formToAccountFields(editForm),
       }
@@ -731,6 +809,15 @@ export function AccountsPanel({
                   <option value="none">No owner</option>
                 </select>
               )}
+              {visibleAccounts.length > 1 && (() => {
+                const ids = visibleAccounts.map(a => a.id);
+                const anyOpen = ids.some(id => !collapsed.has(id));
+                return (
+                  <button type="button" onClick={() => setAllCollapsed(ids, anyOpen)} className={btnGhostCompact}>
+                    {anyOpen ? 'Collapse all' : 'Expand all'}
+                  </button>
+                );
+              })()}
               <button onClick={() => { setShowAdd(true); setEditingId(null); }} className={btnTintedInfo}>
                 + Add account
               </button>
@@ -771,14 +858,12 @@ export function AccountsPanel({
                       </div>
                       <div>
                         <label className="block text-xs text-muted-2 mb-1">Institution</label>
-                        <select
+                        <InstitutionField
                           value={editForm.institution}
-                          onChange={e => setEditForm({ ...editForm, institution: e.target.value })}
-                          aria-label="Institution"
-                          className="w-full border border-line rounded px-2 py-1 text-sm"
-                        >
-                          {INSTITUTIONS.map(i => <option key={i}>{i}</option>)}
-                        </select>
+                          onChange={institution => setEditForm({ ...editForm, institution })}
+                          accounts={accounts}
+                          inputClass="w-full border border-line rounded px-2 py-1 text-sm"
+                        />
                       </div>
                       <div>
                         <label className="block text-xs text-muted-2 mb-1">Account type</label>
@@ -975,14 +1060,12 @@ export function AccountsPanel({
               </div>
               <div>
                 <label className="block text-xs text-muted-2 mb-1">Institution</label>
-                <select
+                <InstitutionField
                   value={form.institution}
-                  onChange={e => setForm({ ...form, institution: e.target.value })}
-                  aria-label="Institution"
-                  className="w-full border border-line rounded px-2 py-1.5 text-sm"
-                >
-                  {INSTITUTIONS.map(i => <option key={i}>{i}</option>)}
-                </select>
+                  onChange={institution => setForm({ ...form, institution })}
+                  accounts={accounts}
+                  inputClass="w-full border border-line rounded px-2 py-1.5 text-sm"
+                />
               </div>
               <div>
                 <label className="block text-xs text-muted-2 mb-1">Account type</label>
