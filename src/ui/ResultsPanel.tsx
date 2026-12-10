@@ -14,7 +14,7 @@ import { withdrawalPriorityOf, isWithdrawalEligible } from '../engine/rebalance'
 import { isTaxableSale } from '../engine/taxableSale';
 import { isChildClass, isParentClass, childrenOf } from '../engine/hierarchy';
 import {
-  AC_COLOR, AC_LABEL, AC_SHORT_LABEL, ACCT_TYPE_LABEL, fmtUsd, fmtUsdCompact, fmtPct, fmtDelta,
+  AC_COLOR, AC_LABEL, AC_SHORT_LABEL, ACCT_TYPE_LABEL, fmtUsd, fmtUsdCompact, fmtPct, fmtDelta, fmtChoices,
   FAMILY_COLOR, FAMILY_LABEL, rollupFamilies, activeFamilies,
 } from './fmt';
 import { PieChart } from './PieChart';
@@ -416,12 +416,24 @@ export function AllocationRow({
 
 function TradeRow({ trade }: { trade: ResolvedTrade }) {
   const isBuy = trade.deltaUsd > 0;
+  // Several holdings could carry this trade and the strategy doesn't say which.
+  const choices = trade.candidateTickers ?? [];
   return (
     <tr className="border-t border-line-3 hover:bg-paper">
       <td className="px-4 py-1.5">
         {trade.ticker ? (
           <div className="flex items-baseline gap-2 min-w-0">
             <span className="font-mono font-semibold text-[12.5px] text-gray-800">{trade.ticker}</span>
+            <span className="text-[11.5px] text-gray-400 truncate">{AC_LABEL[trade.assetClass]}</span>
+          </div>
+        ) : choices.length > 0 ? (
+          <div
+            className="flex items-baseline gap-2 min-w-0"
+            title={choices.length > 1
+              ? `Your strategy sets a target for ${AC_LABEL[trade.assetClass]} as a whole, so any of these holdings works. Set targets for its sub-classes to get one holding per trade.`
+              : undefined}
+          >
+            <span className="font-mono font-semibold text-[12.5px] text-gray-800">{fmtChoices(choices)}</span>
             <span className="text-[11.5px] text-gray-400 truncate">{AC_LABEL[trade.assetClass]}</span>
           </div>
         ) : (

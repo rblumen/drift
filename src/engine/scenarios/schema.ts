@@ -32,12 +32,15 @@ const expectedTradeSchema = z
 // An expected trade *after vehicle resolution* (resolveTradeVehicles — what the
 // trade list shows). Matched on accountId + ticker; `ticker: null` asserts a
 // ticker-less row (greenfield / ambiguous), which is then matched on assetClass.
+// `candidateTickers` pins the choices an ambiguous row names (#397).
 // assetClass is optional for ticker'd rows and asserted when present.
 const expectedResolvedTradeSchema = z
   .object({
     accountId: z.string().min(1),
     ticker: z.string().min(1).nullable(),
     assetClass: ASSET_CLASS.optional(),
+    // For a ticker-less row: the holdings it must name as choices, in any order.
+    candidateTickers: z.array(z.string().min(1)).optional(),
     deltaUsd: z.number(),
   })
   .strict();

@@ -140,6 +140,13 @@ function assertScenario(s: Scenario, result: RebalanceResult): void {
           `  expected:\n    ${fmt(want)}\n  actual:\n    ${fmt(actual)}`,
       );
     }
+    // Ticker-less rows may pin the holdings they name as choices.
+    for (const w of expected.resolvedTrades) {
+      if (w.ticker || !w.candidateTickers) continue;
+      const hit = resolved.find(r => r.accountId === w.accountId && !r.ticker && r.assetClass === w.assetClass);
+      expect([...(hit?.candidateTickers ?? [])].sort(), `choices for ${w.accountId}/${w.assetClass} — ${s.description}`)
+        .toEqual([...w.candidateTickers].sort());
+    }
     // Ticker'd rows may also pin their displayed class.
     for (const w of expected.resolvedTrades) {
       if (!w.ticker || !w.assetClass) continue;

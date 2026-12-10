@@ -1,0 +1,29 @@
+{
+  "name": "issue-397-ambiguous-sell-names-holdings",
+  "description": "Regression #397: a Roth holds two large-cap funds and must sell large cap. The strategy does not say which fund, so the sell stays one row but names both holdings as choices instead of naming only the class. The buy has no choices: nothing held covers fixed income",
+  "principle": 4,
+  "accounts": [
+    { "id": "roth", "name": "Roth IRA", "institution": "Schwab", "type": "ROTH_IRA" }
+  ],
+  "holdings": [
+    { "accountId": "roth", "ticker": "FXAIX", "marketValue": 75000 },
+    { "accountId": "roth", "ticker": "VOO", "marketValue": 25000 }
+  ],
+  "strategy": {
+    "targets": {
+      "US_TOTAL_MARKET": 0.0, "US_LARGE_CAP": 0.6, "DEVELOPED_INTL": 0.0, "EMERGING_INTL": 0.0,
+      "FIXED_INCOME": 0.4, "ALTERNATIVES": 0.0, "CASH": 0.0
+    },
+    "placement": {},
+    "toleranceAbs": 0.05,
+    "toleranceRel": 0.25,
+    "minTradeUsd": 250
+  },
+  "expected": {
+    "resolvedTrades": [
+      { "accountId": "roth", "ticker": null, "assetClass": "US_LARGE_CAP", "candidateTickers": ["FXAIX", "VOO"], "deltaUsd": -40000 },
+      { "accountId": "roth", "ticker": null, "assetClass": "FIXED_INCOME", "deltaUsd": 40000 }
+    ],
+    "absentFlags": [{ "kind": "ENGINE_CHECK_FAILED" }]
+  }
+}

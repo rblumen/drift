@@ -136,23 +136,62 @@ describe('Resolution (supports Goal 4): greenfield with no current positions', (
 // ─── ambiguous resolution (multiple tickers cover the same class) ─────────────
 
 describe('Resolution (supports Goal 4): ambiguous — multiple tickers cover the same class', () => {
-  it('emits trade without ticker when two exact-class funds (FXAIX, VOO) both cover LC', () => {
-    const trades: Trade[] = [
-      { accountId: 'ira', assetClass: 'US_LARGE_CAP', deltaUsd: -20_000, inTaxableAccount: false },
-    ];
+  const sell = (deltaUsd: number, assetClass: Trade['assetClass'] = 'US_LARGE_CAP'): Trade =>
+    ({ accountId: 'ira', assetClass, deltaUsd, inTaxableAccount: false });
+  it('a sell names the holdings that could supply it, largest first, as choices', () => {
     const positions: Position[] = [
-      { accountId: 'ira', ticker: 'FXAIX', marketValue: 50_000 },  // US_LARGE_CAP
-      { accountId: 'ira', ticker: 'VOO',   marketValue: 50_000 },  // US_LARGE_CAP
+      { accountId: 'ira', ticker: 'VOO',   marketValue: 25_000 },  // US_LARGE_CAP
+      { accountId: 'ira', ticker: 'FXAIX', marketValue: 75_000 },  // US_LARGE_CAP
     ];
-    const [r] = resolveTradeVehicles(trades, positions, {}, classify);
+    const result = resolveTradeVehicles([sell(-20_000)], positions, {}, classify);
+    expect(result).toHaveLength(1);
+    expect(result[0].ticker).toBeUndefined();
+    expect(result[0].candidateTickers).toEqual(['FXAIX', 'VOO']);
+    expect(result[0].deltaUsd).toBe(-20_000);
+  });
+
+  it('a buy names its candidate funds the same way', () => {
+    const positions: Position[] = [
+      { accountId: 'ira', ticker: 'FXAIX', marketValue: 50_000 },
+      { accountId: 'ira', ticker: 'VOO',   marketValue: 50_000 },
+    ];
+    const [r] = resolveTradeVehicles([sell(20_000)], positions, {}, classify);
     expect(r.ticker).toBeUndefined();
+    expect(r.candidateTickers).toEqual(['FXAIX', 'VOO']);
+  });
+
+  it('a parent-level sell names holdings of different sub-classes (crypto or metals)', () => {
+    const positions: Position[] = [
+      { accountId: 'ira', ticker: 'IBIT', marketValue: 10_000 },  // CRYPTO
+      { accountId: 'ira', ticker: 'GLD',  marketValue: 8_000 },   // PRECIOUS_METALS
+    ];
+    const [r] = resolveTradeVehicles([sell(-3_000, 'ALTERNATIVES')], positions, {}, classify);
+    expect(r.ticker).toBeUndefined();
+    expect(r.candidateTickers).toEqual(['IBIT', 'GLD']);
+  });
+
+  it('never names a locked holding as a choice', () => {
+    const positions: Position[] = [
+      { accountId: 'ira', ticker: 'FXAIX', marketValue: 50_000, locked: true },
+      { accountId: 'ira', ticker: 'VOO',   marketValue: 10_000 },
+      { accountId: 'ira', ticker: 'IVV',   marketValue: 5_000 },
+    ];
+    const [r] = resolveTradeVehicles([sell(-8_000)], positions, {}, classify);
+    expect(r.candidateTickers).toEqual(['VOO', 'IVV']);
+  });
+
+  it('a greenfield trade has no choices to name', () => {
+    const [r] = resolveTradeVehicles([sell(5_000, 'FIXED_INCOME')], [
+      { accountId: 'ira', ticker: 'VOO', marketValue: 10_000 },
+    ], {}, classify);
+    expect(r.ticker).toBeUndefined();
+    expect(r.candidateTickers).toBeUndefined();
   });
 
   it('still resolves unambiguous classes in the same account', () => {
-    // MUNY covers only FIXED_INCOME → unambiguous; FXAIX+VOO both exactly LC → ambiguous.
     const trades: Trade[] = [
-      { accountId: 'ira', assetClass: 'FIXED_INCOME', deltaUsd:  10_000, inTaxableAccount: false },
-      { accountId: 'ira', assetClass: 'US_LARGE_CAP', deltaUsd: -20_000, inTaxableAccount: false },
+      { accountId: 'ira', assetClass: 'FIXED_INCOME', deltaUsd: 10_000, inTaxableAccount: false },
+      sell(-20_000),
     ];
     const positions: Position[] = [
       { accountId: 'ira', ticker: 'MUNY',  marketValue: 50_000 },
@@ -160,10 +199,8 @@ describe('Resolution (supports Goal 4): ambiguous — multiple tickers cover the
       { accountId: 'ira', ticker: 'VOO',   marketValue: 30_000 },
     ];
     const result = resolveTradeVehicles(trades, positions, {}, classify);
-    const fi = result.find(r => r.assetClass === 'FIXED_INCOME');
-    const lc = result.find(r => r.assetClass === 'US_LARGE_CAP');
-    expect(fi?.ticker).toBe('MUNY');
-    expect(lc?.ticker).toBeUndefined();
+    expect(result.find(r => r.ticker === 'MUNY')?.deltaUsd).toBe(10_000);
+    expect(result.find(r => !r.ticker)?.candidateTickers).toEqual(['FXAIX', 'VOO']);
   });
 });
 

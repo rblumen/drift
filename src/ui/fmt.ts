@@ -72,6 +72,13 @@ export function fmtDriftPp(drift: number, neutral: boolean, gap: 'always' | 'arr
   return `${arrow}${space}${zero ? '' : up ? '+' : '−'}${shown}`;
 }
 
+// "VOO", "VOO or IVV", "VOO, IVV or SPY" — the holdings an unresolved trade
+// could be placed in, when the strategy leaves the choice open.
+export function fmtChoices(tickers: string[]): string {
+  if (tickers.length <= 1) return tickers[0] ?? '';
+  return `${tickers.slice(0, -1).join(', ')} or ${tickers[tickers.length - 1]}`;
+}
+
 export function fmtDelta(n: number): string {
   const shown = fmtUsd(Math.abs(n));
   return (n >= 0 || shown === '$0' ? '+' : '−') + shown;

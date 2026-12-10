@@ -52,6 +52,9 @@ function coveredClasses(
 // A trade is left without a ticker when:
 //   - No position in the account covers the class (greenfield buy — user picks fund).
 //   - Multiple positions in the account cover the class (ambiguous — user decides).
+//     The trade then lists them in candidateTickers, so the row can read "X or Y"
+//     instead of naming only the class (#397). A more specific strategy (child
+//     targets) produces child-level trades, which resolve to one ticker each.
 //     Exception (#228): for a sub-class trade, if exactly one unlocked, non-blended
 //     holding is classified as the trade's exact class, it wins over funds that
 //     only cover the class via the hierarchy.
@@ -95,6 +98,12 @@ export function resolveTradeVehicles(
     const tradeable = new Set(
       positions.filter(p => p.accountId === accountId && !p.locked).map(p => p.ticker),
     );
+    // Unlocked value held per ticker, to list candidates largest first.
+    const held = new Map<string, number>();
+    for (const p of positions) {
+      if (p.accountId !== accountId || p.locked) continue;
+      held.set(p.ticker, (held.get(p.ticker) ?? 0) + p.marketValue);
+    }
     const seen = new Set<string>();
     for (const pos of positions) {
       if (pos.accountId !== accountId || seen.has(pos.ticker)) continue;
@@ -114,7 +123,7 @@ export function resolveTradeVehicles(
 
     // Assign each trade to a ticker, or mark it unresolvable.
     const tickerTrades = new Map<string, Trade[]>();
-    const unresolvable: Trade[] = [];
+    const unresolvable: Unresolved[] = [];
 
     for (const trade of accountTrades) {
       // Honor blended-fund routing hints (#40). forceTicker pins the trade to a
@@ -155,7 +164,10 @@ export function resolveTradeVehicles(
         tickerTrades.get(tickers[0])!.push(trade);
       } else {
         // Zero (no holding covers it) or >1 (ambiguous) — emit without ticker.
-        unresolvable.push(trade);
+        // When several holdings could carry it, name them: the strategy does not
+        // say which, so each is a valid choice and the user picks (#397).
+        const candidates = candidateTickers(tickers, tradeable, decompositions, held);
+        unresolvable.push(candidates.length > 0 ? { ...trade, candidateTickers: candidates } : trade);
       }
     }
 
@@ -197,17 +209,34 @@ export function resolveTradeVehicles(
   return resolved;
 }
 
+type Unresolved = Trade & { candidateTickers?: string[] };
+
+// The holdings a ticker-less trade could be placed in, largest first: unlocked
+// (a locked position is frozen), and single-class when any single-class holding
+// qualifies (trading a blended fund moves its other sleeves too).
+function candidateTickers(
+  tickers: string[],
+  tradeable: Set<string>,
+  decompositions: Record<string, FundDecomposition>,
+  held: Map<string, number>,
+): string[] {
+  const unlocked = tickers.filter(t => tradeable.has(t));
+  const plain = unlocked.filter(t => !decompositionFor(decompositions, t));
+  return (plain.length > 0 ? plain : unlocked)
+    .sort((a, b) => (held.get(b) ?? 0) - (held.get(a) ?? 0));
+}
+
 function promoteGreenfieldBuys(
-  unresolvable: Trade[],
+  unresolvable: Unresolved[],
   strategyTargets?: Partial<Record<AssetClass, number>>,
-): Trade[] {
+): Unresolved[] {
   // Only consider buy trades (deltaUsd > 0) for promotion.
   const buys = unresolvable.filter(t => t.deltaUsd > 0);
   const nonBuys = unresolvable.filter(t => t.deltaUsd <= 0);
 
   // Group buys by parent class.
-  const byParent = new Map<AssetClass, Trade[]>();
-  const noParent: Trade[] = [];
+  const byParent = new Map<AssetClass, Unresolved[]>();
+  const noParent: Unresolved[] = [];
   for (const t of buys) {
     const parent = PARENT_CLASS[t.assetClass];
     if (parent) {
@@ -218,7 +247,7 @@ function promoteGreenfieldBuys(
     }
   }
 
-  const result: Trade[] = [...nonBuys, ...noParent];
+  const result: Unresolved[] = [...nonBuys, ...noParent];
   for (const [parent, group] of byParent) {
     const siblings = classGroup(parent)!.children;
     // Promote only when (a) ALL siblings are unresolved — the user has no
@@ -230,12 +259,14 @@ function promoteGreenfieldBuys(
       siblings.some(c => (strategyTargets[c] ?? 0) > 0);
     if (group.length === siblings.length && !childrenHaveTargets) {
       // All siblings unresolved + parent-level targeting — promote.
+      const candidates = [...new Set(group.flatMap(t => t.candidateTickers ?? []))];
       result.push({
         ...group[0],
         assetClass: parent,
         deltaUsd: group.reduce((s, t) => s + t.deltaUsd, 0),
         forceTicker: undefined,
         excludeTickers: undefined,
+        candidateTickers: candidates.length > 0 ? candidates : undefined,
       });
     } else {
       // Partial coverage OR child-level targets set — leave as individual leaf trades.
