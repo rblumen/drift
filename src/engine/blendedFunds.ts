@@ -60,6 +60,32 @@ import { correctAccountNets } from './taxAdjust';
  *  • Multiple blended funds in one account are processed largest-first; each
  *    one's contribution decrements the remaining sell demand seen by later funds.
  */
+/**
+ * The slots (account × class) that hold part of an unlocked blended fund, in the
+ * engine's effective class vocabulary. A class-level remainder there is not a
+ * holding's remainder (the fund's other sleeves decide how much of it sells), so
+ * the sliver sweep leaves those slots to Step 8.7 (#416).
+ */
+export function blendedSlots(
+  accounts: Account[],
+  positions: Position[],
+  decompositions: Record<string, FundDecomposition>,
+  strategy: Strategy,
+): Record<string, Set<AssetClass>> {
+  const out: Record<string, Set<AssetClass>> = {};
+  for (const A of accounts) out[A.id] = new Set();
+  for (const p of positions) {
+    if (p.locked || !out[p.accountId]) continue;
+    const decomp = decompositionFor(decompositions, p.ticker);
+    if (!decomp) continue;
+    const eff = effectiveDecomposition(decomp, strategy.targets);
+    const legs = (Object.keys(eff) as AssetClass[]).filter(ac => (eff[ac] ?? 0) > 0);
+    if (legs.length < 2) continue;
+    for (const ac of legs) out[p.accountId].add(ac);
+  }
+  return out;
+}
+
 export function synthesizeBlendedFundSells(
   accounts: Account[],
   positions: Position[],
@@ -147,6 +173,11 @@ export function synthesizeBlendedFundSells(
       }
       r = Math.min(1, r);
 
+      // #416: a sale that would leave less than minTradeUsd of the fund sells it
+      // out instead. The few extra dollars per sleeve are over-sells, handled below.
+      const rest = (1 - r) * B.marketValue;
+      if (r * B.marketValue >= strategy.minTradeUsd && rest > EPSILON && rest < strategy.minTradeUsd) r = 1;
+
       // #301: never over-sell a sub-class A can't buy back. Its slice may at most
       // replace A's own planned sell of that class.
       let rCap = 1;
@@ -217,7 +248,16 @@ export function synthesizeBlendedFundSells(
             accountId: A.id, assetClass: ac, deltaUsd: -overAmt,
             inTaxableAccount: inTaxable, forceTicker: B.ticker,
           });
-          if (effectiveAllowed[A.id]?.has(ac)) {
+          // #416: a buy-back below minTradeUsd is a dust trade (Goal 10), so the
+          // dollars join the account's largest ordinary buy instead.
+          const largestBuy = overAmt < strategy.minTradeUsd
+            ? trades.reduce((best, t, i) =>
+                t.accountId === A.id && t.deltaUsd > 0 && !t.forceTicker && !t.excludeTickers
+                  && (best < 0 || t.deltaUsd > trades[best].deltaUsd) ? i : best, -1)
+            : -1;
+          if (largestBuy >= 0) {
+            trades[largestBuy] = { ...trades[largestBuy], deltaUsd: trades[largestBuy].deltaUsd + overAmt };
+          } else if (effectiveAllowed[A.id]?.has(ac)) {
             trades.push({
               accountId: A.id, assetClass: ac, deltaUsd: overAmt,
               inTaxableAccount: inTaxable, excludeTickers: [B.ticker],

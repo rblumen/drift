@@ -1,0 +1,98 @@
+{
+  "name": "issue-416-remainder-above-minimum-stays",
+  "description": "Guard for #416: the same household with 10,300 of the fund. Selling 10,000 leaves 300, which is above the 100 minimum trade and can be traded later, so the sell is not rounded up",
+  "principle": 10,
+  "accounts": [
+    {
+      "id": "k401",
+      "name": "401k",
+      "institution": "Fidelity",
+      "type": "FOUR_OH_ONE_K"
+    },
+    {
+      "id": "tax",
+      "name": "Brokerage",
+      "institution": "Schwab",
+      "type": "TAXABLE"
+    }
+  ],
+  "holdings": [
+    {
+      "accountId": "k401",
+      "ticker": "VEA",
+      "marketValue": 10300
+    },
+    {
+      "accountId": "k401",
+      "ticker": "VOO",
+      "marketValue": 29700
+    },
+    {
+      "accountId": "tax",
+      "ticker": "VOO",
+      "marketValue": 40000
+    },
+    {
+      "accountId": "tax",
+      "ticker": "VMFXX",
+      "marketValue": 20000
+    }
+  ],
+  "strategy": {
+    "targets": {
+      "US_TOTAL_MARKET": 0.0,
+      "US_LARGE_CAP": 0.6,
+      "DEVELOPED_INTL": 0.2,
+      "EMERGING_INTL": 0.0,
+      "FIXED_INCOME": 0.1,
+      "ALTERNATIVES": 0.0,
+      "PRECIOUS_METALS": 0.1,
+      "CASH": 0.0
+    },
+    "placement": {
+      "US_LARGE_CAP": [
+        "TAX_FREE",
+        "TAX_DEFERRED",
+        "TAXABLE"
+      ],
+      "DEVELOPED_INTL": [
+        "TAXABLE",
+        "TAX_DEFERRED"
+      ],
+      "FIXED_INCOME": [
+        "TAXABLE"
+      ],
+      "PRECIOUS_METALS": [
+        "TAX_FREE",
+        "TAX_DEFERRED"
+      ]
+    },
+    "toleranceAbs": 0.05,
+    "toleranceRel": 0.25,
+    "rebalanceTargetFraction": 0.5,
+    "minTradeUsd": 100
+  },
+  "expected": {
+    "requiredTrades": [
+      {
+        "accountId": "k401",
+        "assetClass": "DEVELOPED_INTL",
+        "deltaUsd": -10000
+      },
+      {
+        "accountId": "k401",
+        "assetClass": "PRECIOUS_METALS",
+        "deltaUsd": 10000
+      }
+    ],
+    "netByAccount": {
+      "k401": 0,
+      "tax": 0
+    },
+    "absentFlags": [
+      {
+        "kind": "ENGINE_CHECK_FAILED"
+      }
+    ]
+  }
+}
