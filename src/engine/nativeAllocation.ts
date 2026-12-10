@@ -1,6 +1,7 @@
 import type { Account, AssetClass, FundDecomposition, Position, ResolvedTrade, ClassValues, ValuesByAccount } from './types';
 import type { ClassifyFn } from './classify';
 import { decompositionFor, zeroByClass } from './utils';
+import { childrenOf } from './hierarchy';
 
 // ── Holdings lens (issue #78) ─────────────────────────────────────────────────
 //
@@ -90,6 +91,14 @@ export function nativeAllocationByAccount(
  *
  * Resolved trades carry the executing ticker where known; ticker-less trades
  * (greenfield buys, ambiguous slots) fall back to the trade's assetClass.
+ *
+ * A ticker-less *sell* at a parent class (issue #399), e.g. "sell 25,000
+ * Alternatives — IBIT or GLD" while the holdings sit at CRYPTO / PRECIOUS_METALS:
+ * which sub-class gives up the value is the user's choice, so the sub-class
+ * slices can't be projected. Fold the account's child buckets into the parent
+ * first and subtract there, so the after view shows one parent slice that
+ * totals correctly instead of a negative parent bucket (dropped by the pies)
+ * beside untouched, stale sub-class slices.
  */
 export function projectedNativeAllocationByAccount(
   before: ValuesByAccount,
@@ -105,6 +114,12 @@ export function projectedNativeAllocationByAccount(
     // A ticker'd trade lands at its holding's pinned class; if the ticker is
     // somehow unmapped, fall back to the engine's trade class so no value is lost.
     if (t.ticker && applyHolding(bucket, t.ticker, t.deltaUsd, classify, decompositions)) continue;
+    if (t.deltaUsd < 0) {
+      for (const child of childrenOf(t.assetClass)) {
+        bucket[t.assetClass] += bucket[child];
+        bucket[child] = 0;
+      }
+    }
     bucket[t.assetClass] += t.deltaUsd;
   }
   return after;
