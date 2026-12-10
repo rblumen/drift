@@ -706,6 +706,7 @@ export default function App() {
               reminder={reminder}
               setReminder={setReminder}
               onSave={handleSave}
+              alertCta={alerts.available ? { on: alerts.alert?.enabled === true, open: () => setAlertsOpen(true) } : undefined}
             />
           )}
           {activeTab === 'results' && !linked.withheld && alerts.available && portfolioId !== null && (
