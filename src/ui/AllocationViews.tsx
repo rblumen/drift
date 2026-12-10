@@ -1,10 +1,11 @@
 // src/ui/AllocationViews.tsx — the household-allocation card body (issue #98).
 //
-// A segmented icon toggle (donut / radar / bar) drives a chart pane and a
+// A segmented icon toggle (donut / radar / bar / mosaic) drives a chart pane and a
 // companion drift table that is color-keyed to the plots. Radar and donut work
 // at the family level (US / Intl / EM / Bonds / Alts, + Cash when material); the
 // bar view drops to the active sub-classes. Ports section `2a` of the owner's
-// design handoff.
+// design handoff. The mosaic view (#277) is per account, so it takes the whole
+// pane and has no drift table.
 
 import { DonutRings } from './DonutChart';
 import type { DonutSlice } from './DonutChart';
@@ -14,8 +15,14 @@ import { BulletBars } from './BulletBars';
 import type { BulletDatum } from './BulletBars';
 import { fmtDriftPp, fmtPct, fmtUsdCompact } from './fmt';
 import { segmentedTrackStyle, segmentStyle } from './segmented';
+import { MosaicChart } from './MosaicChart';
+import type { MosaicRow } from './MosaicChart';
 
-export type ChartView = 'donut' | 'radar' | 'bar';
+export type ChartView = 'donut' | 'radar' | 'bar' | 'mosaic';
+// The views the toggle offers. Radar is switched off for now, not removed: its
+// component, caption and tests stay, and adding 'radar' back here restores it.
+export const CHART_VIEWS: readonly ChartView[] = ['donut', 'bar', 'mosaic'];
+export const DEFAULT_CHART_VIEW: ChartView = 'bar';
 
 const OVER = '#e8600a';
 const UNDER = '#1a5fa0';
@@ -44,17 +51,20 @@ interface Props {
    * donut/bar/radar tooltips.
    */
   total: number;
+  /** Account rows for the mosaic view (#277), current and after trades. */
+  mosaicRows?: MosaicRow[];
 }
 
 // ── Segmented icon toggle ─────────────────────────────────────────────────────
 
-const TAB_ORDER: ChartView[] = ['donut', 'radar', 'bar'];
+const TAB_ORDER: readonly ChartView[] = CHART_VIEWS;
 const TAB_LABEL: Record<ChartView, string> = {
   donut: 'Donut view',
   radar: 'Radar view',
   bar: 'Bar view',
+  mosaic: 'By account view',
 };
-const TAB_TITLE: Record<ChartView, string> = { donut: 'Donut', radar: 'Radar', bar: 'Bar' };
+const TAB_TITLE: Record<ChartView, string> = { donut: 'Donut', radar: 'Radar', bar: 'Bar', mosaic: 'By account' };
 
 function TabIcon({ view }: { view: ChartView }) {
   if (view === 'donut') {
@@ -76,6 +86,18 @@ function TabIcon({ view }: { view: ChartView }) {
       </svg>
     );
   }
+  if (view === 'mosaic') {
+    return (
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <rect x="2" y="2" width="7" height="6" rx="0.75" fill="currentColor" />
+        <rect x="10" y="2" width="4" height="6" rx="0.75" fill="currentColor" />
+        <rect x="2" y="9" width="3" height="2.25" rx="0.75" fill="currentColor" />
+        <rect x="6" y="9" width="8" height="2.25" rx="0.75" fill="currentColor" />
+        <rect x="2" y="12.25" width="9" height="1.75" rx="0.75" fill="currentColor" />
+        <rect x="12" y="12.25" width="2" height="1.75" rx="0.75" fill="currentColor" />
+      </svg>
+    );
+  }
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <rect x="2" y="6.5" width="3" height="7.5" rx="0.75" fill="currentColor" />
@@ -89,7 +111,7 @@ function TabIcon({ view }: { view: ChartView }) {
 // header (#194 stage 4 revision) while this module stays the source of truth
 // for its markup/behaviour.
 export function ChartToggle({ view, onViewChange }: { view: ChartView; onViewChange: (v: ChartView) => void }) {
-  // Arrow-key roving focus across the three tabs (nice-to-have per handoff).
+  // Arrow-key roving focus across the tabs (nice-to-have per handoff).
   function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     const idx = TAB_ORDER.indexOf(view);
@@ -211,7 +233,7 @@ function Caption({ view }: { view: ChartView }) {
   return (
     <div className="mt-3" style={{ fontSize: '11.5px', color: '#8a94a1', lineHeight: 1.5 }}>
       {view === 'donut' && (
-        <span>Inner ring = current · outer ring = target. The table columns above key to the radar &amp; bar views.</span>
+        <span>Inner ring = current · outer ring = target. The table columns above key to the bar view.</span>
       )}
       {view === 'radar' && (
         <span>
@@ -238,8 +260,18 @@ function Caption({ view }: { view: ChartView }) {
 
 // The view toggle (ChartToggle) is hosted by the caller — ResultsPanel puts it in
 // its collapsible card header (#194 stage 4 revision).
-export function AllocationViews({ view, familyRows, subRows, familyColors, total }: Props) {
+export function AllocationViews({ view, familyRows, subRows, familyColors, total, mosaicRows }: Props) {
   const isBar = view === 'bar';
+
+  if (view === 'mosaic') {
+    return (
+      <div className="flex justify-center" style={{ minHeight: PANE_MIN_HEIGHT }}>
+        {mosaicRows && mosaicRows.length > 0
+          ? <MosaicChart rows={mosaicRows} />
+          : <p className="self-center text-sm text-gray-500">No account holdings to show.</p>}
+      </div>
+    );
+  }
 
   const donutInner: DonutSlice[] = familyRows.map((r, i) => ({ label: r.label, weight: r.a, color: familyColors[i] }));
   const donutOuter: DonutSlice[] = familyRows.map((r, i) => ({ label: r.label, weight: r.b, color: familyColors[i] }));
