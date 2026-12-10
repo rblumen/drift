@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Results: a "By account" chart in the household allocation card. Each account is a row sized by its share of the household and split by asset class, shown for current holdings and after the recommended trades, so you can see what moves between accounts (#277)
+- Results: a "By account" chart in the household allocation card. Each account is a row sized by its share of the household and split by asset class, shown for current holdings and after the recommended trades, so you can see what moves between accounts. It can also be grouped by class, and a bar under each side shows the household as a whole (#277)
 
 ### Changed
 - Results: the radar chart is switched off for now. The allocation card opens on the bar chart, and a saved radar preference falls back to it (#277)

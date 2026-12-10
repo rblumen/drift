@@ -62,7 +62,7 @@ describe('MosaicChart (#277)', () => {
 
   it('gives a bigger account a taller row and keeps a small one visible', async () => {
     await mount(<MosaicChart rows={rows()} />);
-    const h = (id: string) => parseFloat((container.querySelector(`[data-testid="mosaic-before-${id}"]`)!.parentElement as HTMLElement).style.height);
+    const h = (id: string) => parseFloat((container.querySelector(`[data-testid="mosaic-before-${id}"]`)!.closest('.grid') as HTMLElement).style.height);
     expect(h('k401')).toBeGreaterThan(h('tax'));
     expect(h('tax')).toBeGreaterThan(h('roth'));
     // 5,000 of 200,000 would be about 6px; the row is held at the minimum.
@@ -86,8 +86,54 @@ describe('MosaicChart (#277)', () => {
 
   it('shows the tax-treatment headings once each, in order', async () => {
     await mount(<MosaicChart rows={rows()} />);
-    const heads = [...container.querySelectorAll('.uppercase')].map(e => e.textContent);
+    const heads = [...container.querySelectorAll<HTMLElement>('.uppercase')].map(e => e.title);
     expect(heads).toEqual(['Taxable', 'Tax-deferred', 'Tax-free']);
+  });
+});
+
+describe('MosaicChart layout and grouping (#277)', () => {
+  it('names each tax group in the left gutter, beside its accounts, not on a row of its own', async () => {
+    await mount(<MosaicChart rows={rows()} />);
+    const group = container.querySelector<HTMLElement>('[data-testid="mosaic-group-TAX_DEFERRED"]')!;
+    expect(group.title).toBe('Tax-deferred');
+    expect(group.className).toContain('absolute');
+    // Its accounts are inside the same block.
+    expect(group.parentElement!.querySelector('[data-testid="mosaic-before-k401"]')).not.toBeNull();
+    expect(group.parentElement!.querySelector('[data-testid="mosaic-before-tax"]')).toBeNull();
+  });
+
+  it('shows the household as one bar per side, classes in the mosaic order', async () => {
+    await mount(<MosaicChart rows={rows()} />);
+    const bar = (side: string) => [...container.querySelectorAll<HTMLElement>(`[data-testid="mosaic-total-${side}"] [data-family]`)]
+      .map(c => `${c.dataset.family}:${Math.round(parseFloat(c.style.width) * 10) / 10}%`);
+    expect(bar('before')).toEqual(['US:70%', 'INTL:15%', 'EM:5%', 'BONDS:7.5%', 'ALTS:2.5%']);
+    expect(bar('after')).toEqual(['US:60%', 'INTL:15%', 'EM:5%', 'BONDS:17.5%', 'ALTS:2.5%']);
+  });
+
+  it('puts the legend between the mosaic and the household bars, centred', async () => {
+    await mount(<MosaicChart rows={rows()} />);
+    const legend = container.querySelector<HTMLElement>('[data-testid="mosaic-legend"]')!;
+    expect(legend.className).toContain('justify-center');
+    const before = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(before(container.querySelector('[data-testid="mosaic-before-tax"]')!, legend)).toBe(true);
+    expect(before(legend, container.querySelector('[data-testid="mosaic-total-before"]')!)).toBe(true);
+  });
+
+  it('groups by class on request: columns sized by household share, stacked by account', async () => {
+    await mount(<MosaicChart rows={rows()} />);
+    const buttons = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="Group the chart by"] button')];
+    expect(buttons.map(b => `${b.textContent}:${b.getAttribute('aria-pressed')}`)).toEqual(['Accounts:true', 'Classes:false']);
+    await act(async () => { buttons[1].click(); });
+    expect(container.querySelector('[data-testid="mosaic-before-tax"]')).toBeNull();
+    const cols = [...container.querySelectorAll<HTMLElement>('[data-testid="mosaic-classes-after"] > [data-family]')];
+    expect(cols.map(c => `${c.dataset.family}:${Math.round(parseFloat(c.style.width) * 10) / 10}%`))
+      .toEqual(['US:60%', 'INTL:15%', 'EM:5%', 'BONDS:17.5%', 'ALTS:2.5%']);
+    // US after trades: 15k brokerage, 60k 401(k), 40k Roth, 5k HSA, in tax-treatment order.
+    const us = [...cols[0].querySelectorAll<HTMLElement>('[data-account]')];
+    expect(us.map(c => `${c.dataset.account}:${Math.round(parseFloat(c.style.height) * 10) / 10}%`)).toEqual(['tax:12.5%', 'k401:50%', 'roth:33.3%', 'hsa:4.2%']);
+    expect(us[0].title).toBe('US · Brokerage (taxable) after trades: $15,000 · 12.5% of the class · 30.0% of the account');
+    // The household bars stay.
+    expect(container.querySelector('[data-testid="mosaic-total-after"]')).not.toBeNull();
   });
 });
 
