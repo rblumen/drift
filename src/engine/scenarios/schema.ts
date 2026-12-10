@@ -41,6 +41,9 @@ const expectedResolvedTradeSchema = z
     assetClass: ASSET_CLASS.optional(),
     // For a ticker-less row: the holdings it must name as choices, in any order.
     candidateTickers: z.array(z.string().min(1)).optional(),
+    // With candidateTickers: 'any' (one of them covers the trade) or 'combine'
+    // (it takes two or more), #407.
+    candidateMode: z.enum(['any', 'combine']).optional(),
     deltaUsd: z.number(),
   })
   .strict();

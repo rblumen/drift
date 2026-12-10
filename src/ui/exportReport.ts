@@ -468,7 +468,7 @@ export function buildHtml(result: RebalanceResult, accounts: Account[], resolved
       const id    = `t-${tradeIndex++}`;
       const taxWarn = isTaxableSale(t)
         ? `<span style="font-size:11px;color:#d97706;margin-left:8px">⚠ taxable sale</span>` : '';
-      const named = t.ticker ?? (t.candidateTickers?.length ? fmtChoices(t.candidateTickers) : undefined);
+      const named = t.ticker ?? (t.candidateTickers?.length ? fmtChoices(t.candidateTickers, t.candidateMode) : undefined);
       const tradeLabel = named
         ? `<span style="font-family:monospace;font-weight:600;color:#111827">${esc(named)}</span>
            <span style="font-size:11px;color:#9ca3af;margin-left:4px">${esc(AC_LABEL[t.assetClass])}</span>`

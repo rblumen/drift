@@ -108,6 +108,7 @@ function assertScenario(s: Scenario, result: RebalanceResult): void {
       s.decompositions ?? {},
       makeClassifier(s.tickerOverrides ?? {}),
       s.strategy.targets,
+      s.strategy.minTradeUsd,
     );
     const norm = (t: { accountId: string; ticker?: string | null; assetClass?: string; deltaUsd: number }) => ({
       accountId: t.accountId,
@@ -146,6 +147,9 @@ function assertScenario(s: Scenario, result: RebalanceResult): void {
       const hit = resolved.find(r => r.accountId === w.accountId && !r.ticker && r.assetClass === w.assetClass);
       expect([...(hit?.candidateTickers ?? [])].sort(), `choices for ${w.accountId}/${w.assetClass} — ${s.description}`)
         .toEqual([...w.candidateTickers].sort());
+      if (w.candidateMode) {
+        expect(hit?.candidateMode ?? 'any', `choice mode for ${w.accountId}/${w.assetClass} — ${s.description}`).toBe(w.candidateMode);
+      }
     }
     // Ticker'd rows may also pin their displayed class.
     for (const w of expected.resolvedTrades) {

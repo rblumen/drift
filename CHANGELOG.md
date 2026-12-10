@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Accounts: "Add another…" in the Institution list lets you type an institution that isn't listed. It is offered in the list from then on, for as long as an account uses it (#403)
 
 ### Fixed
+- A sell that several holdings could carry no longer reads "X or Y" when one holding can't cover it. It names only the holdings that can; reads "X and/or Y" when it takes two or more; and becomes one row per holding when it takes all of them (#407)
 - The plan no longer swaps asset classes between accounts when that doesn't improve where they sit. Before, one account could sell a fund to make room for a class that another account was selling to buy the first one, or a fund could move between two accounts of the same kind. Each account now keeps what it holds and trades only the difference, so the same allocation takes fewer and smaller trades (#408)
 
 ## [0.9.1] - 2026-12-09

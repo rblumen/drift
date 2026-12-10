@@ -429,11 +429,11 @@ function TradeRow({ trade }: { trade: ResolvedTrade }) {
         ) : choices.length > 0 ? (
           <div
             className="flex items-baseline gap-2 min-w-0"
-            title={choices.length > 1
-              ? `Your strategy sets a target for ${AC_LABEL[trade.assetClass]} as a whole, so any of these holdings works. Set targets for its sub-classes to get one holding per trade.`
-              : undefined}
+            title={choices.length <= 1 ? undefined : trade.candidateMode === 'combine'
+              ? `No single holding here covers this sale, so it takes two or more of these, in any mix that adds up to the amount. Your strategy sets a target for ${AC_LABEL[trade.assetClass]} as a whole; set targets for its sub-classes to get one holding per trade.`
+              : `Your strategy sets a target for ${AC_LABEL[trade.assetClass]} as a whole, so any one of these holdings works. Set targets for its sub-classes to get one holding per trade.`}
           >
-            <span className="font-mono font-semibold text-[12.5px] text-gray-800">{fmtChoices(choices)}</span>
+            <span className="font-mono font-semibold text-[12.5px] text-gray-800">{fmtChoices(choices, trade.candidateMode)}</span>
             <span className="text-[11.5px] text-gray-400 truncate">{AC_LABEL[trade.assetClass]}</span>
           </div>
         ) : (

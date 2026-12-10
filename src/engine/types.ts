@@ -244,6 +244,10 @@ export interface ResolvedTrade extends Trade {
   // level with both a crypto and a metals fund held). Each is a valid choice; the
   // UI shows them as "X or Y". Unlocked holdings only, largest first.
   candidateTickers?: string[];
+  // How the candidates relate to a sell (#407). Absent or 'any': any one of them
+  // covers the whole trade ("X or Y"). 'combine': no single one does, so it takes
+  // two or more, in any mix ("X and/or Y"). Buys are always 'any'.
+  candidateMode?: 'any' | 'combine';
   // Set when a single blended fund (e.g. a US_TOTAL_MARKET ETF) covers several
   // engine-level asset-class trades. Lists each constituent trade so the UI can
   // explain what the merged amount represents.
