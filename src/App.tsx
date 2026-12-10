@@ -32,7 +32,7 @@ import { appStateSchema } from './ingest/schema';
 import { emptyAppState, usePortfolioState } from './usePortfolioState';
 import SAMPLE_PORTFOLIO from './data/sample-portfolio.json';
 import {
-  composePositions, editedAccounts, editPositions, moveLocks, replacedRows, sameRows, syncedAccounts, type PositionEdit,
+  composePositions, editedAccounts, editPositions, exportState, moveLocks, replacedRows, sameRows, syncedAccounts, type PositionEdit,
 } from './ingest/compose';
 import { usePortfolioSync } from './sync/usePortfolioSync';
 import { useLinkedData } from './sync/useLinkedData';
@@ -448,7 +448,13 @@ export default function App() {
   }
 
   function handleSave() {
-    saveJson(buildState(state));
+    // The file holds what the app shows, so wait for linked holdings (#401).
+    if (linked.withheld) {
+      setLoadError("Linked accounts haven't loaded, so the file would be missing their holdings. Nothing was saved. Try again in a moment.");
+      return;
+    }
+    setLoadError(null);
+    saveJson(exportState(buildState(state), enginePositions));
   }
 
   async function handleLoadFile(e: React.ChangeEvent<HTMLInputElement>) {

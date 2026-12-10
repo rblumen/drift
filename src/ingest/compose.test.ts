@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  composePositions as compose, combineSameTicker, editPositions, moveLocks, removableIds, replacedRows, linkedHoldingKey, linkedOverrideKey, syncTimes,
+  composePositions as compose, combineSameTicker, exportState, editPositions, moveLocks, removableIds, replacedRows, linkedHoldingKey, linkedOverrideKey, syncTimes,
   type LinkedHolding, type SyncTimes,
 } from './compose';
 import { normalizeSnapTrade, type SnapTradeAccountData } from './adapters/snaptrade';
@@ -161,6 +161,24 @@ describe('composePositions', () => {
       'roth:VMFXX:1000',
       '401k:BND:14500',
     ]);
+  });
+});
+
+describe('exportState (#401)', () => {
+  it('writes every shown position, linked holdings included, and keeps the rest of the state', () => {
+    const s = state();
+    const shown = composePositions(s, [holding({ security_id: 's-vti', ticker: 'VTI', market_value: 2000 })]);
+    const out = exportState(s, shown);
+    expect(out.positions).toBe(shown);
+    expect(out.positions.some(p => p.accountId === 'roth' && p.ticker === 'VTI' && p.marketValue === 2000)).toBe(true);
+    expect({ ...out, positions: s.positions }).toEqual(s);
+  });
+
+  it('loads back with the synced set still winning for the linked account', () => {
+    const s = state();
+    const linked = [holding({ security_id: 's-vti', ticker: 'VTI', market_value: 2000 })];
+    const shown = composePositions(s, linked);
+    expect(composePositions(exportState(s, shown), linked)).toEqual(shown);
   });
 });
 
