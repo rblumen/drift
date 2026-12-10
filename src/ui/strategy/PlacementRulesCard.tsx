@@ -4,6 +4,7 @@
 import { useState } from 'react';
 import type { Strategy, Account, AssetClass, PlacementTarget } from '../../engine/types';
 import { DEFAULT_STRATEGY } from '../../engine/strategy';
+import { ALL_ASSET_CLASSES } from '../../engine/types';
 import { PARENT_CLASS, isParentClass, childrenOf } from '../../engine/hierarchy';
 import { accountTarget, isAccountTarget, accountIdOf, descendantAccountTypes } from '../../engine/placementHierarchy';
 import { AC_LABEL, BUCKET_LABEL } from '../fmt';
@@ -88,6 +89,29 @@ function renderPlacementOptions(
   );
 }
 
+/**
+ * One edit to a class's placement list. Picking a bucket sets that choice and
+ * removes the bucket from any other choice, so a list never names a bucket twice.
+ * Picking "none" removes that choice and every one after it: a later choice with
+ * no earlier one has no meaning. Returns a new list.
+ */
+export function editPlacementList(
+  list: readonly PlacementTarget[], slot: number, target: PlacementTarget | '',
+): PlacementTarget[] {
+  if (target === '') return dedupe(list.slice(0, slot));
+  const next = [...list];
+  next[Math.min(slot, next.length)] = target;
+  const at = Math.min(slot, list.length);
+  return dedupe(next.filter((t, i) => i === at || t !== target));
+}
+
+function dedupe(list: readonly PlacementTarget[]): PlacementTarget[] {
+  return list.filter((t, i) => list.indexOf(t) === i);
+}
+
+const ORDINAL = ['1st', '2nd', '3rd'];
+const ordinal = (i: number) => ORDINAL[i] ?? `${i + 1}th`;
+
 interface Props {
   strategy: Strategy;
   setStrategy: (s: Strategy) => void;
@@ -119,20 +143,25 @@ export function PlacementRulesCard({ strategy, setStrategy, accounts, heldOrTarg
     return DEFAULT_STRATEGY.placement[ac] ?? [];
   }
 
-  function updatePlacement(ac: AssetClass, slot: 0 | 1, target: PlacementTarget | '' | typeof NO_PREF) {
+  // The editor shows every choice the engine uses (#409): three columns, or more
+  // when a saved strategy lists more. A listed bucket is claimed in placement's
+  // first round and an unlisted one only in the later spill (#319), so a choice the
+  // editor hid would change placement without the user seeing it.
+  const slotCount = Math.max(
+    3,
+    ...ALL_ASSET_CLASSES.map(ac => placementBuckets(ac).length),
+  );
+
+  function updatePlacement(ac: AssetClass, slot: number, target: PlacementTarget | '' | typeof NO_PREF) {
     // "No preference" → empty target list; the engine places the class freely.
     if (slot === 0 && target === NO_PREF) {
       setStrategy({ ...strategy, placement: { ...strategy.placement, [ac]: [] } });
       return;
     }
-    const current = [...placementBuckets(ac)] as PlacementTarget[];
-    if (slot === 0) {
-      current[0] = target as PlacementTarget;
-    } else {
-      if (target === '') current.splice(1);
-      else current[1] = target as PlacementTarget;
-    }
-    setStrategy({ ...strategy, placement: { ...strategy.placement, [ac]: current } });
+    setStrategy({
+      ...strategy,
+      placement: { ...strategy.placement, [ac]: editPlacementList(placementBuckets(ac), slot, target as PlacementTarget | '') },
+    });
   }
 
   // Overwrite the entire placement map with the recommended asset-location defaults
@@ -177,22 +206,28 @@ export function PlacementRulesCard({ strategy, setStrategy, accounts, heldOrTarg
           <thead className="font-mono text-[10px] text-muted-3 uppercase tracking-[.06em] border-b border-line-2">
             <tr>
               <th className="px-4 py-1.5 text-left font-normal">Asset class</th>
-              <th className="px-4 py-1.5 text-left font-normal">
+              <th className="px-2 py-1.5 text-left font-normal">
                 1st choice
                 <HelpTip>
                   The engine fills accounts in this bucket first. If the bucket has enough
                   capacity, the entire class lands here and no spillover occurs.
                 </HelpTip>
               </th>
-              <th className="px-4 py-1.5 text-left font-normal">
-                2nd choice
-                <HelpTip>
-                  Used only when the 1st-choice bucket is full or has no eligible account.
-                  Selecting "none" means any remaining capacity anywhere will be used as a
-                  last resort — a PLACEMENT_SPILLOVER flag will be emitted. Disabled when the
-                  1st choice is "No preference" (the class already has no required home).
-                </HelpTip>
-              </th>
+              {Array.from({ length: slotCount - 1 }, (_, k) => k + 1).map(k => (
+                <th key={k} className="px-2 py-1.5 text-left font-normal">
+                  {ordinal(k)} choice
+                  {k === 1 && (
+                    <HelpTip>
+                      Each further choice is used only when the ones before it are full or
+                      have no eligible account. A bucket you list is claimed for this class
+                      before any class spills over; "none" means whatever is left anywhere
+                      is used as a last resort, and a PLACEMENT_SPILLOVER flag is emitted.
+                      Disabled when the 1st choice is "No preference" (the class already
+                      has no required home).
+                    </HelpTip>
+                  )}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody className="divide-y divide-line-3 text-[12.5px]">
@@ -216,34 +251,37 @@ export function PlacementRulesCard({ strategy, setStrategy, accounts, heldOrTarg
                     </td>
 
                     {/* 1st choice — required; "No preference" relaxes placement entirely */}
-                    <td className="px-4 py-1.5">
+                    <td className="px-2 py-1.5">
                       <select
                         value={noPreference ? NO_PREF : (buckets[0] ?? 'TAX_ADVANTAGED')}
                         onChange={e => updatePlacement(cls, 0, e.target.value as PlacementTarget | typeof NO_PREF)}
                         aria-label={`${AC_LABEL[cls]} — 1st placement choice`}
-                        className="border border-gray-200 rounded px-2 py-1 text-[12.5px] bg-white hover:border-brand-400 focus:outline-none focus:ring-1 focus:ring-brand-400"
+                        className="w-full max-w-[13rem] border border-gray-200 rounded px-2 py-1 text-[12.5px] bg-white hover:border-brand-400 focus:outline-none focus:ring-1 focus:ring-brand-400"
                       >
                         <option value={NO_PREF}>No preference</option>
                         {renderPlacementOptions(placementGroups, buckets[0], accounts)}
                       </select>
                     </td>
 
-                    {/* 2nd choice — optional, empty = spill anywhere. Disabled when no preference. */}
-                    <td className="px-4 py-1.5">
-                      {noPreference ? (
-                        <span className="text-xs text-gray-400 italic">placed wherever capacity exists</span>
-                      ) : (
-                        <select
-                          value={buckets[1] ?? ''}
-                          onChange={e => updatePlacement(cls, 1, e.target.value as PlacementTarget | '')}
-                          aria-label={`${AC_LABEL[cls]} — 2nd placement choice`}
-                          className="border border-gray-200 rounded px-2 py-1 text-[12.5px] bg-white hover:border-brand-400 focus:outline-none focus:ring-1 focus:ring-brand-400 text-gray-500"
-                        >
-                          <option value="">— none —</option>
-                          {renderPlacementOptions(placementGroups, buckets[1], accounts)}
-                        </select>
-                      )}
-                    </td>
+                    {/* Further choices — optional; "none" ends the list there. A choice
+                        is offered only once the one before it is set. */}
+                    {Array.from({ length: slotCount - 1 }, (_, k) => k + 1).map(k => (
+                      <td key={k} className="px-2 py-1.5">
+                        {noPreference ? (
+                          k === 1 && <span className="text-xs text-gray-400 italic">placed wherever capacity exists</span>
+                        ) : k <= buckets.length && (
+                          <select
+                            value={buckets[k] ?? ''}
+                            onChange={e => updatePlacement(cls, k, e.target.value as PlacementTarget | '')}
+                            aria-label={`${AC_LABEL[cls]} — ${ordinal(k)} placement choice`}
+                            className="w-full max-w-[13rem] border border-gray-200 rounded px-2 py-1 text-[12.5px] bg-white hover:border-brand-400 focus:outline-none focus:ring-1 focus:ring-brand-400 text-gray-500"
+                          >
+                            <option value="">— none —</option>
+                            {renderPlacementOptions(placementGroups, buckets[k], accounts)}
+                          </select>
+                        )}
+                      </td>
+                    ))}
                   </tr>
                 );
               };
