@@ -151,7 +151,7 @@ describe('AllocationViews toggle (issue #98)', () => {
     await render(<Harness />);
   });
 
-  it('defaults to the radar view with the Family table header', () => {
+  it('renders the radar view with the Family table header when given it', () => {
     // radar aria-label present
     expect(container.querySelector('svg[aria-label*="radar"]')).toBeTruthy();
     expect(container.textContent).toContain('Family');
@@ -175,10 +175,18 @@ describe('AllocationViews toggle (issue #98)', () => {
   });
 
   it('marks the active tab with aria-pressed', async () => {
-    expect(tab('Radar view').getAttribute('aria-pressed')).toBe('true');
+    await act(async () => { tab('Bar view').click(); });
+    expect(tab('Bar view').getAttribute('aria-pressed')).toBe('true');
     await act(async () => { tab('Donut view').click(); });
     expect(tab('Donut view').getAttribute('aria-pressed')).toBe('true');
-    expect(tab('Radar view').getAttribute('aria-pressed')).toBe('false');
+    expect(tab('Bar view').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  // Radar is switched off for now (#277): the toggle doesn't offer it, but the
+  // view itself still renders (the harness starts on it), so it can come back.
+  it('does not offer the radar view in the toggle', () => {
+    expect(tab('Radar view')).toBeUndefined();
+    expect(container.querySelector('svg[aria-label*="radar"]')).toBeTruthy();
   });
 
   // Review revision: the donut encodes families purely by color, so its table

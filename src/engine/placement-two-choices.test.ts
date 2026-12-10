@@ -58,7 +58,7 @@ describe('stocks that overflow their choices go to sheltered room before taxable
   });
 
   it('with a small taxable account the rest lands wherever there is room', () => {
-    expect(plan([['ira', 'TRADITIONAL_IRA', 20_000], ['tax', 'TAXABLE', 5_000], ['edu', 'FIVE_TWO_NINE', 75_000]]))
+    expect(plan([['ira', 'TRADITIONAL_IRA', 20_000], ['tax', 'TAXABLE', 5_000], ['edu', 'FIVE_TWENTY_NINE', 75_000]]))
       .toEqual(['edu:CASH:40000', 'edu:US_LARGE_CAP:35000', 'ira:US_LARGE_CAP:20000', 'tax:US_LARGE_CAP:5000']);
   });
 });

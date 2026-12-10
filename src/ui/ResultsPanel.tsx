@@ -19,7 +19,8 @@ import {
 } from './fmt';
 import { PieChart } from './PieChart';
 import type { PieSlice } from './PieChart';
-import { AllocationViews, ChartToggle } from './AllocationViews';
+import { AllocationViews, ChartToggle, CHART_VIEWS, DEFAULT_CHART_VIEW } from './AllocationViews';
+import { buildMosaicRows } from './MosaicChart';
 import type { ChartView } from './AllocationViews';
 import type { RadarDatum } from './RadarChart';
 import type { BulletDatum } from './BulletBars';
@@ -45,9 +46,10 @@ const CHART_VIEW_KEY = 'rebalancer-chart-view';
 function loadChartView(): ChartView {
   try {
     const v = localStorage.getItem(CHART_VIEW_KEY);
-    if (v === 'donut' || v === 'radar' || v === 'bar') return v;
+    if (v && (CHART_VIEWS as readonly string[]).includes(v)) return v as ChartView;
   } catch { /* localStorage unavailable — fall through to default */ }
-  return 'radar';
+  // Also where a saved 'radar' lands while that view is switched off.
+  return DEFAULT_CHART_VIEW;
 }
 
 const BRAND      = 'var(--brand, #0d3e7a)';
@@ -962,6 +964,10 @@ export function ResultsPanel({
 
   const hasAllocation = familyRows.some(r => r.a > 0 || r.b > 0);
 
+  // Account × family rows for the mosaic view (#277), from the same per-account
+  // holdings the account cards' before/after pies use.
+  const mosaicRows = buildMosaicRows(accounts, nativeValueByAccount, projectedNativeValueByAccount);
+
   return (
     <div className="flex flex-col gap-4">
 
@@ -1216,6 +1222,7 @@ export function ResultsPanel({
                 subRows={subRows}
                 familyColors={familyColors}
                 total={vizTotal}
+                mosaicRows={mosaicRows}
               />
             )}
           </div>
