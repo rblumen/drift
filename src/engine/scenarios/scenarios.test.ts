@@ -235,6 +235,18 @@ function assertScenario(s: Scenario, result: RebalanceResult): void {
     expect(actual, `currentWeights mismatch — ${s.description}`).toEqual(want);
   }
 
+  // ── taxAdjustedCurrentWeights — partial (pre-trade after-tax allocation) ───
+  if (expected.taxAdjustedCurrentWeights) {
+    expect(result.taxAdjusted, `no tax-adjusted view — ${s.description}`).toBeDefined();
+    const want: Record<string, number> = {};
+    const actual: Record<string, number> = {};
+    for (const [ac, w] of Object.entries(expected.taxAdjustedCurrentWeights)) {
+      want[ac] = round(w as number, 4);
+      actual[ac] = round(result.taxAdjusted?.currentWeights[ac as AssetClass] ?? 0, 4);
+    }
+    expect(actual, `taxAdjustedCurrentWeights mismatch — ${s.description}`).toEqual(want);
+  }
+
   // ── nativeByAccount — per-account breakdown BEFORE trades (incl. idle cash) ─
   if (expected.nativeByAccount) {
     for (const [accountId, classes] of Object.entries(expected.nativeByAccount)) {
