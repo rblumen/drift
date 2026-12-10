@@ -113,7 +113,7 @@ describe('MosaicChart layout and grouping (#277)', () => {
   it('puts the legend between the mosaic and the household bars, centred', async () => {
     await mount(<MosaicChart rows={rows()} />);
     const legend = container.querySelector<HTMLElement>('[data-testid="mosaic-legend"]')!;
-    expect(legend.className).toContain('justify-center');
+    expect(legend.firstElementChild!.className).toContain('justify-center');
     const before = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     expect(before(container.querySelector('[data-testid="mosaic-before-tax"]')!, legend)).toBe(true);
     expect(before(legend, container.querySelector('[data-testid="mosaic-total-before"]')!)).toBe(true);
@@ -140,6 +140,48 @@ describe('MosaicChart layout and grouping (#277)', () => {
     expect(help.querySelector('button')).not.toBeNull();
     // Hidden until asked for: only the title attribute carries it.
     expect(container.textContent).not.toContain('Each row is an account');
+  });
+});
+
+describe('MosaicChart phone layout (#277)', () => {
+  const SAME_BROKER = [
+    { id: 'a', name: 'Fidelity Rollover IRA', type: 'TRADITIONAL_IRA' as const },
+    { id: 'b', name: 'Fidelity Roth IRA', type: 'ROTH_IRA' as const },
+    { id: 'c', name: 'Fidelity Individual Brokerage', type: 'TAXABLE' as const },
+  ];
+  const HOLD = { a: { US_LARGE_CAP: 50_000 }, b: { US_LARGE_CAP: 30_000 }, c: { FIXED_INCOME: 20_000 } };
+
+  it('is a separate block shown only below the sm breakpoint, and the wide one only above it', async () => {
+    await mount(<MosaicChart rows={rows()} />);
+    expect(container.querySelector('[data-testid="mosaic-narrow"]')!.className).toContain('sm:hidden');
+    expect(container.querySelector('[data-testid="mosaic-wide"]')!.className).toContain('hidden sm:block');
+  });
+
+  it('stacks Current above After trades', async () => {
+    await mount(<MosaicChart rows={rows()} />);
+    const narrow = container.querySelector('[data-testid="mosaic-narrow"]')!;
+    const stacks = [...narrow.querySelectorAll('[data-testid^="mosaic-stack-before"], [data-testid^="mosaic-stack-after"]')]
+      .map(e => e.getAttribute('data-testid')!.split('-')[2]);
+    expect(stacks.indexOf('after')).toBeGreaterThan(stacks.lastIndexOf('before'));
+  });
+
+  it('gives each account name its own full-width line, so same-broker accounts can be told apart', async () => {
+    await mount(<MosaicChart rows={buildMosaicRows(SAME_BROKER, HOLD, HOLD)} />);
+    const names = [...container.querySelectorAll<HTMLElement>('[data-testid^="mosaic-stack-name-before-"]')];
+    expect(names.map(n => n.textContent)).toEqual(['Fidelity Individual Brokerage', 'Fidelity Rollover IRA', 'Fidelity Roth IRA']);
+    // The name line sits above the band, not beside it.
+    for (const n of names) {
+      const block = n.parentElement!.parentElement!;
+      expect(block.children).toHaveLength(2);
+      expect(block.children[1].querySelector('[data-family]')).not.toBeNull();
+    }
+  });
+
+  it('sizes each side by its own balances and shows the same segments', async () => {
+    await mount(<MosaicChart rows={rows()} />);
+    const cells = [...container.querySelectorAll<HTMLElement>('[data-testid="mosaic-stack-after-tax"] [data-family]')];
+    expect(cells.map(c => `${c.dataset.family}:${c.style.width}`)).toEqual(['US:30%', 'BONDS:70%']);
+    expect(container.querySelector('[data-testid="mosaic-stack-total-after"]')).not.toBeNull();
   });
 });
 

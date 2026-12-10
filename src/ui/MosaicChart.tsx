@@ -119,8 +119,8 @@ function Frame({ group, label, before, after, across, height, style }: {
 }
 
 /** One account's row for one side: family segments, width by share of the account. */
-function AccountBand({ row, side, household, rowTotal }: {
-  row: MosaicRow; side: Side; household: number; rowTotal: number;
+function AccountBand({ row, side, household, rowTotal, idPrefix = 'mosaic' }: {
+  row: MosaicRow; side: Side; household: number; rowTotal: number; idPrefix?: string;
 }) {
   const values = row[side];
   const total = sum(values);
@@ -128,7 +128,7 @@ function AccountBand({ row, side, household, rowTotal }: {
   // (money moved out) is drawn shorter inside it.
   const heightPct = rowTotal > 0 ? (total / rowTotal) * 100 : 0;
   return (
-    <div className="h-full flex items-start" data-testid={`mosaic-${side}-${row.id}`}>
+    <div className="h-full flex items-start" data-testid={`${idPrefix}-${side}-${row.id}`}>
       <div className="flex w-full overflow-hidden rounded-[3px]" style={{ height: `${heightPct}%`, gap: 1 }}>
         {FAMILY_ORDER.filter(f => values[f] > 0.005).map(f => {
           const share = values[f] / total;
@@ -223,12 +223,60 @@ function ByAccount({ rows, totals }: { rows: MosaicRow[]; totals: Record<Side, n
   );
 }
 
+// Phone layout: the two sides stack, and each account's name runs across the
+// full width above its row. A side gutter can't hold a name at this width: three
+// accounts at one brokerage all truncate to the same few letters.
+const STACK_HEIGHT = 190;
+const SIDES: Side[] = ['before', 'after'];
+
+function Stacked({ rows, totals }: { rows: MosaicRow[]; totals: Record<Side, number> }) {
+  const groups = GROUP_ORDER.map(g => ({ g, members: rows.filter(r => r.group === g) })).filter(x => x.members.length > 0);
+  return (
+    <div>
+      {SIDES.map((side, si) => (
+        <div key={side} style={{ marginTop: si === 0 ? 0 : 14 }} data-testid={`mosaic-stack-${side}`}>
+          <div className="flex items-center gap-1" style={{ ...quiet, fontSize: 11.5, fontWeight: 600, color: '#4b5563', paddingBottom: 4 }}>
+            {SIDE_TITLE[side]}
+            {si === 0 && <span title={HOW_TO_READ}><HelpTip dir="up">{HOW_TO_READ}</HelpTip></span>}
+          </div>
+          <div aria-hidden="true">
+            {groups.map(({ g, members }, gi) => (
+              <div key={g} style={{ marginTop: gi === 0 ? 0 : GROUP_GAP, borderLeft: '2px solid #dfe4ea', paddingLeft: 6 }}>
+                {members.filter(r => sum(r[side]) > 0.005).map((r, k) => {
+                  const total = sum(r[side]);
+                  const share = totals[side] > 0 ? total / totals[side] : 0;
+                  return (
+                    <div key={r.id} style={{ marginTop: k === 0 ? 0 : 3 }}>
+                      <div className="flex items-baseline gap-1.5" style={{ fontSize: 11, lineHeight: 1.35, color: '#4b5563' }}>
+                        <span className="truncate" style={{ fontWeight: 500 }} data-testid={`mosaic-stack-name-${side}-${r.id}`}>{r.name}</span>
+                        <span className="font-mono tabular-nums shrink-0" style={{ fontSize: 10, color: '#9ca3af' }}>{fmtPct(share)}</span>
+                        {k === 0 && (
+                          <span className="ml-auto shrink-0 font-mono text-muted-3" style={{ fontSize: 9, letterSpacing: '.04em', textTransform: 'uppercase' }}>
+                            {GROUP_LABEL[g]}
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ height: Math.max(MIN_ROW, Math.round(share * STACK_HEIGHT)) }}>
+                        <AccountBand row={r} side={side} household={totals[side]} rowTotal={total} idPrefix="mosaic-stack" />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** The household as one bar per side, classes in the same order as the mosaic. */
-function TotalBar({ rows, side, families, total }: {
-  rows: MosaicRow[]; side: Side; families: AllocationFamily[]; total: number;
+function TotalBar({ rows, side, families, total, idPrefix = 'mosaic-total' }: {
+  rows: MosaicRow[]; side: Side; families: AllocationFamily[]; total: number; idPrefix?: string;
 }) {
   return (
-    <div className="flex w-full overflow-hidden rounded-[3px]" style={{ height: 20, gap: 1 }} data-testid={`mosaic-total-${side}`}>
+    <div className="flex w-full overflow-hidden rounded-[3px]" style={{ height: 20, gap: 1 }} data-testid={`${idPrefix}-${side}`}>
       {families.map(f => {
         const v = rows.reduce((s, r) => s + r[side][f], 0);
         if (v <= 0.005 || total <= 0) return null;
@@ -264,36 +312,52 @@ export function MosaicChart({ rows }: { rows: MosaicRow[] }) {
 
   const bar = (side: Side) => <TotalBar rows={rows} side={side} families={families} total={totals[side]} />;
 
+  const legend = (
+    <div
+      className="flex flex-wrap items-center justify-center py-2 border-y"
+      style={{ columnGap: 14, rowGap: 4, fontSize: 11.5, color: '#4b5563', borderColor: '#f1f3f6' }}
+    >
+      {families.map(f => (
+        <span key={f} className="flex items-center gap-1.5">
+          <span className="shrink-0" style={{ width: 9, height: 9, borderRadius: 2, background: FAMILY_COLOR[f] }} />
+          {FAMILY_LABEL[f]}
+        </span>
+      ))}
+    </div>
+  );
+
   return (
     <div className="w-full" style={{ maxWidth: 780 }}>
-      <ByAccount rows={rows} totals={totals} />
+      {/* Wide screens: the two sides side by side, names in a left gutter. */}
+      <div className="hidden sm:block" data-testid="mosaic-wide">
+        <ByAccount rows={rows} totals={totals} />
 
-      {/* The legend sits between the mosaic and the household bars, centred on
-          the two charts rather than on the card. */}
-      <Frame
-        style={{ margin: '10px 0' }}
-        across={(
-          <div
-            className="flex flex-wrap items-center justify-center py-2 border-y"
-            style={{ columnGap: 14, rowGap: 4, fontSize: 11.5, color: '#4b5563', borderColor: '#f1f3f6' }}
-            data-testid="mosaic-legend"
-          >
-            {families.map(f => (
-              <span key={f} className="flex items-center gap-1.5">
-                <span className="shrink-0" style={{ width: 9, height: 9, borderRadius: 2, background: FAMILY_COLOR[f] }} />
-                {FAMILY_LABEL[f]}
-              </span>
-            ))}
-          </div>
-        )}
-      />
+        {/* The legend sits between the mosaic and the household bars, centred on
+            the two charts rather than on the card. */}
+        <Frame style={{ margin: '10px 0' }} across={<div data-testid="mosaic-legend">{legend}</div>} />
 
-      <div aria-hidden="true">
-        <Frame
-          label={<span style={{ fontSize: 11.5, color: '#4b5563', fontWeight: 500 }}>Household</span>}
-          before={bar('before')}
-          after={bar('after')}
-        />
+        <div aria-hidden="true">
+          <Frame
+            label={<span style={{ fontSize: 11.5, color: '#4b5563', fontWeight: 500 }}>Household</span>}
+            before={bar('before')}
+            after={bar('after')}
+          />
+        </div>
+      </div>
+
+      {/* Phones: the sides stack and each name gets the full width. */}
+      <div className="sm:hidden" data-testid="mosaic-narrow">
+        <Stacked rows={rows} totals={totals} />
+        <div style={{ margin: '10px 0' }}>{legend}</div>
+        <div aria-hidden="true" style={{ fontSize: 11, color: '#4b5563' }}>
+          <div style={{ fontWeight: 500, paddingBottom: 3 }}>Household</div>
+          {SIDES.map(side => (
+            <div key={side} className="flex items-center gap-2" style={{ marginTop: 3 }}>
+              <span className="shrink-0" style={{ width: 78, ...quiet }}>{SIDE_TITLE[side]}</span>
+              <TotalBar rows={rows} side={side} families={families} total={totals[side]} idPrefix="mosaic-stack-total" />
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* The same numbers as a table, for screen readers. The wrapper carries
