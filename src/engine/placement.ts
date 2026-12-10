@@ -18,6 +18,32 @@ const PLACEMENT_TIEBREAK_ORDER: AssetClass[] = [
   'CASH',
 ];
 
+/** Stock classes: US, developed international and emerging, with their sub-classes. */
+const isEquity = (ac: AssetClass): boolean => {
+  const top = PARENT_CLASS[ac] ?? ac;
+  return top === 'US_TOTAL_MARKET' || top === 'DEVELOPED_INTL' || top === 'EMERGING_INTL';
+};
+
+/**
+ * The ordered homes placement uses for a class: the strategy's list (at most two
+ * choices, #419), plus the taxable bucket as the last home for a stock class
+ * that doesn't already list it.
+ *
+ * Stocks that don't fit their tax-advantaged choices belong in taxable. Making
+ * that part of the list, not a later spill, matters for ordering: a stock class
+ * then counts as more flexible than a class with only tax-advantaged homes
+ * (alternatives, REITs, taxable bonds), so those are placed first and get the
+ * sheltered room, and the stock class claims taxable room in the first round
+ * (#302, #319). Before #419 the defaults spelled this out as a third choice.
+ *
+ * An empty list ("no preference") stays empty.
+ */
+export function placementTargetsOf(strategy: Strategy, ac: AssetClass): PlacementTarget[] {
+  const listed = strategy.placement[ac] ?? ['TAX_ADVANTAGED', 'TAXABLE'];
+  if (listed.length === 0 || !isEquity(ac) || listed.includes('TAXABLE')) return listed;
+  return [...listed, 'TAXABLE'];
+}
+
 const isFixedIncome = (ac: AssetClass): boolean =>
   ac === 'FIXED_INCOME' || PARENT_CLASS[ac] === 'FIXED_INCOME';
 
@@ -171,8 +197,7 @@ export function greedyPlace(
   // and is placed last (sentinel 99, safely above any real bucket count) so that
   // classes with a required home claim their preferred capacity first.
   const constraintCount = (ac: AssetClass): number => {
-    const buckets = strategy.placement[ac];
-    if (buckets === undefined) return 2;
+    const buckets = placementTargetsOf(strategy, ac);
     if (buckets.length === 0) return 99;
     return buckets.length;
   };
@@ -210,8 +235,7 @@ export function greedyPlace(
   // class let an early class that overflowed its home take another class's
   // preferred space before that class had been placed at all.
   const overflowedByClass = new Map<AssetClass, PlacementTarget[]>();
-  const targetsOf = (ac: AssetClass): PlacementTarget[] =>
-    strategy.placement[ac] ?? ['TAX_ADVANTAGED', 'TAXABLE'];
+  const targetsOf = (ac: AssetClass): PlacementTarget[] => placementTargetsOf(strategy, ac);
 
   // Phase 1 — preferred targets only.
   for (const ac of sortedClasses) {
@@ -271,7 +295,9 @@ export function greedyPlace(
       }
 
       // Spillover only when a real higher-priority home overflowed into this one.
-      if (overflowedTargets.length > 0 && placed > EPSILON) {
+      // Stocks landing in taxable after their earlier choices filled is the
+      // ordinary case, not one worth a note (#419).
+      if (overflowedTargets.length > 0 && placed > EPSILON && !(target === 'TAXABLE' && isEquity(ac))) {
         flags.push({
           kind: 'PLACEMENT_SPILLOVER', assetClass: ac, bucket: target, amountUsd: placed,
           ...occupantsOf(overflowedTargets, ac),
@@ -337,6 +363,9 @@ export function greedyPlace(
     // targets that existed but filled up. Compute the occupancy once.
     const occupancy = occupantsOf(overflowedByClass.get(ac) ?? [], ac);
     for (const [bucket, amountUsd] of spillByBucket) {
+      // Equities that don't fit their tax-advantaged choices belong in taxable:
+      // that is their ordinary home, not an overflow worth a note (#419).
+      if (bucket === 'TAXABLE' && isEquity(ac)) continue;
       flags.push({ kind: 'PLACEMENT_SPILLOVER', assetClass: ac, bucket, amountUsd, ...occupancy });
     }
   }
@@ -469,8 +498,7 @@ export function unwindNeutralSwaps(
   strategy: Strategy,
   flags: Flag[],
 ): void {
-  const targetsOf = (ac: AssetClass): PlacementTarget[] =>
-    strategy.placement[ac] ?? ['TAX_ADVANTAGED', 'TAXABLE'];
+  const targetsOf = (ac: AssetClass): PlacementTarget[] => placementTargetsOf(strategy, ac);
 
   // How well an account suits a class: the index of the first preference it
   // satisfies. An account outside the list is a spill home, ranked after every

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Strategy: placement rules now have two choices per class instead of three. Stocks that don't fit their two choices go to taxable accounts, as before, and that is no longer reported as spillover. Recommended trades are unchanged; a saved third choice is dropped when the portfolio loads (#419)
 - Results and the exported report: the "or" / "and/or" between ticker choices is now small and gray, like the asset-class label, so the tickers stand out (#414)
 
 ### Fixed

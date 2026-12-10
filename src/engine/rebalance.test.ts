@@ -106,22 +106,23 @@ describe('Goal 6: spillover case â€” taxable > FI target', () => {
     { id: 'k401',   name: 'Empower 401k',        institution: 'Empower',  type: 'FOUR_OH_ONE_K',   newCash: 400_000 },
   ];
 
-  it('some equity class spills into TAXABLE bucket', () => {
-    // After Russell redistribution, US equity is placed as LC â†’ MC â†’ SC.
-    // LC ($385k) fills first and fits entirely in the $475k of remaining TA capacity.
-    // MC ($144k) then partially spills, followed by SC ($46k) â€” total ~$100k into taxable.
+  // Stocks that don't fit in the tax-advantaged accounts land in taxable. That is
+  // their ordinary home, so it is not flagged as spillover (#419).
+  const STOCKS = ['US_LARGE_CAP', 'US_MID_CAP', 'US_SMALL_CAP', 'DEVELOPED_INTL', 'DEVELOPED_EUROPE', 'DEVELOPED_PACIFIC', 'EMERGING_INTL'];
+
+  it('stocks landing in taxable are not flagged as spillover (#419)', () => {
     const r = rebalance(ACCOUNTS_300K_TAXABLE, NO_POSITIONS, ZERO_TOL_STRATEGY);
     expect(
-      r.flags.some(f => f.kind === 'PLACEMENT_SPILLOVER' && f.bucket === 'TAXABLE'),
-    ).toBe(true);
+      r.flags.some(f => f.kind === 'PLACEMENT_SPILLOVER' && f.bucket === 'TAXABLE' && STOCKS.includes(f.assetClass)),
+    ).toBe(false);
   });
 
-  it('total equity spillover into taxable is ~$100k (leftover capacity after FI fill)', () => {
+  it('about $100k of stocks lands in taxable (the room left after fixed income)', () => {
     const r = rebalance(ACCOUNTS_300K_TAXABLE, NO_POSITIONS, ZERO_TOL_STRATEGY);
-    const spillTotal = r.flags
-      .filter(f => f.kind === 'PLACEMENT_SPILLOVER' && f.bucket === 'TAXABLE')
-      .reduce((sum, f) => sum + (f.kind === 'PLACEMENT_SPILLOVER' ? f.amountUsd : 0), 0);
-    expect(near(spillTotal, 100_000)).toBe(true);
+    const inTaxable = r.trades
+      .filter(t => t.accountId === 'schwab' && STOCKS.includes(t.assetClass))
+      .reduce((sum, t) => sum + t.deltaUsd, 0);
+    expect(near(inTaxable, 100_000)).toBe(true);
   });
 
   it('schwab holds FIXED_INCOME plus at least one equity sub-class', () => {
