@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A sell no longer leaves a few dollars behind in a holding. When a sell would leave less than the minimum trade size, the plan sells the whole holding and adds the difference to the account's largest buy (#416)
 - With tax adjustment on, uninvested cash now counts as cash in the after-tax weights and in "Drift today". Before, it was left out of every class, so the after-tax weights added up to less than 100% (#382)
 - The plan no longer shows a tiny buy, below the minimum trade size, of a class with no target after selling a fund that spans sub-classes (#416)
+- The "After trades" pie on each account card now subtracts a sell made at a parent-class level (for example "sell Alternatives: IBIT or GLD"), showing the remainder as one parent-class slice so the pie totals the account value (#399)
 
 ## [0.10.0] - 2026-12-10
 
