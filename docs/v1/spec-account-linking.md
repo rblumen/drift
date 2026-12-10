@@ -364,6 +364,8 @@ kept indefinitely). RLS: members of the portfolio's household can select;
 writes only by the server. Deleted with the portfolio or the profile (§5.8).
 
 #### `alert_checks` — drift alert settings (§5.13)
+One row per user per portfolio (unique on `user_id`, `portfolio_id`).
+
 | Column | Type | Notes |
 |---|---|---|
 | `id` | `uuid` PK | |
@@ -871,8 +873,14 @@ drift history (§5.14), not just today's state.
   and drift only; no dollar values.
 - **View:** Results → **History**. For each asset class, a line of drift
   (weight − target) over time, with its band shaded. The range is 30 days,
-  90 days, 1 year, or all. Days an alert fired are marked. Phone-friendly
-  (§5.10).
+  90 days, 1 year, or all. Phone-friendly (§5.10). One small panel per class,
+  all on one vertical scale; a table view shows the same numbers.
+  A mark shows the day a drift began when an alert email went out for it.
+  Only episodes the alert still remembers are marked (open ones, and closed
+  ones still inside the rule's window): no log of past emails is kept
+  (decided 2026-12-10, #431).
+- **Not built yet:** the manual-sync snapshot. Today only the cron writes
+  rows.
 - **Use:** see which classes keep drifting and in which direction, and tune
   bands or alert rules against real history. The alert rules read the same
   rows.
@@ -908,8 +916,8 @@ All endpoints except waitlist:
 | `POST /duplicates/decide` | Confirm (body names the copy to keep; the other is removed from the household) or reject a suggestion |
 | `POST /support/reports` | Store a problem report (§5.9); rate-limited |
 | `DELETE /me` | Delete the caller's Drift user profile and all their data (§5.8) |
-| `GET /alerts`, `PUT /alerts/:id`, `DELETE /alerts/:id` | The caller's alert settings (§5.13). Alpha: owner only |
-| `GET /portfolios/:id/history?from=&to=` | Drift snapshots for the history view (§5.14). Alpha: owner only |
+| `GET /alerts`, `PUT /alerts/:portfolioId`, `DELETE /alerts/:portfolioId` | The caller's alert settings (§5.13), read and written as the caller (D18). One alert per user per portfolio, so the path names the portfolio: `PUT` creates it or replaces its settings (`enabled: false` pauses it), `DELETE` removes it with its episodes. Alpha: owner only, else `403 alerts_unavailable` |
+| `GET /portfolios/:id/history?from=&to=` | Drift snapshots for the history view (§5.14), oldest first, read as the caller; `404` for a portfolio the caller can't see; at most 1,100 days a request. Alpha: owner only |
 | `GET` or `POST /cron/alerts` | Vercel Cron only (`CRON_SECRET`); syncs, writes daily snapshots and evaluates alerts (§5.13, §5.14). Answers with counts only |
 | `POST /waitlist` | Unauthenticated; honeypot + rate limit; insert into `waitlist` |
 | `GET /health` | Verifies the token; also the target of a daily Vercel Cron ping |

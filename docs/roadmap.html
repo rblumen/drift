@@ -101,7 +101,7 @@
         { "text": "Alert rules and snapshot builder (pure, tested)", "done": true },
         { "text": "Daily cron: sync, snapshot, evaluate, neutral email", "done": true },
         { "text": "A manual sync also writes the day's snapshot", "done": false },
-        { "text": "Alerts settings under Strategy; History chart on Results", "done": false }
+        { "text": "Alerts settings under Strategy; History chart on Results", "done": true }
       ],
       "exit": [
         { "text": "Rule tests pass: spike, 3 of 5, re-arm", "done": true },
@@ -128,6 +128,7 @@
       "summary": "Only if Gate 3 says go: pick the aggregator on real prices, Commercial mode, consent step, billing if paid." }
   ],
   "planChanges": [
+    { "date": "2026-12-10", "text": "M6c alerts API: one alert per user per portfolio, so the alert routes are addressed by portfolio ID. The History chart marks only alert episodes still remembered; no log of past emails is kept (#431)." },
     { "date": "2026-12-10", "text": "M6c started (#431). Alert rule refined: after an episode closes, only later days count towards the next one, so a one-day dip back into band doesn't cause a repeat email." },
     { "date": "2026-12-09", "text": "Session length decided (D25, #392): the app signs out after 30 minutes with no input, after a warning; Supabase session limits (8 hours inactive, 30 days in total) back it up once the project is on the Pro plan." },
     { "date": "2026-12-08", "text": "Accounts and Positions are now one screen (five workflow steps, not six). Linking a brokerage sits in the same \"Add holdings\" menu as file import and manual entry, and importing or linking can create the account." },

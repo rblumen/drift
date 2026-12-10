@@ -786,6 +786,11 @@ select is(
   'the new alert belongs to the caller (user_id defaults to auth.uid())'
 );
 select throws_ok(
+  $$ select tests.exec_as('alex', $q$insert into public.alert_checks (portfolio_id, schedule) values ('c0000000-0000-4000-8000-000000000002', 'daily')$q$) $$,
+  '23505', null,
+  'one alert per user per portfolio'
+);
+select throws_ok(
   $$ select tests.exec_as('alex', $q$insert into public.alert_checks (portfolio_id, schedule) values ('c0000000-0000-4000-8000-000000000003', 'daily')$q$) $$,
   '42501', null,
   'no alert for a portfolio outside your households'

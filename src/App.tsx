@@ -16,6 +16,9 @@ import { AccountsPanel } from './ui/AccountsPanel';
 import { ClassifyPanel } from './ui/ClassifyPanel';
 import { StrategyPanel } from './ui/StrategyPanel';
 import { ResultsPanel } from './ui/ResultsPanel';
+import { AlertsCard } from './ui/alerts/AlertsCard';
+import { HistoryCard } from './ui/alerts/HistoryCard';
+import { useAlerts } from './sync/useAlerts';
 import { fmtUsd, rollupFamilies, ALLOCATION_FAMILIES } from './ui/fmt';
 import { HowItWorksDrawer } from './ui/HowItWorksDrawer';
 import { ConfirmDialog } from './ui/ConfirmDialog';
@@ -258,6 +261,8 @@ export default function App() {
     portfolioId, householdId: sync.snapshot?.householdId ?? null,
     linked, shown: enginePositions, autoSync, returned: _linkedReturn, saveMapped: sync.saveMapped,
   });
+  // Drift alerts and history (spec §5.13, §5.14): signed-in mode only. Guests have no portfolio ID, so nothing is asked.
+  const alerts = useAlerts(sync.active && session.status === 'signedIn' && !isDemoMode ? portfolioId : null);
   const notices = linked.data ? resultNotices(linked.data, new Set(accounts.map(a => a.id)), syncedIds, Date.now()) : [];
   /** The user agreed to drop manual rows an incomplete sync replaced. */
   function removeOldRows(id: string) {
@@ -682,6 +687,7 @@ export default function App() {
               taxAdjustedTargetWeights={result.taxAdjusted ? result.projectedWeights : undefined}
             />
           )}
+          {activeTab === 'strategy' && alerts.available && <AlertsCard alerts={alerts} />}
           {activeTab === 'results' && linked.withheld && (
             <p className="text-[13px] text-muted-1">Results needs your linked accounts. It will show once they load.</p>
           )}
@@ -697,6 +703,9 @@ export default function App() {
               setReminder={setReminder}
               onSave={handleSave}
             />
+          )}
+          {activeTab === 'results' && !linked.withheld && alerts.available && portfolioId !== null && (
+            <HistoryCard portfolioId={portfolioId} alert={alerts.alert} />
           )}
         </main>
 
