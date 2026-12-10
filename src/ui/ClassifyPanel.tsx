@@ -409,13 +409,19 @@ export function ClassifyPanel({
                       {!isEditing && (
                         tdfDetect ? (
                           <>
-                            {/* Info-chip + link (design 3c): the link opens the detected
-                                decomposition in the editor, same action as the old button. */}
+                            {/* Two visible intents (#396): take the estimate as it is, or
+                                open the editor with it as the starting point. */}
+                            <button
+                              onClick={() => applyDecomp(row.ticker, tdfDetect.composition)}
+                              className="text-[12px] font-semibold text-brand-600 underline underline-offset-2 hover:text-brand-ink"
+                            >
+                              Accept the estimate
+                            </button>
                             <button
                               onClick={() => setEditState({ ticker: row.ticker, draft: {} })}
                               className="text-[12px] font-semibold text-brand-600 underline underline-offset-2 hover:text-brand-ink"
                             >
-                              Use estimated decomposition
+                              Edit the mix
                             </button>
                             <select
                               value=""
@@ -460,7 +466,12 @@ export function ClassifyPanel({
                   {tdfDetect && !isEditing && (
                     <div className="mt-1 ml-20 flex items-center gap-2">
                       <DecompWeightBars decomp={tdfDetect.composition} />
-                      <span className="font-mono text-[10.5px] text-muted-3">{tdfDetect.label}</span>
+                      <span className="font-mono text-[10.5px] text-muted-3">
+                        {(Object.entries(tdfDetect.composition) as [AssetClass, number][])
+                          .map(([ac, w]) => `${AC_LABEL[ac] ?? ac} ${fmtPct(w, 0)}`)
+                          .join(' · ')}
+                        {' — '}{tdfDetect.label}
+                      </span>
                     </div>
                   )}
                 </div>

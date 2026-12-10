@@ -205,7 +205,8 @@ export interface PositionEdit {
   reverts: string[];
 }
 
-const exceptLock = (p: Position) => JSON.stringify({ ...p, locked: undefined });
+/** A row's identity for comparing edits: locks and the display-only edit time don't count. */
+const exceptLock = (p: Position) => JSON.stringify({ ...p, locked: undefined, editedAt: undefined });
 
 /** True when an account's rows are the same, locks included. */
 export function sameRows(a: Position[], b: Position[]): boolean {
@@ -229,7 +230,8 @@ export function editedAccounts(before: Position[], after: Position[]): string[] 
  * is newer, and a sync after the edit replaces it even if the clock runs ahead.
  * Being a full copy, it needs no grouping of rows entered at different times.
  * Unchanged synced accounts store nothing. Locks carry over by ticker; an unlock is an
- * explicit `locked: false`.
+ * explicit `locked: false`. The rows also carry `editedAt`, this device's clock at the edit,
+ * for display only (#387): the stamp above orders, `editedAt` is what "updated" shows.
  */
 export function editPositions(
   state: ComposeState, times: SyncTimes, before: Position[], after: Position[], now: number,
@@ -283,16 +285,17 @@ export function editPositions(
       // Rows the edit left alone or changed in place keep their own lock; imported or
       // added ones take their ticker's.
       const kept = new Map<string, number>();
-      for (const p of old) kept.set(JSON.stringify(p), (kept.get(JSON.stringify(p)) ?? 0) + 1);
+      const rowKey = (p: Position) => JSON.stringify({ ...p, editedAt: undefined });
+      for (const p of old) kept.set(rowKey(p), (kept.get(rowKey(p)) ?? 0) + 1);
       const isKept = (p: Position) => {
-        const n = kept.get(JSON.stringify(p)) ?? 0;
-        if (n > 0) kept.set(JSON.stringify(p), n - 1);
+        const n = kept.get(rowKey(p)) ?? 0;
+        if (n > 0) kept.set(rowKey(p), n - 1);
         return n > 0 || p.edited === true;
       };
       const locks = new Map([...overrideLocks(state.linkedPositionOverrides, id), ...rowLocks(old)]);
       for (const p of next) {
         const locked = isKept(p) ? p.locked : p.locked ?? locks.get(lockKey(id, p.ticker));
-        positions.push({ ...p, lastUpdatedAt: at, ...(locked === undefined ? {} : { locked }) });
+        positions.push({ ...p, lastUpdatedAt: at, editedAt: now, ...(locked === undefined ? {} : { locked }) });
         // The row is the lock's record now.
         setOverride(overrides, id, p.ticker, null);
       }
