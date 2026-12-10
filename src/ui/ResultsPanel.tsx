@@ -7,14 +7,14 @@
 //   • Tabular/mono figures throughout
 //   • indigo UI chrome → brand blue
 
-import { useState, useRef, useEffect } from 'react';
+import { Fragment, useState, useRef, useEffect } from 'react';
 import type { Account, AssetClass, Flag, RebalanceResult, ResolvedTrade } from '../engine/types';
 import { ALL_ASSET_CLASSES } from '../engine/types';
 import { withdrawalPriorityOf, isWithdrawalEligible } from '../engine/rebalance';
 import { isTaxableSale } from '../engine/taxableSale';
 import { isChildClass, isParentClass, childrenOf } from '../engine/hierarchy';
 import {
-  AC_COLOR, AC_LABEL, AC_SHORT_LABEL, ACCT_TYPE_LABEL, fmtUsd, fmtUsdCompact, fmtPct, fmtDelta, fmtChoices,
+  AC_COLOR, AC_LABEL, AC_SHORT_LABEL, ACCT_TYPE_LABEL, fmtUsd, fmtUsdCompact, fmtPct, fmtDelta, choiceParts,
   FAMILY_COLOR, FAMILY_LABEL, rollupFamilies, activeFamilies,
 } from './fmt';
 import { PieChart } from './PieChart';
@@ -433,7 +433,16 @@ function TradeRow({ trade }: { trade: ResolvedTrade }) {
               ? `No single holding here covers this sale, so it takes two or more of these, in any mix that adds up to the amount. Your strategy sets a target for ${AC_LABEL[trade.assetClass]} as a whole; set targets for its sub-classes to get one holding per trade.`
               : `Your strategy sets a target for ${AC_LABEL[trade.assetClass]} as a whole, so any one of these holdings works. Set targets for its sub-classes to get one holding per trade.`}
           >
-            <span className="font-mono font-semibold text-[12.5px] text-gray-800">{fmtChoices(choices, trade.candidateMode)}</span>
+            <span className="font-mono font-semibold text-[12.5px] text-gray-800">
+              {choiceParts(choices, trade.candidateMode).map((part, i) => (
+                <Fragment key={i}>
+                  {i > 0 && ' '}
+                  {part.joiner
+                    ? <span className="font-sans font-normal text-[11.5px] text-gray-400">{part.text}</span>
+                    : part.text}
+                </Fragment>
+              ))}
+            </span>
             <span className="text-[11.5px] text-gray-400 truncate">{AC_LABEL[trade.assetClass]}</span>
           </div>
         ) : (
