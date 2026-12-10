@@ -18,7 +18,11 @@ describe('placementTargetsOf (#419)', () => {
   it('adds taxable as the last home of a stock class', () => {
     expect(placementTargetsOf(DEFAULT_STRATEGY, 'US_LARGE_CAP')).toEqual(['TAX_FREE', 'TAX_DEFERRED', 'TAXABLE']);
     expect(placementTargetsOf(DEFAULT_STRATEGY, 'EMERGING_INTL')).toEqual(['TAX_FREE', 'TAX_DEFERRED', 'TAXABLE']);
-    expect(placementTargetsOf(withPlacement({ DEVELOPED_EUROPE: ['TAX_FREE'] }), 'DEVELOPED_EUROPE')).toEqual(['TAX_FREE', 'TAXABLE']);
+  });
+
+  it('puts any other sheltered account ahead of taxable when the list does not cover them', () => {
+    expect(placementTargetsOf(withPlacement({ DEVELOPED_EUROPE: ['TAX_FREE'] }), 'DEVELOPED_EUROPE')).toEqual(['TAX_FREE', 'TAX_ADVANTAGED', 'TAXABLE']);
+    expect(placementTargetsOf(withPlacement({ US_MID_CAP: ['TAX_ADVANTAGED'] }), 'US_MID_CAP')).toEqual(['TAX_ADVANTAGED', 'TAXABLE']);
   });
 
   it('leaves a stock list that already names taxable as it is', () => {
@@ -34,6 +38,28 @@ describe('placementTargetsOf (#419)', () => {
 
   it('keeps "no preference" empty', () => {
     expect(placementTargetsOf(withPlacement({ US_LARGE_CAP: [] }), 'US_LARGE_CAP')).toEqual([]);
+  });
+});
+
+describe('stocks that overflow their choices go to sheltered room before taxable (#419)', () => {
+  const targets = Object.fromEntries(Object.keys(DEFAULT_STRATEGY.targets).map(k => [k, 0])) as Strategy['targets'];
+  const plan = (accts: [string, string, number][]) => {
+    const strategy = {
+      ...DEFAULT_STRATEGY, targets: { ...targets, US_LARGE_CAP: 0.6, CASH: 0.4 }, toleranceAbs: 0, minTradeUsd: 0,
+      placement: { ...DEFAULT_STRATEGY.placement, US_LARGE_CAP: ['TAX_DEFERRED'], CASH: [] },
+    } as unknown as Strategy;
+    const accounts = accts.map(([id, type, newCash]) => ({ id, name: id, institution: 'Sample', type, newCash })) as Account[];
+    return rebalance(accounts, [], strategy).trades.filter(t => t.deltaUsd !== 0).map(t => `${t.accountId}:${t.assetClass}:${Math.round(t.deltaUsd)}`).sort();
+  };
+
+  it('a class listing only tax-deferred overflows into the Roth, not taxable', () => {
+    expect(plan([['ira', 'TRADITIONAL_IRA', 20_000], ['roth', 'ROTH_IRA', 40_000], ['tax', 'TAXABLE', 40_000]]))
+      .toEqual(['ira:US_LARGE_CAP:20000', 'roth:US_LARGE_CAP:40000', 'tax:CASH:40000']);
+  });
+
+  it('with a small taxable account the rest lands wherever there is room', () => {
+    expect(plan([['ira', 'TRADITIONAL_IRA', 20_000], ['tax', 'TAXABLE', 5_000], ['edu', 'FIVE_TWO_NINE', 75_000]]))
+      .toEqual(['edu:CASH:40000', 'edu:US_LARGE_CAP:35000', 'ira:US_LARGE_CAP:20000', 'tax:US_LARGE_CAP:5000']);
   });
 });
 

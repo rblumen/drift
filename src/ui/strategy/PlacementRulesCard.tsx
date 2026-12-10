@@ -192,7 +192,7 @@ export function PlacementRulesCard({ strategy, setStrategy, accounts, heldOrTarg
           <>
       <div className="px-4 pt-3 flex items-center justify-between gap-3">
         <p className="text-xs text-muted-1 max-w-xl">
-          Preferred account home for each asset class. The engine fills the 1st choice first, then the 2nd. Stocks that fit in neither go to taxable accounts. Tax-Advantaged can be left broad or drilled into Tax-Deferred (Traditional/401k) vs Tax-Free (Roth/HSA).
+          Preferred account home for each asset class. The engine fills the 1st choice first, then the 2nd. Stocks that fit in neither go wherever there is room: other tax-advantaged accounts first, then taxable. Tax-Advantaged can be left broad or drilled into Tax-Deferred (Traditional/401k) vs Tax-Free (Roth/HSA).
         </p>
         <button
           type="button"

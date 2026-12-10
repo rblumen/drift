@@ -26,22 +26,26 @@ const isEquity = (ac: AssetClass): boolean => {
 
 /**
  * The ordered homes placement uses for a class: the strategy's list (at most two
- * choices, #419), plus the taxable bucket as the last home for a stock class
- * that doesn't already list it.
+ * choices, #419), then, for a stock class, the homes every stock class has
+ * whether or not they are listed: any other tax-advantaged account, then taxable.
  *
- * Stocks that don't fit their tax-advantaged choices belong in taxable. Making
- * that part of the list, not a later spill, matters for ordering: a stock class
- * then counts as more flexible than a class with only tax-advantaged homes
- * (alternatives, REITs, taxable bonds), so those are placed first and get the
- * sheltered room, and the stock class claims taxable room in the first round
- * (#302, #319). Before #419 the defaults spelled this out as a third choice.
+ * Stocks that don't fit their listed choices go wherever there is room, sheltered
+ * room first. Making that part of the list, not a later spill, matters for
+ * ordering: a stock class then counts as more flexible than a class with only
+ * tax-advantaged homes (alternatives, REITs, taxable bonds), so those are placed
+ * first and get the sheltered room, and the stock class claims its room in the
+ * first round (#302, #319). Before #419 the defaults spelled this out as a third
+ * choice. Anything still unplaced after these spills into any account with room.
  *
- * An empty list ("no preference") stays empty.
+ * A list that names taxable is used as written: the user has said where taxable
+ * ranks. An empty list ("no preference") stays empty.
  */
 export function placementTargetsOf(strategy: Strategy, ac: AssetClass): PlacementTarget[] {
   const listed = strategy.placement[ac] ?? ['TAX_ADVANTAGED', 'TAXABLE'];
   if (listed.length === 0 || !isEquity(ac) || listed.includes('TAXABLE')) return listed;
-  return [...listed, 'TAXABLE'];
+  const sheltered = listed.includes('TAX_ADVANTAGED')
+    || (listed.includes('TAX_FREE') && listed.includes('TAX_DEFERRED'));
+  return sheltered ? [...listed, 'TAXABLE'] : [...listed, 'TAX_ADVANTAGED', 'TAXABLE'];
 }
 
 const isFixedIncome = (ac: AssetClass): boolean =>
