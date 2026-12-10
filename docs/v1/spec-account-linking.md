@@ -90,7 +90,7 @@ docs, the UI, and the schema:
 | D15 | Budget ceiling | **Alpha:** up to **$20/mo** (domain, plus room for a paid tier if a free one pauses or limits). **Beta:** confirmed at Gate 2; expect about **$50–65/mo** (Supabase Pro $25, Vercel Pro $20 because Hobby is for non-commercial use, postal address $5–15), with no aggregator cost because linking stays on the Personal key. **Premium:** set at Gate 3, where the paid aggregator plan (SnapTrade from $100/mo, or Plaid usage) is the main line item |
 | D16 | Households | Access is granted per **household** (owner / editor / viewer). A Drift user can belong to several households. A hard privacy boundary means a separate household under the same Drift user. Mine/hers/joint is a label, never an access boundary. Requirements: `spec-households.md` |
 | D17 | Supabase keys & tokens | Use the **new API keys** (`sb_publishable_…` in the browser, `sb_secret_…` on the server) and **asymmetric JWT signing keys** from day one. The legacy `anon`/`service_role` keys are being retired and can't be rotated. Functions verify access tokens locally against the project's JWKS (`jose`) |
-| D18 | Least privilege on the server | Functions act **as the user** (a Supabase client carrying the caller's token, so RLS applies). The secret key is used only for **writing synced brokerage rows** (D7), `snaptrade_users`, `waitlist`, rate limits, profile deletion, and the alert cron (§5.13), which has no user token. Synced rows come from a third party, so users can read theirs but never write them. That use is kept narrow: one server file may use the key for it, only to call four functions that check row ownership themselves (the three brokerage writes, and `finish_sync`, which ends the user's sync run), with the user ID from the verified token and never from a request body |
+| D18 | Least privilege on the server | Functions act **as the user** (a Supabase client carrying the caller's token, so RLS applies). The secret key is used only for **writing synced brokerage rows** (D7), `snaptrade_users`, `waitlist`, rate limits, profile deletion, the alert cron (§5.13), which has no user token, and the drift snapshot a manual sync writes (§5.14). Synced rows come from a third party, so users can read theirs but never write them. That use is kept narrow: one server file may use the key for it, only to call four functions that check row ownership themselves (the three brokerage writes, and `finish_sync`, which ends the user's sync run), with the user ID from the verified token and never from a request body |
 | D19 | Environments | Two Supabase projects: **staging** (local dev and Vercel preview deploys) and **production** (production deploys only). Preview URLs are allowed as auth redirects in staging only. Real brokerage data only in production |
 | D20 | Second aggregator | **Plaid Investments** is the named alternative adapter. M0 removed the coverage trigger, but Plaid's pay-as-you-go pricing (no monthly minimum, billed per linked login; unverified until a spike) may beat SnapTrade's $100/mo floor at small scale; compared at Gate 3 (D24, §10). The pure-adapter design (§6.1) keeps a switch, or running both, to a new adapter plus server routes. Accounts no aggregator covers stay on CSV. A Dec 2026 review (§10) ruled out going without an aggregator (only Schwab offers a direct API to third-party apps) and the other aggregators (sales-led or dearer), so the choice stays SnapTrade or Plaid |
 | D21 | Error monitoring | **Sentry for `api/` only**, with `sendDefaultPii: false`, no request or response bodies, and a `beforeSend` that keeps only route, status, error type, and stack. No client-side SDK in the beta |
@@ -879,8 +879,11 @@ drift history (§5.14), not just today's state.
   Only episodes the alert still remembers are marked (open ones, and closed
   ones still inside the rule's window): no log of past emails is kept
   (decided 2026-12-10, #431).
-- **Not built yet:** the manual-sync snapshot. Today only the cron writes
-  rows.
+- **Manual sync:** a sync the user starts (not the automatic one on open)
+  writes the day's row for each of their portfolios, source `sync`, when it
+  left the stored holdings current: the same test the cron uses. Not on
+  weekends. It is best effort: a failure never changes the sync's answer.
+  The row is server-written, for the verified caller's user ID (D18).
 - **Use:** see which classes keep drifting and in which direction, and tune
   bands or alert rules against real history. The alert rules read the same
   rows.

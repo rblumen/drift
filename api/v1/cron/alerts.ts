@@ -27,10 +27,7 @@
 //            | 200 { ok, skipped } | 401 cron_unauthorized | 503 db_unavailable.
 
 import { evaluateAlert, markEmailed, ruleFor } from '../../../src/alerts/evaluate.js';
-import { portfolioSnapshot } from '../../../src/alerts/portfolioDrift.js';
 import { snapshotDate } from '../../../src/alerts/snapshot.js';
-import { syncTimes } from '../../../src/ingest/compose.js';
-import { appStateSchema, type AppState } from '../../../src/ingest/schema.js';
 import { alertStore, type AlertRow, type AlertStore } from '../../_lib/alertStore.js';
 import { bearerToken } from '../../_lib/auth.js';
 import { brokerageWriter, type BrokerageWriter } from '../../_lib/brokerageWriter.js';
@@ -38,6 +35,7 @@ import { isCronRequest } from '../../_lib/cronAuth.js';
 import { sendAlertEmail, type AlertEmailKind } from '../../_lib/email.js';
 import { env } from '../../_lib/env.js';
 import { HttpError } from '../../_lib/errors.js';
+import { CURRENT_ENOUGH, isWeekend, parsePortfolios, writeSnapshots } from '../../_lib/snapshots.js';
 import { handler, json, type RequestContext } from '../../_lib/handler.js';
 import { createSnapTradeApi, snaptradeMode, type SnapTradeApi, type SnapTradeMode } from '../../_lib/snaptrade.js';
 import { performSync } from '../snaptrade/sync.js';
@@ -65,17 +63,11 @@ export type CronSync = 'off' | 'busy' | 'ok' | 'partial' | 'error';
  *  connection SnapTrade hasn't finished deleting. Anything else (a login that
  *  needs re-authentication, an account not read, the time budget) means some
  *  holdings may be stale, and the day is not recorded. */
-const CURRENT_ENOUGH: ReadonlySet<string | null> = new Set([null, 'positions_skipped', 'stale_data', 'removal_pending']);
 
 /** The "couldn't finish" email goes out at most this often per alert (§5.13). */
 export const FAILURE_EMAIL_EVERY_MS = 7 * 86_400_000;
 /** The most snapshots one evaluation reads (the table's own cap on a window). */
 const MAX_WINDOW = 366;
-
-function isWeekend(date: string): boolean {
-  const day = new Date(`${date}T00:00:00Z`).getUTCDay();
-  return day === 0 || day === 6;
-}
 
 /** The largest window any of the alert's rules can ask for. */
 function windowFor(alert: AlertRow): number {
@@ -105,10 +97,7 @@ export function createAlertCronHandler(deps: AlertCronDeps) {
     const store = deps.store(ownerId);
 
     const [stored, alerts] = await Promise.all([store.portfolios(), store.alerts()]);
-    const portfolios = stored.map(p => {
-      const parsed = appStateSchema.safeParse(p.state);
-      return { id: p.id, state: parsed.success ? (parsed.data as AppState) : null };
-    });
+    const portfolios = parsePortfolios(stored);
 
     // ── 1. Sync ────────────────────────────────────────────────────────────
     let sync: CronSync = 'off';
@@ -147,34 +136,10 @@ export function createAlertCronHandler(deps: AlertCronDeps) {
     }
 
     // ── 2. Snapshots ───────────────────────────────────────────────────────
-    type Outcome = 'written' | 'empty' | 'failed';
-    const outcomes = new Map<string, Outcome>();
-    let errors = 0;
-    for (const p of portfolios) {
-      try {
-        if (p.state === null) throw new HttpError(500, 'state_invalid');
-        const linked = await store.linked(p.id);
-        const hasLinked = linked.accounts.some(a => a.accountId !== null);
-        if (hasLinked && syncFailed) {
-          outcomes.set(p.id, 'failed');
-          continue;
-        }
-        const body = portfolioSnapshot(p.state, linked.holdings, syncTimes(linked.accounts));
-        if (body === null) {
-          outcomes.set(p.id, 'empty');
-          continue;
-        }
-        await store.writeSnapshot(p.id, {
-          date, takenAt, classes: body.classes, inBand: body.inBand, engineSha: deps.sha(),
-        });
-        outcomes.set(p.id, 'written');
-      } catch {
-        // One portfolio's failure doesn't stop the others. No detail is kept:
-        // an engine or parse error could quote holdings.
-        outcomes.set(p.id, 'failed');
-        errors++;
-      }
-    }
+    const { outcomes, errors: snapshotErrors } = await writeSnapshots(store, portfolios, {
+      date, takenAt, sha: deps.sha(), source: 'cron', syncFailed,
+    });
+    let errors = snapshotErrors;
 
     // ── 3. Alerts ──────────────────────────────────────────────────────────
     let emailAddress: string | null | undefined;

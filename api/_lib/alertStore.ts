@@ -60,6 +60,8 @@ export interface SnapshotRow {
   classes: SnapshotClasses;
   inBand: boolean;
   engineSha: string;
+  /** `cron` (the daily check) or `sync` (a manual sync). */
+  source: 'cron' | 'sync';
 }
 
 export interface AlertStore {
@@ -250,7 +252,7 @@ export function alertStore(ownerId: string): AlertStore {
         portfolio_id: portfolioId,
         snapshot_date: row.date,
         taken_at: row.takenAt,
-        source: 'cron',
+        source: row.source,
         classes: row.classes,
         in_band: row.inBand,
         engine_sha: row.engineSha,
