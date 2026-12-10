@@ -1,0 +1,73 @@
+{
+  "name": "issue-399-parent-sell-after-pie",
+  "description": "Regression #399: a Roth holds 65,000 large cap, 20,000 in a crypto fund and 15,000 in a metals fund, and targets 90% large cap / 10% Alternatives. The sell of 25,000 Alternatives (\"IBIT or GLD\") is made at the parent level, so the after-trades breakdown must show 10,000 Alternatives as one slice instead of the untouched crypto and metals slices, and still total the 100,000 account",
+  "principle": 3,
+  "accounts": [
+    {
+      "id": "roth",
+      "name": "Roth IRA",
+      "institution": "Schwab",
+      "type": "ROTH_IRA"
+    }
+  ],
+  "holdings": [
+    {
+      "accountId": "roth",
+      "ticker": "VOO",
+      "marketValue": 65000
+    },
+    {
+      "accountId": "roth",
+      "ticker": "IBIT",
+      "marketValue": 20000
+    },
+    {
+      "accountId": "roth",
+      "ticker": "GLD",
+      "marketValue": 15000
+    }
+  ],
+  "strategy": {
+    "targets": {
+      "US_TOTAL_MARKET": 0.0,
+      "US_LARGE_CAP": 0.9,
+      "DEVELOPED_INTL": 0.0,
+      "EMERGING_INTL": 0.0,
+      "FIXED_INCOME": 0.0,
+      "ALTERNATIVES": 0.1,
+      "CASH": 0.0
+    },
+    "placement": {},
+    "toleranceAbs": 0.01,
+    "toleranceRel": 0,
+    "rebalanceTargetFraction": 1,
+    "minTradeUsd": 250
+  },
+  "expected": {
+    "resolvedTrades": [
+      {
+        "accountId": "roth",
+        "ticker": null,
+        "assetClass": "ALTERNATIVES",
+        "deltaUsd": -25000
+      },
+      {
+        "accountId": "roth",
+        "ticker": "VOO",
+        "deltaUsd": 25000
+      }
+    ],
+    "nativeByAccount": {
+      "roth": { "US_LARGE_CAP": 65000, "CRYPTO": 20000, "PRECIOUS_METALS": 15000, "ALTERNATIVES": 0 }
+    },
+    "projectedNativeByAccount": {
+      "roth": { "US_LARGE_CAP": 90000, "CRYPTO": 0, "PRECIOUS_METALS": 0, "ALTERNATIVES": 10000 }
+    },
+    "accountValueByAccount": { "roth": 100000 },
+    "absentFlags": [
+      {
+        "kind": "ENGINE_CHECK_FAILED"
+      }
+    ]
+  }
+}

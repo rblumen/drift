@@ -30,9 +30,21 @@ describe('ClassifyPanel target-date suggestions (#331)', () => {
     expect(el.textContent).toContain('Target-date fund · estimated');
     expect(el.textContent).not.toContain('known blend');
 
-    const link = [...el.querySelectorAll('button')].find(b => b.textContent === 'Use estimated decomposition')!;
+    const link = [...el.querySelectorAll('button')].find(b => b.textContent === 'Edit the mix')!;
     await act(async () => { link.click(); });
     expect(el.textContent).toContain("Verify on the fund's fact sheet page.");
+  });
+
+  it('accepts the estimate in one step and shows the mix beforehand (#396)', async () => {
+    const saved: Record<string, FundDecomposition>[] = [];
+    const el = await mount(panel([{ accountId: 'a1', ticker: 'VFORX', marketValue: 10_000 }], {}, d => saved.push(d)));
+    expect(el.textContent).not.toContain('Use estimated decomposition');
+    expect(el.textContent).toMatch(/\d+%/);
+    const accept = [...el.querySelectorAll('button')].find(b => b.textContent === 'Accept the estimate')!;
+    await act(async () => { accept.click(); });
+    expect(saved).toHaveLength(1);
+    expect(Object.keys(saved[0].VFORX).length).toBeGreaterThan(1);
+    expect(el.textContent).not.toContain('Apply decomposition');
   });
 
   it('labels a fund matched by description the same way', async () => {

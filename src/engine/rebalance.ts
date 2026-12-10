@@ -817,7 +817,19 @@ export function rebalance(
     nominalProjectedWeights = nominalHouseholdValue > 0
       ? Object.fromEntries(ALL_ASSET_CLASSES.map(ac => [ac, projVal[ac] / nominalHouseholdValue])) as ClassValues
       : zeroByClass();
-    taCurrentWeights = currentWeights; // engine ran in TA → these are TA weights
+    // The engine ran in TA, so these are TA weights. Like the nominal weights
+    // (surfaceIdleCash), they report idle and deposited cash under CASH, at the
+    // after-tax value the engine gave it: the account's contribution factor, as in
+    // buildTaxAdjustContext. Without it the weights fall short of 1 by the cash,
+    // which the TA householdValue already counts (#382).
+    let taCash = 0;
+    for (const a of originalAccounts) {
+      const cash = Math.max(0, idleCashByAccount[a.id] ?? 0) + Math.max(0, depositByAccount[a.id] ?? 0);
+      taCash += cash * (taCtx?.contribTaf[a.id] ?? 1);
+    }
+    taCurrentWeights = taCash > EPSILON && householdValue > 0
+      ? { ...currentWeights, CASH: currentWeights.CASH + taCash / householdValue }
+      : currentWeights;
   } else {
     const projVal = { ...currentValue };
     for (const t of trades) projVal[t.assetClass] += t.deltaUsd;
