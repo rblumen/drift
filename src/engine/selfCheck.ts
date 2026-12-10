@@ -1,5 +1,5 @@
-import type { Flag, Trade, ClassValues } from './types';
-import { ALL_ASSET_CLASSES } from './types';
+import type { Flag, Trade, ClassValues } from './types.js';
+import { ALL_ASSET_CLASSES } from './types.js';
 
 /**
  * End-of-run self-checks (issue #297).

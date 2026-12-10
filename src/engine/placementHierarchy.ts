@@ -1,4 +1,4 @@
-import type { Account, AccountPlacementTarget, AccountType, PlacementBucket, PlacementTarget } from './types';
+import type { Account, AccountPlacementTarget, AccountType, PlacementBucket, PlacementTarget } from './types.js';
 
 const ACCOUNT_TARGET_PREFIX = 'account:';
 

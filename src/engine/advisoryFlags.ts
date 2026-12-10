@@ -1,7 +1,7 @@
-import type { Account, Position, AssetClass, Flag, FundDecomposition, Trade } from './types';
-import type { ClassifyFn } from './classify';
-import { taxableClassSaleIsKnownGain } from './taxAdjust';
-import { isTaxableSale } from './taxableSale';
+import type { Account, Position, AssetClass, Flag, FundDecomposition, Trade } from './types.js';
+import type { ClassifyFn } from './classify.js';
+import { taxableClassSaleIsKnownGain } from './taxAdjust.js';
+import { isTaxableSale } from './taxableSale.js';
 
 /**
  * Advisory-flag derivation (extracted, #128).

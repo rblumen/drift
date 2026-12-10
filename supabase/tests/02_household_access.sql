@@ -707,6 +707,40 @@ select throws_ok(
 );
 
 -- ---------------------------------------------------------------------------
+-- The alert cron's run (M6c; 20261210120000_alert_cron.sql)
+-- ---------------------------------------------------------------------------
+select throws_ok(
+  $$ select tests.exec_as('sam', $q$select public.begin_cron_sync('a0000000-0000-4000-8000-000000000002')$q$) $$,
+  '42501', null,
+  'a signed-in user cannot start a cron run, not even for themselves (server only)'
+);
+select throws_ok(
+  $$ select tests.exec_as('service', $q$select public.begin_cron_sync(null)$q$) $$,
+  '42501', 'forbidden',
+  'begin_cron_sync needs a user'
+);
+insert into runs select 'cron', tests.eval_as('service', $$select public.begin_cron_sync('a0000000-0000-4000-8000-000000000002')$$)::jsonb;
+insert into runs select 'cron_again', tests.eval_as('service', $$select public.begin_cron_sync('a0000000-0000-4000-8000-000000000002')$$)::jsonb;
+select is((select (result ->> 'is_new')::boolean from runs where n = 'cron'), true, 'begin_cron_sync starts a run');
+select results_eq(
+  $$ select user_id, trigger, status, portfolio_id from public.sync_runs
+     where id = (select (result ->> 'run_id')::bigint from runs where n = 'cron') $$,
+  $$ values ('a0000000-0000-4000-8000-000000000002'::uuid, 'cron'::text, 'running'::text, null::uuid) $$,
+  '... for that user, marked cron, with a lease'
+);
+select is((select (result ->> 'is_new')::boolean from runs where n = 'cron_again'), false,
+  'a second begin_cron_sync returns the running run');
+select is(tests.eval_as('sam', $$select (public.begin_sync('manual') ->> 'is_new')$$), 'false',
+  'the user''s own sync sees the cron''s run as in progress (one lease per user)');
+select lives_ok(
+  format($$ select tests.exec_as('service', 'select public.finish_sync(''a0000000-0000-4000-8000-000000000002'', %s, ''ok'', 1, 4)') $$,
+         (select result ->> 'run_id' from runs where n = 'cron')),
+  'the server finishes the cron run'
+);
+select is(tests.can('alex', $$update public.alert_checks set last_failure_notified_at = now()$$), '42501',
+  'a user cannot write when the failure email last went out');
+
+-- ---------------------------------------------------------------------------
 -- Owner labels
 -- ---------------------------------------------------------------------------
 select throws_ok(

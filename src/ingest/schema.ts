@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { AssetClass, Position, Account, Strategy, FundDecomposition } from '../engine/types';
+import type { AssetClass, Position, Account, Strategy, FundDecomposition } from '../engine/types.js';
 import { ALL_ASSET_CLASSES } from '../engine/types.js';
 import { CLASS_HIERARCHY, splitMixedParentTargets, normalizeDecompositions } from '../engine/hierarchy.js';
 import { DEFAULT_PLACEMENT, MAX_PLACEMENT_CHOICES } from '../engine/strategy.js';

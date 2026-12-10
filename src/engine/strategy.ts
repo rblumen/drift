@@ -9,7 +9,7 @@
 // funds (IBIT, GLD, etc.) will see the children surface automatically via the
 // visibility rule in StrategyPanel.
 
-import type { AssetClass, PlacementTarget, Strategy } from './types';
+import type { AssetClass, PlacementTarget, Strategy } from './types.js';
 
 // Single source of truth for asset-location defaults (issues #89, #119). The ingest
 // schema (src/ingest/schema.ts) backfills old saves from this same object, so the

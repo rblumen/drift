@@ -1,7 +1,7 @@
-import type { AssetClass, FundDecomposition, Position, ResolvedTrade, Trade } from './types';
-import type { ClassifyFn } from './classify';
-import { classGroup, PARENT_CLASS, isChildClass, synthesizeImplicitDecompositions, normalizeDecompositions } from './hierarchy';
-import { decompositionFor } from './utils';
+import type { AssetClass, FundDecomposition, Position, ResolvedTrade, Trade } from './types.js';
+import type { ClassifyFn } from './classify.js';
+import { classGroup, PARENT_CLASS, isChildClass, synthesizeImplicitDecompositions, normalizeDecompositions } from './hierarchy.js';
+import { decompositionFor } from './utils.js';
 
 /** Below this a dollar amount is rounding noise, not an order. */
 const DUST_USD = 0.005;

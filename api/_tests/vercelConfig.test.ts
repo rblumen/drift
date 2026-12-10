@@ -34,7 +34,12 @@ describe('vercel.json', () => {
     expect(header('Referrer-Policy')).toBe('no-referrer');
     expect(header('Permissions-Policy')).toBe('camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
     expect(cfg.rewrites).toEqual([{ source: '/((?!api/).*)', destination: '/index.html' }]);
-    expect(cfg.crons).toEqual([{ path: '/api/v1/health', schedule: '0 9 * * *' }]);
+    expect(cfg.crons).toEqual([
+      { path: '/api/v1/health', schedule: '0 9 * * *' },
+      // Weekdays at 22:00 UTC: after the US market close all year (5 pm EST, 6 pm EDT),
+      // and once a day, which is all the Hobby plan allows.
+      { path: '/api/v1/cron/alerts', schedule: '0 22 * * 1-5' },
+    ]);
     expect(cfg.regions).toEqual(['iad1']);
     expect(cfg.build.env).toEqual({ VITE_GIT_SHA: '$VERCEL_GIT_COMMIT_SHA' });
   });

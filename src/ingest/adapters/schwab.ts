@@ -26,7 +26,7 @@ const SCHWAB_COLUMNS = {
 
 // Schwab reports swept free cash on a "Cash & Cash Investments" row whose Symbol
 // column is that label rather than a tradable ticker. Re-label it to SCHWAB_CASH
-// (mapped to the CASH asset class in assetclass-map.json) so the balance is
+// (mapped to the CASH asset class in assetclass-map.ts) so the balance is
 // captured instead of dropped (#54).
 const SCHWAB_CASH = { label: 'Cash & Cash Investments', ticker: 'SCHWAB_CASH' } as const;
 

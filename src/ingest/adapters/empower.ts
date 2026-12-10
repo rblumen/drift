@@ -112,7 +112,7 @@ type SupportedEmpowerClass =
   | 'ALTERNATIVES'
   | 'CASH';
 
-// Synthetic tickers that map to an AssetClass in assetclass-map.json.
+// Synthetic tickers that map to an AssetClass in assetclass-map.ts.
 // Used only by parseEmpowerTotals when real fund tickers are unavailable.
 export const EMPOWER_TICKER: Record<SupportedEmpowerClass, string> = {
   US_TOTAL_MARKET: 'EMPOWER_US',

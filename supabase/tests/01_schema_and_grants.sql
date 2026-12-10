@@ -200,8 +200,8 @@ select set_eq(
   $$ select fn from function_privs where role = 'service_role' $$,
   array['public.health_ping', 'public.check_rate_limit', 'public.prune_rate_limits',
         'public.upsert_brokerage_data', 'public.replace_holdings', 'public.delete_brokerage_login',
-        'public.finish_sync'],
-  'service_role can execute only health_ping, the rate-limit functions, the brokerage writes and finish_sync'
+        'public.finish_sync', 'public.begin_cron_sync'],
+  'service_role can execute only health_ping, the rate-limit functions, the brokerage writes, finish_sync and begin_cron_sync'
 );
 
 -- ---------------------------------------------------------------------------

@@ -1,8 +1,8 @@
-import type { Account, AssetClass, PlacementBucket, PlacementTarget, Strategy, Flag, SpilloverOccupant, ClassValues, ValuesByAccount } from './types';
-import { ALL_ASSET_CLASSES } from './types';
-import { accountBucket, accountSatisfiesPlacement, accountSatisfiesTarget, isTaxableAccount, targetTaxTreatment } from './placementHierarchy';
-import { PARENT_CLASS } from './hierarchy';
-import { EPSILON, zeroByClass } from './utils';
+import type { Account, AssetClass, PlacementBucket, PlacementTarget, Strategy, Flag, SpilloverOccupant, ClassValues, ValuesByAccount } from './types.js';
+import { ALL_ASSET_CLASSES } from './types.js';
+import { accountBucket, accountSatisfiesPlacement, accountSatisfiesTarget, isTaxableAccount, targetTaxTreatment } from './placementHierarchy.js';
+import { PARENT_CLASS } from './hierarchy.js';
+import { EPSILON, zeroByClass } from './utils.js';
 
 // Tiebreaker for classes with equal placement constraint counts.
 // Primary sort is strategy.placement[ac].length ascending; this array resolves ties.

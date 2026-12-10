@@ -102,7 +102,7 @@ src/
 ├── store.test.ts
 ├── App.tsx
 └── data/
-    ├── assetclass-map.json      # seed ticker → AssetClass (committed; no real data)
+    ├── assetclass-map.ts        # seed ticker → AssetClass (committed; no real data)
     ├── targetDateFunds.ts       # TDF-specific detection (glide-path estimates for blended-fund decomposition)
     ├── sample-portfolio.json    # synthetic fixture for demo mode (?demo URL param)
     └── fixtures/                # synthetic CSV exports (schwab, fidelity, empower, vanguard, etrade, merrill samples)

@@ -12,8 +12,8 @@
 //
 // Never returns secrets or user data, and never imports supabaseAdmin.
 
-import { createHash, timingSafeEqual } from 'node:crypto';
 import { bearerToken, verifyAccessToken, type AuthResult } from '../_lib/auth.js';
+import { sameSecret } from '../_lib/cronAuth.js';
 import { env } from '../_lib/env.js';
 import { HttpError } from '../_lib/errors.js';
 import { handler, json, type RequestContext } from '../_lib/handler.js';
@@ -50,13 +50,6 @@ export const defaultHealthDeps: HealthDeps = {
   driftEnv: () => env.driftEnv(),
   sha: () => env.gitShaShort(),
 };
-
-/** Constant-time comparison (hashing first equalises lengths). */
-function sameSecret(a: string, b: string): boolean {
-  const ha = createHash('sha256').update(a, 'utf8').digest();
-  const hb = createHash('sha256').update(b, 'utf8').digest();
-  return timingSafeEqual(ha, hb);
-}
 
 export function createHealthHandler(deps: HealthDeps) {
   return async (request: Request, ctx: RequestContext): Promise<Response> => {

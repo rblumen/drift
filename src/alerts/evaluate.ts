@@ -33,7 +33,7 @@ import type {
   Episodes,
   RuleSettings,
   SnapshotClass,
-} from './types';
+} from './types.js';
 
 const DIRECTIONS: readonly Direction[] = ['over', 'under'];
 const DAY_MS = 86_400_000;

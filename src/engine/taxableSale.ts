@@ -1,4 +1,4 @@
-import type { AssetClass } from './types';
+import type { AssetClass } from './types.js';
 
 /** A sell that carries capital-gains exposure: a reduction of a non-cash asset
  *  class held in a taxable account. Depleting a cash / money-market position

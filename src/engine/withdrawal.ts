@@ -1,7 +1,7 @@
-import type { Account, AccountType, Flag } from './types';
-import { isTaxableAccount } from './placementHierarchy';
-import { fillOrdered } from './cashfill';
-import { EPSILON } from './utils';
+import type { Account, AccountType, Flag } from './types.js';
+import { isTaxableAccount } from './placementHierarchy.js';
+import { fillOrdered } from './cashfill.js';
+import { EPSILON } from './utils.js';
 
 // Drawdown / withdrawal helpers (issue #14): which accounts fund a withdrawal,
 // in what order, and how much each one raises.

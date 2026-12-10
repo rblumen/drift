@@ -1,4 +1,10 @@
-{
+// Seed map: ticker → asset class. Committed; synthetic and public tickers only.
+//
+// A TypeScript module, not JSON, so server code can import the engine: plain
+// Node refuses a JSON import without an import attribute
+// (api/_tests/runtimeImports.test.ts).
+
+export const ASSET_CLASS_MAP: Record<string, string> = {
   "VTI":   "US_TOTAL_MARKET",
   "VTSAX": "US_TOTAL_MARKET",
   "FZROX": "US_TOTAL_MARKET",
@@ -135,4 +141,4 @@
   "SCHWAB_CASH":  "CASH",
   "ETRADE_CASH":  "CASH",
   "CASH:USD":     "CASH"
-}
+};
