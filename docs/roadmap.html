@@ -94,8 +94,20 @@
       "summary": "Account deletion, logged admin scripts, problem reports, Copy summary for AI, terms gate, privacy notice." },
     { "id": "M6b", "type": "milestone", "phase": "personal", "title": "Mobile web pass", "status": "planned",
       "summary": "Phone layouts for every screen, PWA manifest, phone-viewport smoke tests, real-device pass." },
-    { "id": "M6c", "type": "milestone", "phase": "personal", "title": "Drift history and alerts", "status": "planned",
-      "summary": "Daily snapshots, History chart, persistent-drift email alerts (pull-based)." },
+    { "id": "M6c", "type": "milestone", "phase": "personal", "title": "Drift history and alerts", "status": "active",
+      "summary": "Daily snapshots, History chart, persistent-drift email alerts (pull-based).",
+      "links": [{ "label": "#431", "url": "/issues/431" }],
+      "work": [
+        { "text": "Alert rules and snapshot builder (pure, tested)", "done": true },
+        { "text": "Daily cron: sync, snapshot, evaluate, neutral email", "done": false },
+        { "text": "A manual sync also writes the day's snapshot", "done": false },
+        { "text": "Alerts settings under Strategy; History chart on Results", "done": false }
+      ],
+      "exit": [
+        { "text": "Rule tests pass: spike, 3 of 5, re-arm", "done": true },
+        { "text": "After a week, History shows a line per class with its band", "done": false, "owner": "you" },
+        { "text": "With bands tightened, one email after the rule is met; loosened, it stays quiet", "done": false, "owner": "you" }
+      ] },
     { "id": "Alpha", "type": "test", "phase": "personal", "title": "Alpha test", "status": "planned",
       "summary": "You use hosted Drift as your daily tool for a few weeks on desktop and phone, reviewing sync runs, Sentry and costs weekly." },
     { "id": "Gate 1", "type": "gate", "phase": "personal", "title": "Alpha exit", "status": "planned",
@@ -116,6 +128,7 @@
       "summary": "Only if Gate 3 says go: pick the aggregator on real prices, Commercial mode, consent step, billing if paid." }
   ],
   "planChanges": [
+    { "date": "2026-12-10", "text": "M6c started (#431). Alert rule refined: after an episode closes, only later days count towards the next one, so a one-day dip back into band doesn't cause a repeat email." },
     { "date": "2026-12-09", "text": "Session length decided (D25, #392): the app signs out after 30 minutes with no input, after a warning; Supabase session limits (8 hours inactive, 30 days in total) back it up once the project is on the Pro plan." },
     { "date": "2026-12-08", "text": "Accounts and Positions are now one screen (five workflow steps, not six). Linking a brokerage sits in the same \"Add holdings\" menu as file import and manual entry, and importing or linking can create the account." },
     { "date": "2026-12-07", "text": "Code audit: security, engine and data-safety fixes merged. Spec changes: an owner deleting their account is warned and can transfer the household first (R8.4); sign-in needs a live session; maintainer reads go through a logged path (D22); a session ending clears this browser's copy of the account; an empty sync no longer removes manual rows." },

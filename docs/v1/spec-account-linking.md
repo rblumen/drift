@@ -375,7 +375,7 @@ writes only by the server. Deleted with the portfolio or the profile (§5.8).
 | `window_days` / `min_days` | `smallint` not null default 5 / 3 | The rule's N and M |
 | `class_overrides` | `jsonb` null | Per-class `rule` / `window_days` / `min_days`, e.g. a longer window for a volatile class. Schema now, UI later |
 | `enabled` | `boolean` not null default true | Pausing keeps the row |
-| `episodes` | `jsonb` not null default `{}` | Open episodes per class and direction, with the date each started and whether it was emailed |
+| `episodes` | `jsonb` not null default `{}` | Episodes keyed `<class>:<direction>`: `since` (the date it started), `emailed`, and `closedOn` once closed. A closed episode is kept until its close leaves the rule's window, then dropped |
 | `last_run_at` / `last_notified_at` | `timestamptz` null | |
 | `last_result` | `text` null | `in_band`, `drift`, `waiting` (out of band, rule not met yet), or `error`. No amounts or tickers |
 | `created_at` | `timestamptz` not null | |
@@ -817,9 +817,12 @@ drift history (§5.14), not just today's state.
   the rule waits. `class_overrides` can give a volatile class a longer window.
 - **Episodes, not repeats:** when a rule first fires for a class and
   direction, an episode opens and is emailed once (at once for `daily`, on
-  the next scheduled day otherwise). It closes when that class's latest
+  the next scheduled day otherwise; a scheduled day the run missed, such as a
+  weekend, is caught by the next run). It closes when that class's latest
   snapshot is back in band; only then can the same class and direction alert
-  again.
+  again. The next episode counts only the snapshots **after** that close, so a
+  class that dips into band for a day and comes back doesn't email again on
+  the strength of days already reported (decided 2026-12-10, #431).
 - **Who:** in alpha and beta, only the Personal-key owner
   (`SNAPTRADE_PERSONAL_OWNER`, §6.4); everyone else gets
   `403 alerts_unavailable` and no Alerts UI. Opening history and alerts to
@@ -833,7 +836,9 @@ drift history (§5.14), not just today's state.
   evaluates each enabled alert.
 - **The rule is a pure function,** `src/alerts/evaluate.ts`
   (`evaluateAlert(snapshots, settings, episodes)` → updated episodes and
-  whether to email). No I/O, unit-tested with synthetic sequences:
+  whether to email; the caller marks episodes as emailed only after the send
+  succeeds, so a failed send is retried). No I/O, unit-tested with synthetic
+  sequences:
   - a one-day spike doesn't fire;
   - 3 of 5 fires;
   - alternating directions don't fire;
