@@ -5,11 +5,11 @@ import { rollup } from './rollup';
 import { resolveTradeVehicles } from './resolve';
 import { nativeAllocationByAccount, projectedNativeAllocationByAccount } from './nativeAllocation';
 import { consolidateParentClasses, childrenOf, PARENT_CLASS, synthesizeImplicitDecompositions, normalizeDecompositions, blendWeightsOff, blendWeightSum } from './hierarchy';
-import { greedyPlace, redirectTaxableSells } from './placement';
+import { greedyPlace, redirectTaxableSells, unwindNeutralSwaps } from './placement';
 import { isTaxableAccount } from './placementHierarchy';
 import { fillOrdered } from './cashfill';
 import { deriveAdvisoryFlags } from './advisoryFlags';
-import { EPSILON, decompositionFor, effectiveTolerance, zeroByClass } from './utils';
+import { EPSILON, decompositionFor, effectiveTolerance, targetTolerance, zeroByClass } from './utils';
 import { checkAccountNets, checkDriftNotWorse } from './selfCheck';
 import {
   findMissingCostBasis,
@@ -658,40 +658,81 @@ export function rebalance(
     }
   }
 
+  // Steps 8–8.6 — turn a placement into trades.
+  //
   // Step 8 — Compute raw trades (before minTradeUsd filtering is balanced out).
-  //   delta = targetLocation[acct][ac] − unlockedCurrent[acct][ac]
-  //   After step 7.5, Σ_ac targetLocation[acct][ac] = freeCapacity[acct]
-  //                                                  = Σ_{OOT ac} unlockedCurrent[acct][ac] + newCash
+  //   delta = placed[acct][ac] − unlockedCurrent[acct][ac]
+  //   After step 7.5, Σ_ac placed[acct][ac] = freeCapacity[acct]
+  //                                           = Σ_{OOT ac} unlockedCurrent[acct][ac] + newCash
   //   so the pre-filter net delta per account equals newCash.
   //
-  //   However, minTradeUsd filtering can drop small trades on one side of the ledger
-  //   without dropping the matching trade on the other side, re-introducing a net imbalance.
-  //   Step 8.5 corrects this after filtering.
+  // Step 8.5 — Post-filter per-account balance correction. minTradeUsd filtering
+  //   can drop small trades on one side of the ledger without dropping the matching
+  //   trade on the other, re-introducing a net imbalance. Re-align each account's
+  //   net to its real newCash. See correctAccountNets (#126) for the algorithm.
+  //
+  // Step 8.6 — Trade-count minimization (backlog #16). See minimizeTrades.
+  const planTrades = (placed: ValuesByAccount): Trade[] => {
+    const planned: Trade[] = [];
+    for (const acct of nonLockedAccounts) {
+      const inTaxable = isTaxableAccount(acct);
+      for (const ac of ALL_ASSET_CLASSES) {
+        // In-band classes trade only as #252 buy-only top-ups (unlockedCurrent is 0
+        // for them, so the delta below can only be a buy).
+        if (withinTolerance.has(ac) && inBandBuys[ac] <= EPSILON) continue;
+        const current = unlockedCurrent[acct.id][ac];
+        const target  = placed[acct.id]?.[ac] ?? 0;
+        const delta   = target - current;
+        if (Math.abs(delta) < strategy.minTradeUsd) continue;
+        planned.push({ accountId: acct.id, assetClass: ac, deltaUsd: delta, inTaxableAccount: inTaxable });
+      }
+    }
+    correctAccountNets(planned, nonLockedAccounts, acct => acct.newCash ?? 0, strategy.minTradeUsd);
+    minimizeTrades(planned, currentValue, householdValue, strategy);
+    return planned;
+  };
 
-  const rawTrades = [];
-  for (const acct of nonLockedAccounts) {
-    const inTaxable = isTaxableAccount(acct);
-    for (const ac of ALL_ASSET_CLASSES) {
-      // In-band classes trade only as #252 buy-only top-ups (unlockedCurrent is 0
-      // for them, so the delta below can only be a buy).
-      if (withinTolerance.has(ac) && inBandBuys[ac] <= EPSILON) continue;
-      const current = unlockedCurrent[acct.id][ac];
-      const target  = targetLocation[acct.id]?.[ac] ?? 0;
-      const delta   = target - current;
-      if (Math.abs(delta) < strategy.minTradeUsd) continue;
-      rawTrades.push({ accountId: acct.id, assetClass: ac, deltaUsd: delta, inTaxableAccount: inTaxable });
+  // Step 7.8 — Unwind swaps that only move classes between accounts for no
+  // placement gain (#408, Goal 10). See unwindNeutralSwaps.
+  //
+  // The unwound plan has the same allocation, but steps 8–8.6 round and drop
+  // trades differently for a different trade list. Goal 10 is the lowest
+  // priority, so the unwound plan is used only when its trades are strictly
+  // fewer dollars AND no worse on what ranks above it: no class further outside
+  // its target band, and no more sold in taxable accounts.
+  let trades = planTrades(targetLocation);
+  {
+    const unwound: ValuesByAccount = {};
+    for (const id of Object.keys(targetLocation)) unwound[id] = { ...targetLocation[id] };
+    const unwoundFlags = [...flags];
+    unwindNeutralSwaps(
+      nonLockedAccounts, unlockedCurrent, unwound, effectiveAllowed, strategy, unwoundFlags,
+    );
+    const candidate = planTrades(unwound);
+
+    const turnover = (ts: Trade[]) => ts.reduce((s, t) => s + Math.abs(t.deltaUsd), 0);
+    const taxableSold = (ts: Trade[]) =>
+      ts.reduce((s, t) => s + (t.inTaxableAccount && t.deltaUsd < 0 ? -t.deltaUsd : 0), 0);
+    // Dollars by which classes sit outside their target band after the trades.
+    const outOfBand = (ts: Trade[]) => {
+      const proj: ClassValues = { ...currentValue };
+      for (const t of ts) proj[t.assetClass] += t.deltaUsd;
+      return ALL_ASSET_CLASSES.reduce((s, ac) => s + Math.max(
+        0,
+        Math.abs(proj[ac] - strategy.targets[ac] * householdValue) - targetTolerance(ac, strategy) * householdValue,
+      ), 0);
+    };
+    const CENT = 0.01;
+    if (
+      turnover(candidate) < turnover(trades) - CENT &&
+      outOfBand(candidate) <= outOfBand(trades) + CENT &&
+      taxableSold(candidate) <= taxableSold(trades) + CENT
+    ) {
+      trades = candidate;
+      flags.length = 0;
+      flags.push(...unwoundFlags);
     }
   }
-
-  // Step 8.5 — Post-filter per-account balance correction.
-  // minTradeUsd filtering can drop small trades on one side of the ledger without
-  // dropping the matching trade on the other, re-introducing a net imbalance. Re-align
-  // each account's net to its real newCash. See correctAccountNets (#126) for the algorithm.
-  const trades = [...rawTrades];
-  correctAccountNets(trades, nonLockedAccounts, acct => acct.newCash ?? 0, strategy.minTradeUsd);
-
-  // Step 8.6 — Trade-count minimization (backlog #16). See minimizeTrades.
-  minimizeTrades(trades, currentValue, householdValue, strategy);
 
   // Step 8.7 — Composite-sell synthesis for blended funds (issue #40): a blended
   // fund sells proportionally across its sub-classes. See synthesizeBlendedFundSells.

@@ -1,0 +1,124 @@
+{
+  "name": "issue-408-swap-with-fixed-room",
+  "description": "Regression #408: with the default 5/25 bands only crypto and precious metals are out of band, so only their room can be re-used. The engine evens out the two shortfalls with one 500 sale and purchase in the Roth. It must not also swap the 401k's crypto for gold",
+  "principle": 10,
+  "accounts": [
+    {
+      "id": "roth",
+      "name": "Roth IRA",
+      "institution": "Schwab",
+      "type": "ROTH_IRA"
+    },
+    {
+      "id": "k401",
+      "name": "401k",
+      "institution": "Fidelity",
+      "type": "FOUR_OH_ONE_K"
+    },
+    {
+      "id": "tax",
+      "name": "Brokerage",
+      "institution": "Schwab",
+      "type": "TAXABLE"
+    }
+  ],
+  "holdings": [
+    {
+      "accountId": "roth",
+      "ticker": "GLDM",
+      "marketValue": 3000
+    },
+    {
+      "accountId": "roth",
+      "ticker": "VEA",
+      "marketValue": 3000
+    },
+    {
+      "accountId": "k401",
+      "ticker": "IBIT",
+      "marketValue": 2000
+    },
+    {
+      "accountId": "k401",
+      "ticker": "VOO",
+      "marketValue": 30000
+    },
+    {
+      "accountId": "k401",
+      "ticker": "VEA",
+      "marketValue": 22000
+    },
+    {
+      "accountId": "tax",
+      "ticker": "VOO",
+      "marketValue": 30000
+    },
+    {
+      "accountId": "tax",
+      "ticker": "VTEB",
+      "marketValue": 10000
+    }
+  ],
+  "strategy": {
+    "targets": {
+      "US_TOTAL_MARKET": 0.0,
+      "US_LARGE_CAP": 0.6,
+      "DEVELOPED_INTL": 0.2,
+      "EMERGING_INTL": 0.0,
+      "FIXED_INCOME": 0.1,
+      "ALTERNATIVES": 0.0,
+      "CASH": 0.0,
+      "CRYPTO": 0.05,
+      "PRECIOUS_METALS": 0.05
+    },
+    "placement": {
+      "US_LARGE_CAP": [
+        "TAX_FREE",
+        "TAX_DEFERRED",
+        "TAXABLE"
+      ],
+      "DEVELOPED_INTL": [
+        "TAX_DEFERRED",
+        "TAXABLE"
+      ],
+      "FIXED_INCOME": [
+        "TAXABLE"
+      ],
+      "MUNI_BOND": [
+        "TAXABLE"
+      ],
+      "CRYPTO": [
+        "TAX_FREE",
+        "TAX_DEFERRED"
+      ],
+      "PRECIOUS_METALS": [
+        "TAX_FREE",
+        "TAX_DEFERRED"
+      ]
+    },
+    "toleranceAbs": 0.05,
+    "toleranceRel": 0.25,
+    "rebalanceTargetFraction": 0.5,
+    "minTradeUsd": 250
+  },
+  "expected": {
+    "resolvedTrades": [
+      {
+        "accountId": "roth",
+        "ticker": "GLDM",
+        "deltaUsd": -500
+      },
+      {
+        "accountId": "roth",
+        "ticker": null,
+        "assetClass": "CRYPTO",
+        "deltaUsd": 500
+      }
+    ],
+    "absentFlags": [
+      {
+        "kind": "ENGINE_CHECK_FAILED"
+      }
+    ]
+  }
+}

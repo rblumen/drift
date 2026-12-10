@@ -1,0 +1,102 @@
+{
+  "name": "issue-408-same-tier-relocation",
+  "description": "Regression #408: two 401k accounts are the same tier. The engine must not sell one account's emerging-markets fund while the other buys emerging markets. The fund stays where it is and only the excess is sold",
+  "principle": 10,
+  "accounts": [
+    {
+      "id": "k1",
+      "name": "401k one",
+      "institution": "Fidelity",
+      "type": "FOUR_OH_ONE_K"
+    },
+    {
+      "id": "k2",
+      "name": "401k two",
+      "institution": "Empower",
+      "type": "FOUR_OH_ONE_K"
+    }
+  ],
+  "holdings": [
+    {
+      "accountId": "k1",
+      "ticker": "VWO",
+      "marketValue": 22000
+    },
+    {
+      "accountId": "k1",
+      "ticker": "VOO",
+      "marketValue": 18000
+    },
+    {
+      "accountId": "k2",
+      "ticker": "VOO",
+      "marketValue": 60000
+    }
+  ],
+  "strategy": {
+    "targets": {
+      "US_TOTAL_MARKET": 0.0,
+      "US_LARGE_CAP": 0.5,
+      "DEVELOPED_INTL": 0.0,
+      "EMERGING_INTL": 0.2,
+      "FIXED_INCOME": 0.3,
+      "ALTERNATIVES": 0.0,
+      "CASH": 0.0
+    },
+    "placement": {
+      "US_LARGE_CAP": [
+        "TAX_FREE",
+        "TAX_DEFERRED",
+        "TAXABLE"
+      ],
+      "EMERGING_INTL": [
+        "TAX_FREE",
+        "TAX_DEFERRED",
+        "TAXABLE"
+      ],
+      "FIXED_INCOME": [
+        "TAXABLE"
+      ]
+    },
+    "toleranceAbs": 0.01,
+    "toleranceRel": 0,
+    "rebalanceTargetFraction": 0.5,
+    "minTradeUsd": 250
+  },
+  "expected": {
+    "resolvedTrades": [
+      {
+        "accountId": "k1",
+        "ticker": "VWO",
+        "deltaUsd": -2000
+      },
+      {
+        "accountId": "k1",
+        "ticker": null,
+        "assetClass": "FIXED_INCOME",
+        "deltaUsd": 2000
+      },
+      {
+        "accountId": "k2",
+        "ticker": "VOO",
+        "deltaUsd": -28000
+      },
+      {
+        "accountId": "k2",
+        "ticker": null,
+        "assetClass": "FIXED_INCOME",
+        "deltaUsd": 28000
+      }
+    ],
+    "projectedWeights": {
+      "US_LARGE_CAP": 0.5,
+      "EMERGING_INTL": 0.2,
+      "FIXED_INCOME": 0.3
+    },
+    "absentFlags": [
+      {
+        "kind": "ENGINE_CHECK_FAILED"
+      }
+    ]
+  }
+}
