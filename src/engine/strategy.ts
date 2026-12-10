@@ -18,6 +18,9 @@ import type { AssetClass, PlacementTarget, Strategy } from './types';
 // sleeves prefer tax-deferred (Traditional/401k); munis stay taxable. These are
 // *starting points* — the migration in migrateStrategyTargets only backfills classes a
 // saved strategy never specified, so adopting these never overwrites an existing choice.
+/** A class lists at most this many placement choices (#419). */
+export const MAX_PLACEMENT_CHOICES = 2;
+
 export const DEFAULT_PLACEMENT: Record<AssetClass, PlacementTarget[]> = {
   // FIXED_INCOME parent — held as NY tax-free munis (e.g. MUNY) in taxable.
   FIXED_INCOME:     ['TAXABLE'],
@@ -33,15 +36,17 @@ export const DEFAULT_PLACEMENT: Record<AssetClass, PlacementTarget[]> = {
   PRECIOUS_METALS:  ['TAX_FREE', 'TAX_DEFERRED'],
   // REITs — non-qualified dividends + growth → Roth, then tax-deferred.
   REAL_ESTATE:      ['TAX_FREE', 'TAX_DEFERRED'],
-  // Equities prefer tax-free; spill to tax-deferred then taxable as capacity is exhausted.
-  EMERGING_INTL:    ['TAX_FREE', 'TAX_DEFERRED', 'TAXABLE'],
+  // Equities prefer tax-free, then tax-deferred. A class lists at most two choices
+  // (MAX_PLACEMENT_CHOICES, #419); what doesn't fit goes to any account with room,
+  // which for equities is normally taxable and is not flagged as spillover.
+  EMERGING_INTL:    ['TAX_FREE', 'TAX_DEFERRED'],
   DEVELOPED_INTL:   ['TAX_DEFERRED', 'TAXABLE'],
   DEVELOPED_EUROPE: ['TAX_DEFERRED', 'TAXABLE'],
   DEVELOPED_PACIFIC: ['TAX_DEFERRED', 'TAXABLE'],
-  US_TOTAL_MARKET:  ['TAX_FREE', 'TAX_DEFERRED', 'TAXABLE'],
-  US_LARGE_CAP:     ['TAX_FREE', 'TAX_DEFERRED', 'TAXABLE'],
-  US_MID_CAP:       ['TAX_FREE', 'TAX_DEFERRED', 'TAXABLE'],
-  US_SMALL_CAP:     ['TAX_FREE', 'TAX_DEFERRED', 'TAXABLE'],
+  US_TOTAL_MARKET:  ['TAX_FREE', 'TAX_DEFERRED'],
+  US_LARGE_CAP:     ['TAX_FREE', 'TAX_DEFERRED'],
+  US_MID_CAP:       ['TAX_FREE', 'TAX_DEFERRED'],
+  US_SMALL_CAP:     ['TAX_FREE', 'TAX_DEFERRED'],
   CASH:             ['TAXABLE', 'TAX_ADVANTAGED'],
 };
 

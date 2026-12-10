@@ -33,8 +33,8 @@ describe('editPlacementList (#409)', () => {
 });
 
 let latest: Strategy = DEFAULT_STRATEGY;
-function Harness() {
-  const [strategy, setStrategy] = useState<Strategy>(DEFAULT_STRATEGY);
+function Harness({ initial = DEFAULT_STRATEGY }: { initial?: Strategy }) {
+  const [strategy, setStrategy] = useState<Strategy>(initial);
   latest = strategy;
   return <PlacementRulesCard strategy={strategy} setStrategy={setStrategy} accounts={[]} heldOrTargeted={() => true} />;
 }
@@ -43,31 +43,43 @@ const choose = (el: HTMLSelectElement | null, value: string) => act(async () => 
   Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(el, value);
   el!.dispatchEvent(new Event('change', { bubbles: true }));
 });
+const THREE_DEEP: Strategy = {
+  ...DEFAULT_STRATEGY,
+  placement: { ...DEFAULT_STRATEGY.placement, US_MID_CAP: ['TAX_FREE', 'TAX_DEFERRED', 'TAXABLE'] },
+};
 
-describe('placement editor shows every choice (#409)', () => {
-  it('shows the third choice the defaults carry', async () => {
-    await mount(<Harness />);
-    expect(DEFAULT_STRATEGY.placement.US_MID_CAP).toEqual(['TAX_FREE', 'TAX_DEFERRED', 'TAXABLE']);
-    expect(select('US Mid Cap — 3rd placement choice')?.value).toBe('TAXABLE');
+describe('placement editor offers two choices (#419)', () => {
+  it('no default lists more than two choices', () => {
+    for (const [ac, list] of Object.entries(DEFAULT_STRATEGY.placement)) {
+      expect(list.length, ac).toBeLessThanOrEqual(2);
+    }
   });
 
-  it('offers a later choice only once the one before it is set', async () => {
+  it('shows two choices and no third', async () => {
     await mount(<Harness />);
-    // Fixed income lists one bucket: a 2nd choice is offered, a 3rd is not yet.
+    expect(select('US Mid Cap — 1st placement choice')?.value).toBe('TAX_FREE');
+    expect(select('US Mid Cap — 2nd placement choice')?.value).toBe('TAX_DEFERRED');
+    expect(container!.querySelector('select[aria-label$="3rd placement choice"]')).toBeNull();
+    expect(container!.textContent).not.toContain('3rd choice');
+  });
+
+  it('offers the 2nd choice for a class that lists one', async () => {
+    await mount(<Harness />);
     expect(DEFAULT_STRATEGY.placement.FIXED_INCOME).toHaveLength(1);
     expect(select('Fixed Income — 2nd placement choice')).not.toBeNull();
-    expect(select('Fixed Income — 3rd placement choice')).toBeNull();
   });
 
-  it('setting the 1st choice to a bucket listed later leaves no duplicate', async () => {
+  it('setting the 1st choice to the bucket listed 2nd leaves no duplicate', async () => {
     await mount(<Harness />);
-    await choose(select('US Mid Cap — 1st placement choice'), 'TAXABLE');
-    expect(latest.placement.US_MID_CAP).toEqual(['TAXABLE', 'TAX_DEFERRED']);
-    expect(select('US Mid Cap — 3rd placement choice')?.value).toBe('');
+    await choose(select('US Mid Cap — 1st placement choice'), 'TAX_DEFERRED');
+    expect(latest.placement.US_MID_CAP).toEqual(['TAX_DEFERRED']);
   });
+});
 
-  it('the third choice can be removed', async () => {
-    await mount(<Harness />);
+describe('placement editor never hides a choice a strategy carries (#409)', () => {
+  it('shows a third choice when the strategy has one, and lets it be removed', async () => {
+    await mount(<Harness initial={THREE_DEEP} />);
+    expect(select('US Mid Cap — 3rd placement choice')?.value).toBe('TAXABLE');
     await choose(select('US Mid Cap — 3rd placement choice'), '');
     expect(latest.placement.US_MID_CAP).toEqual(['TAX_FREE', 'TAX_DEFERRED']);
   });

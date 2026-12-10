@@ -1,11 +1,29 @@
 {
   "name": "taxable-exceeds-fi-equities-spill",
-  "description": "Goal 6: when taxable capacity exceeds the fixed-income target, equities spill into taxable",
+  "description": "Goal 6: when taxable capacity exceeds the fixed-income target, stocks take the rest of the taxable account. That is their ordinary home once the tax-advantaged accounts are full, so it is not flagged as spillover (#419)",
   "principle": 6,
   "accounts": [
-    { "id": "schwab", "name": "Schwab Brokerage", "institution": "Schwab", "type": "TAXABLE", "newCash": 300000 },
-    { "id": "ira", "name": "Fidelity Trad IRA", "institution": "Fidelity", "type": "TRADITIONAL_IRA", "newCash": 300000 },
-    { "id": "k401", "name": "Empower 401k", "institution": "Empower", "type": "FOUR_OH_ONE_K", "newCash": 400000 }
+    {
+      "id": "schwab",
+      "name": "Schwab Brokerage",
+      "institution": "Schwab",
+      "type": "TAXABLE",
+      "newCash": 300000
+    },
+    {
+      "id": "ira",
+      "name": "Fidelity Trad IRA",
+      "institution": "Fidelity",
+      "type": "TRADITIONAL_IRA",
+      "newCash": 300000
+    },
+    {
+      "id": "k401",
+      "name": "Empower 401k",
+      "institution": "Empower",
+      "type": "FOUR_OH_ONE_K",
+      "newCash": 400000
+    }
   ],
   "holdings": [],
   "strategy": {
@@ -36,8 +54,26 @@
     "minTradeUsd": 250
   },
   "expected": {
-    "flags": [
-      { "kind": "PLACEMENT_SPILLOVER", "bucket": "TAXABLE" }
+    "absentFlags": [
+      {
+        "kind": "PLACEMENT_SPILLOVER",
+        "bucket": "TAXABLE"
+      },
+      {
+        "kind": "ENGINE_CHECK_FAILED"
+      }
+    ],
+    "netByAccount": {
+      "schwab": 300000,
+      "ira": 300000,
+      "k401": 400000
+    },
+    "requiredTrades": [
+      {
+        "accountId": "schwab",
+        "assetClass": "FIXED_INCOME",
+        "deltaUsd": 200000
+      }
     ]
   }
 }

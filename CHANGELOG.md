@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Strategy: placement rules now have two choices per class instead of three. Stocks that don't fit their choices go wherever there is room, other tax-advantaged accounts first and taxable after, and landing in taxable is no longer reported as spillover. Recommended trades are unchanged; a saved third choice is dropped when the portfolio loads (#419)
 - Total international funds (VXUS, VTIAX, IXUS, FTIHX, FZILX and similar) now count as part developed and part emerging markets, instead of all developed. The split is a built-in estimate shown on the Classify tab, where you can replace it with your own or count the fund as one class (#417)
 - Results and the exported report: the "or" / "and/or" between ticker choices is now small and gray, like the asset-class label, so the tickers stand out (#414)
 

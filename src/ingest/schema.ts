@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { AssetClass, Position, Account, Strategy, FundDecomposition } from '../engine/types';
 import { ALL_ASSET_CLASSES } from '../engine/types.js';
 import { CLASS_HIERARCHY, splitMixedParentTargets, normalizeDecompositions } from '../engine/hierarchy.js';
-import { DEFAULT_PLACEMENT } from '../engine/strategy.js';
+import { DEFAULT_PLACEMENT, MAX_PLACEMENT_CHOICES } from '../engine/strategy.js';
 
 const ACCOUNT_TYPES = [
   'TAXABLE', 'TRADITIONAL_IRA', 'ROTH_IRA', 'FOUR_OH_ONE_K',
@@ -155,6 +155,16 @@ const migrateStrategyTargets = (raw: unknown): unknown => {
   const placement = r['placement'];
   if (typeof placement === 'object' && placement !== null) {
     r = { ...r, placement: { ...DEFAULT_PLACEMENT, ...(placement as Record<string, unknown>) } };
+    // A class lists at most two choices (#419). Older saves could carry a third
+    // (the old equity defaults ended in TAXABLE); it is dropped on load. What the
+    // two choices can't hold goes to any account with room, as the engine always did.
+    const merged = r['placement'] as Record<string, unknown>;
+    r = {
+      ...r,
+      placement: Object.fromEntries(Object.entries(merged).map(
+        ([ac, list]) => [ac, Array.isArray(list) ? list.slice(0, MAX_PLACEMENT_CHOICES) : list],
+      )),
+    };
   }
 
   return r;

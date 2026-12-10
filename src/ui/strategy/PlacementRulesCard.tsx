@@ -3,7 +3,7 @@
 // choice per asset class, with the household's accounts as specific targets.
 import { useState } from 'react';
 import type { Strategy, Account, AssetClass, PlacementTarget } from '../../engine/types';
-import { DEFAULT_STRATEGY } from '../../engine/strategy';
+import { DEFAULT_STRATEGY, MAX_PLACEMENT_CHOICES } from '../../engine/strategy';
 import { ALL_ASSET_CLASSES } from '../../engine/types';
 import { PARENT_CLASS, isParentClass, childrenOf } from '../../engine/hierarchy';
 import { accountTarget, isAccountTarget, accountIdOf, descendantAccountTypes } from '../../engine/placementHierarchy';
@@ -143,12 +143,14 @@ export function PlacementRulesCard({ strategy, setStrategy, accounts, heldOrTarg
     return DEFAULT_STRATEGY.placement[ac] ?? [];
   }
 
-  // The editor shows every choice the engine uses (#409): three columns, or more
-  // when a saved strategy lists more. A listed bucket is claimed in placement's
-  // first round and an unlisted one only in the later spill (#319), so a choice the
-  // editor hid would change placement without the user seeing it.
+  // A class lists at most two choices (#419), and the editor shows both. It still
+  // shows every choice a strategy actually carries (#409): a listed bucket is
+  // claimed in placement's first round and an unlisted one only in the later spill
+  // (#319), so a hidden choice would change placement without the user seeing it.
+  // Saved strategies are trimmed to two on load, so more appear only for a
+  // strategy built some other way.
   const slotCount = Math.max(
-    3,
+    MAX_PLACEMENT_CHOICES,
     ...ALL_ASSET_CLASSES.map(ac => placementBuckets(ac).length),
   );
 
@@ -190,7 +192,7 @@ export function PlacementRulesCard({ strategy, setStrategy, accounts, heldOrTarg
           <>
       <div className="px-4 pt-3 flex items-center justify-between gap-3">
         <p className="text-xs text-muted-1 max-w-xl">
-          Preferred account home for each asset class. The engine fills the 1st choice first, then spills into 2nd. Tax-Advantaged can be left broad or drilled into Tax-Deferred (Traditional/401k) vs Tax-Free (Roth/HSA).
+          Preferred account home for each asset class. The engine fills the 1st choice first, then the 2nd. Stocks that fit in neither go wherever there is room: other tax-advantaged accounts first, then taxable. Tax-Advantaged can be left broad or drilled into Tax-Deferred (Traditional/401k) vs Tax-Free (Roth/HSA).
         </p>
         <button
           type="button"
