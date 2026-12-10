@@ -1,0 +1,136 @@
+{
+  "name": "issue-416-sell-leaves-sliver",
+  "description": "Regression #416: a 401(k) holds 10,080 of a developed-international fund and the plan moves 10,000 of that class to the taxable account. Selling 10,000 would leave 80 behind, less than the 100 minimum trade. The sell must take the whole holding and the 80 extra goes to the account's buy, so the account still nets to zero",
+  "principle": 10,
+  "accounts": [
+    {
+      "id": "k401",
+      "name": "401k",
+      "institution": "Fidelity",
+      "type": "FOUR_OH_ONE_K"
+    },
+    {
+      "id": "tax",
+      "name": "Brokerage",
+      "institution": "Schwab",
+      "type": "TAXABLE"
+    }
+  ],
+  "holdings": [
+    {
+      "accountId": "k401",
+      "ticker": "VEA",
+      "marketValue": 10080
+    },
+    {
+      "accountId": "k401",
+      "ticker": "VOO",
+      "marketValue": 29920
+    },
+    {
+      "accountId": "tax",
+      "ticker": "VOO",
+      "marketValue": 40000
+    },
+    {
+      "accountId": "tax",
+      "ticker": "VMFXX",
+      "marketValue": 20000
+    }
+  ],
+  "strategy": {
+    "targets": {
+      "US_TOTAL_MARKET": 0.0,
+      "US_LARGE_CAP": 0.6,
+      "DEVELOPED_INTL": 0.2,
+      "EMERGING_INTL": 0.0,
+      "FIXED_INCOME": 0.1,
+      "ALTERNATIVES": 0.0,
+      "PRECIOUS_METALS": 0.1,
+      "CASH": 0.0
+    },
+    "placement": {
+      "US_LARGE_CAP": [
+        "TAX_FREE",
+        "TAX_DEFERRED",
+        "TAXABLE"
+      ],
+      "DEVELOPED_INTL": [
+        "TAXABLE",
+        "TAX_DEFERRED"
+      ],
+      "FIXED_INCOME": [
+        "TAXABLE"
+      ],
+      "PRECIOUS_METALS": [
+        "TAX_FREE",
+        "TAX_DEFERRED"
+      ]
+    },
+    "toleranceAbs": 0.05,
+    "toleranceRel": 0.25,
+    "rebalanceTargetFraction": 0.5,
+    "minTradeUsd": 100
+  },
+  "expected": {
+    "requiredTrades": [
+      {
+        "accountId": "k401",
+        "assetClass": "DEVELOPED_INTL",
+        "deltaUsd": -10080
+      },
+      {
+        "accountId": "k401",
+        "assetClass": "PRECIOUS_METALS",
+        "deltaUsd": 10080
+      }
+    ],
+    "resolvedTrades": [
+      {
+        "accountId": "k401",
+        "ticker": "VEA",
+        "deltaUsd": -10080
+      },
+      {
+        "accountId": "k401",
+        "ticker": null,
+        "assetClass": "PRECIOUS_METALS",
+        "deltaUsd": 10080
+      },
+      {
+        "accountId": "tax",
+        "ticker": "VOO",
+        "deltaUsd": -10000
+      },
+      {
+        "accountId": "tax",
+        "ticker": "VMFXX",
+        "deltaUsd": -20000
+      },
+      {
+        "accountId": "tax",
+        "ticker": null,
+        "assetClass": "FIXED_INCOME",
+        "deltaUsd": 10000
+      },
+      {
+        "accountId": "tax",
+        "ticker": null,
+        "assetClass": "DEVELOPED_INTL",
+        "deltaUsd": 20000
+      }
+    ],
+    "netByAccount": {
+      "k401": 0,
+      "tax": 0
+    },
+    "absentFlags": [
+      {
+        "kind": "ENGINE_CHECK_FAILED"
+      },
+      {
+        "kind": "PROJECTED_OFF_TARGET"
+      }
+    ]
+  }
+}

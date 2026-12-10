@@ -20,8 +20,9 @@ import {
   type TaxAdjustContext,
 } from './taxAdjust';
 import { computeWithdrawalAllocations } from './withdrawal';
-import { synthesizeBlendedFundSells, synthesizeCompositeBuys } from './blendedFunds';
+import { blendedSlots, synthesizeBlendedFundSells, synthesizeCompositeBuys } from './blendedFunds';
 import { minimizeTrades } from './minimizeTrades';
+import { sweepSlivers } from './sweepSlivers';
 import { buildResult, surfaceIdleCash } from './result';
 
 // UI code imports the withdrawal helpers from here.
@@ -672,6 +673,7 @@ export function rebalance(
   //   net to its real newCash. See correctAccountNets (#126) for the algorithm.
   //
   // Step 8.6 — Trade-count minimization (backlog #16). See minimizeTrades.
+  const fundSlots = blendedSlots(nonLockedAccounts, positions, decompositions, strategy);
   const planTrades = (placed: ValuesByAccount): Trade[] => {
     const planned: Trade[] = [];
     for (const acct of nonLockedAccounts) {
@@ -689,6 +691,8 @@ export function rebalance(
     }
     correctAccountNets(planned, nonLockedAccounts, acct => acct.newCash ?? 0, strategy.minTradeUsd);
     minimizeTrades(planned, currentValue, householdValue, strategy);
+    // Step 8.65 — sell a slot out rather than leave less than minTradeUsd in it (#416).
+    sweepSlivers(planned, nonLockedAccounts, unlockedCurrent, strategy.minTradeUsd, fundSlots);
     return planned;
   };
 

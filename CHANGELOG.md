@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Results and the exported report: the "or" / "and/or" between ticker choices is now small and gray, like the asset-class label, so the tickers stand out (#414)
 
+### Fixed
+- A sell no longer leaves a few dollars behind in a holding. When a sell would leave less than the minimum trade size, the plan sells the whole holding and adds the difference to the account's largest buy (#416)
+- The plan no longer shows a tiny buy, below the minimum trade size, of a class with no target after selling a fund that spans sub-classes (#416)
+
 ## [0.10.0] - 2026-12-10
 
 ### Added
