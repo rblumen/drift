@@ -10,6 +10,7 @@ import type { Position } from './engine/types';
 import { rebalance } from './engine/rebalance';
 import { resolveTradeVehicles } from './engine/resolve';
 import { makeClassifier } from './engine/classify';
+import { withBuiltinBlends } from './data/totalInternationalFunds';
 import { OverviewPanel } from './ui/OverviewPanel';
 import { AccountsPanel } from './ui/AccountsPanel';
 import { ClassifyPanel } from './ui/ClassifyPanel';
@@ -346,16 +347,23 @@ export default function App() {
     if (!s.isDemoMode) saveState(buildState(s.state));
   }
 
+  // The user's fund splits plus the built-in ones for known total-international
+  // funds they haven't decided about (#417). Only the user's own are stored.
+  const fundSplits = useMemo(
+    () => withBuiltinBlends(decompositions, tickerOverrides),
+    [decompositions, tickerOverrides],
+  );
+
   const result = useMemo(
-    () => rebalance(accounts, enginePositions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal),
-    [accounts, enginePositions, strategy, tickerOverrides, decompositions, freeCash, plannedWithdrawal],
+    () => rebalance(accounts, enginePositions, strategy, tickerOverrides, fundSplits, freeCash, plannedWithdrawal),
+    [accounts, enginePositions, strategy, tickerOverrides, fundSplits, freeCash, plannedWithdrawal],
   );
 
   const resolvedTrades = useMemo(() => {
     const classify = makeClassifier(tickerOverrides);
     if (linked.withheld) return [];
-    return resolveTradeVehicles(result.trades, enginePositions, decompositions, classify, strategy.targets, strategy.minTradeUsd);
-  }, [linked.withheld, result.trades, enginePositions, decompositions, tickerOverrides, strategy.targets, strategy.minTradeUsd]);
+    return resolveTradeVehicles(result.trades, enginePositions, fundSplits, classify, strategy.targets, strategy.minTradeUsd);
+  }, [linked.withheld, result.trades, enginePositions, fundSplits, tickerOverrides, strategy.targets, strategy.minTradeUsd]);
 
   const unmappedCount = result.flags.filter(f => f.kind === 'UNMAPPED_HOLDING').length;
 

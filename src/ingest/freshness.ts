@@ -41,10 +41,18 @@ function calendarDaysElapsed(nowMs: number, thenMs: number): number {
 export function accountFreshness(positions: Position[], accountId: string): number | undefined {
   let freshest: number | undefined;
   for (const p of positions) {
-    if (p.accountId !== accountId || p.lastUpdatedAt === undefined) continue;
-    if (freshest === undefined || p.lastUpdatedAt > freshest) freshest = p.lastUpdatedAt;
+    const t = positionFreshness(p);
+    if (p.accountId !== accountId || t === undefined) continue;
+    if (freshest === undefined || t > freshest) freshest = t;
   }
   return freshest;
+}
+
+/** When a row was last touched: the later of its ordering stamp and its device-clock edit
+ *  time (#387). Display only; which copy wins is decided on `lastUpdatedAt` alone. */
+export function positionFreshness(p: Pick<Position, 'lastUpdatedAt' | 'editedAt'>): number | undefined {
+  if (p.lastUpdatedAt === undefined) return p.editedAt;
+  return p.editedAt === undefined ? p.lastUpdatedAt : Math.max(p.lastUpdatedAt, p.editedAt);
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { accountFreshness, formatRelativeUpdate, isLagging, LAG_TOLERANCE_MS } from './freshness';
+import { accountFreshness, formatRelativeUpdate, isLagging, LAG_TOLERANCE_MS, positionFreshness } from './freshness';
 import type { Position } from '../engine/types';
 
 const HOUR = 60 * 60 * 1000;
@@ -9,6 +9,24 @@ function pos(accountId: string, ticker: string, lastUpdatedAt?: number): Positio
 }
 
 // ─── accountFreshness ───────────────────────────────────────────────────────
+
+describe('freshness of a hand-edited linked account (#387)', () => {
+  it('shows the later of the ordering stamp and the edit time', () => {
+    const rows = [{ ...pos('a1', 'VTI', 1000), editedAt: 5000 }, { ...pos('a1', 'BND', 1000), editedAt: 5000 }];
+    expect(accountFreshness(rows, 'a1')).toBe(5000);
+    // A device clock behind the sync can only mislabel the display, never lower it.
+    expect(accountFreshness([{ ...pos('a1', 'VTI', 9000), editedAt: 5000 }], 'a1')).toBe(9000);
+  });
+
+  it('rows edited together do not lag each other', () => {
+    const rows = [{ ...pos('a1', 'VTI', 1000), editedAt: 5000 }];
+    expect(isLagging(positionFreshness(rows[0]), accountFreshness(rows, 'a1'))).toBe(false);
+  });
+
+  it('is unchanged without editedAt', () => {
+    expect(accountFreshness([pos('a1', 'VTI', 1000)], 'a1')).toBe(1000);
+  });
+});
 
 describe('accountFreshness', () => {
   it('returns undefined when the account has no positions', () => {

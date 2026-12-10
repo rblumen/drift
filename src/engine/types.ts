@@ -147,6 +147,10 @@ export interface Position {
    *  is performed. Account-level freshness and the per-row lag marker are both *derived*
    *  from this field (see src/ingest/freshness.ts) rather than stored separately. */
   lastUpdatedAt?: number;
+  /** Epoch ms, on this device's clock, when a hand edit replaced a linked account's synced
+   *  set (#387). Display-only: it never decides which copy wins (that stays on
+   *  `lastUpdatedAt`) and the engine never reads it. Freshness shows the later of the two. */
+  editedAt?: number;
   /** Aggregate cost basis for this holding, in dollars. Only meaningful for
    *  positions in TAXABLE accounts; ignored elsewhere. Used by the tax-adjusted
    *  allocation feature (issue #7) to value the position at

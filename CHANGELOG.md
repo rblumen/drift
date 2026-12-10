@@ -9,11 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Strategy: placement rules now have two choices per class instead of three. Stocks that don't fit their two choices go to taxable accounts, as before, and that is no longer reported as spillover. Recommended trades are unchanged; a saved third choice is dropped when the portfolio loads (#419)
+- Total international funds (VXUS, VTIAX, IXUS, FTIHX, FZILX and similar) now count as part developed and part emerging markets, instead of all developed. The split is a built-in estimate shown on the Classify tab, where you can replace it with your own or count the fund as one class (#417)
 - Results and the exported report: the "or" / "and/or" between ticker choices is now small and gray, like the asset-class label, so the tickers stand out (#414)
 
 ### Fixed
+- Classify: a detected blended fund now offers "Accept the estimate" (one step, with the estimated mix shown) and "Edit the mix", instead of one "Use estimated decomposition" link that only opened the editor (#396)
 - A sell no longer leaves a few dollars behind in a holding. When a sell would leave less than the minimum trade size, the plan sells the whole holding and adds the difference to the account's largest buy (#416)
+- With tax adjustment on, uninvested cash now counts as cash in the after-tax weights and in "Drift today". Before, it was left out of every class, so the after-tax weights added up to less than 100% (#382)
 - The plan no longer shows a tiny buy, below the minimum trade size, of a class with no target after selling a fund that spans sub-classes (#416)
+- A linked account you edit by hand now shows when you edited it as its "updated" time, not the time of the last brokerage sync (#387)
+- The "After trades" pie on each account card now subtracts a sell made at a parent-class level (for example "sell Alternatives: IBIT or GLD"), showing the remainder as one parent-class slice so the pie totals the account value (#399)
 
 ## [0.10.0] - 2026-12-10
 

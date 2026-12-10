@@ -84,6 +84,11 @@ const expectedSchema = z
     // projectedWeights. Idle/free cash surfaces under CASH here (issue #83), so the
     // weights sum to ~1.0 rather than hiding uninvested cash.
     currentWeights: z.record(ASSET_CLASS, z.number()).optional(),
+    // Partial: only the listed asset classes are checked against
+    // result.taxAdjusted.currentWeights (pre-trade after-tax household weights).
+    // Fails when the result has no tax-adjusted view. Idle/free cash surfaces
+    // under CASH at its after-tax value (issue #382).
+    taxAdjustedCurrentWeights: z.record(ASSET_CLASS, z.number()).optional(),
     // Per-account holdings-lens breakdown BEFORE trades (result.nativeValueByAccount),
     // in dollars. Each listed account checks only its listed classes; an account's
     // idle/free cash (newCash + its share of distributed freeCash) appears under

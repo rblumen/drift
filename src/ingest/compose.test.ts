@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  composePositions as compose, combineSameTicker, exportState, editPositions, moveLocks, removableIds, replacedRows, linkedHoldingKey, linkedOverrideKey, syncTimes,
+  composePositions as compose, combineSameTicker, exportState, editPositions, moveLocks, removableIds, replacedRows, linkedHoldingKey, linkedOverrideKey, syncTimes, sameRows, editedAccounts,
   type LinkedHolding, type SyncTimes,
 } from './compose';
 import { normalizeSnapTrade, type SnapTradeAccountData } from './adapters/snaptrade';
@@ -240,6 +240,32 @@ describe('newest set wins per account', () => {
       expect(compose(after, sync, TIMES).map(p => [p.ticker, p.marketValue])).toEqual([['M', 1], ['VTI', 7], ['BND', 100]]);
       const newer: SyncTimes = new Map([['roth', T + 60]]);
       expect(compose(after, sync, newer).find(p => p.ticker === 'VTI')!.marketValue).toBe(100);
+    });
+
+    it('stamps the edit time for display and leaves the ordering stamp alone (#387)', () => {
+      const e = edit(ps => ps.map(p => (p.ticker === 'VTI' ? { ...p, marketValue: 7, edited: true } : p)));
+      const rows = e.positions.filter(p => p.accountId === 'roth');
+      expect(rows.map(p => p.editedAt)).toEqual([T + 50, T + 50]);
+      // Ordering is as before: just after the sync, and a newer sync still wins.
+      expect(rows.every(p => p.lastUpdatedAt === (TIMES.get('roth') ?? 0) + 1)).toBe(true);
+      const newer: SyncTimes = new Map([['roth', T + 60]]);
+      expect(compose({ ...s, ...e }, sync, newer).find(p => p.ticker === 'VTI')!.marketValue).toBe(100);
+    });
+
+    it('a row differing only in editedAt is not a hand edit (#387)', () => {
+      const first = { ...s, ...edit(ps => ps.map(p => (p.ticker === 'VTI' ? { ...p, marketValue: 7 } : p))) };
+      const shown = compose(first, sync, TIMES);
+      const stamped = shown.map(p => (p.accountId === 'roth' ? { ...p, editedAt: (p.editedAt ?? 0) + 999 } : p));
+      expect(sameRows(shown, stamped)).toBe(true);
+      expect(editedAccounts(shown, stamped)).toEqual([]);
+      // Unchanged rows keep their lock when the account is edited again.
+      const again = editPositions(first, TIMES, shown, shown.map(p => (p.ticker === 'BND' ? { ...p, marketValue: 5 } : p)), T + 90);
+      expect(again.positions.find(p => p.ticker === 'VTI')!.marketValue).toBe(7);
+    });
+
+    it('a row without editedAt (an old save) is stamped the same way', () => {
+      const e = edit(ps => ps.map(p => (p.ticker === 'VTI' ? { ...p, marketValue: 7 } : p)));
+      expect(e.positions.find(p => p.ticker === 'VTI')!.lastUpdatedAt).toBe((TIMES.get('roth') ?? 0) + 1);
     });
 
     it('a removal sticks, though no remaining row is newer', () => {
