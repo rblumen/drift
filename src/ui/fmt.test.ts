@@ -15,8 +15,7 @@ import {
   rollupFamilies,
   activeFamilies,
   FAMILY_OF,
-  CASH_MATERIAL_THRESHOLD,
-} from './fmt';
+  CASH_MATERIAL_THRESHOLD, fmtChoices } from './fmt';
 import { ALL_ASSET_CLASSES } from '../engine/types';
 
 // ─── fmtUsd ───────────────────────────────────────────────────────────────────
@@ -341,5 +340,18 @@ describe('activeFamilies', () => {
     const a = { ...zero, CASH: CASH_MATERIAL_THRESHOLD };
     const b = { ...zero, CASH: CASH_MATERIAL_THRESHOLD };
     expect(activeFamilies(a, b)).not.toContain('CASH');
+  });
+});
+
+describe('fmtChoices (#397, #407)', () => {
+  it('joins choices with "or" when any one covers the trade', () => {
+    expect(fmtChoices(['VOO'])).toBe('VOO');
+    expect(fmtChoices(['VOO', 'IVV'])).toBe('VOO or IVV');
+    expect(fmtChoices(['VOO', 'IVV', 'SPY'])).toBe('VOO, IVV or SPY');
+  });
+
+  it('joins with "and/or" when it takes two or more', () => {
+    expect(fmtChoices(['VEA', 'VXUS'], 'combine')).toBe('VEA and/or VXUS');
+    expect(fmtChoices(['VEA', 'VXUS', 'SCHF'], 'combine')).toBe('VEA, VXUS and/or SCHF');
   });
 });

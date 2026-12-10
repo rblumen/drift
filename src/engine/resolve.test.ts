@@ -176,8 +176,67 @@ describe('Resolution (supports Goal 4): ambiguous — multiple tickers cover the
       { accountId: 'ira', ticker: 'VOO',   marketValue: 10_000 },
       { accountId: 'ira', ticker: 'IVV',   marketValue: 5_000 },
     ];
-    const [r] = resolveTradeVehicles([sell(-8_000)], positions, {}, classify);
+    const [r] = resolveTradeVehicles([sell(-4_000)], positions, {}, classify);
     expect(r.candidateTickers).toEqual(['VOO', 'IVV']);
+  });
+
+  // #407 — "X or Y" is only true when either holding alone covers the sell.
+  describe('a sell is checked against what each holding has (#407)', () => {
+    const intl = (deltaUsd: number): Trade =>
+      ({ accountId: 'ira', assetClass: 'DEVELOPED_INTL', deltaUsd, inTaxableAccount: false });
+    const held: Position[] = [
+      { accountId: 'ira', ticker: 'VEA',  marketValue: 5_000 },
+      { accountId: 'ira', ticker: 'VXUS', marketValue: 2_500 },
+    ];
+    const rows = (deltaUsd: number, positions = held, minTradeUsd = 250) =>
+      resolveTradeVehicles([intl(deltaUsd)], positions, {}, classify, undefined, minTradeUsd)
+        .map(r => ({ ticker: r.ticker, choices: r.candidateTickers, mode: r.candidateMode, usd: Math.round(r.deltaUsd) }));
+
+    it('either holding covers it: "X or Y"', () => {
+      expect(rows(-2_000)).toEqual([{ ticker: undefined, choices: ['VEA', 'VXUS'], mode: undefined, usd: -2_000 }]);
+    });
+
+    it('only one holding covers it: that holding is named', () => {
+      expect(rows(-3_000)).toEqual([{ ticker: 'VEA', choices: undefined, mode: undefined, usd: -3_000 }]);
+    });
+
+    it('lists only the holdings that cover it when several do', () => {
+      const three = [...held, { accountId: 'ira', ticker: 'SCHF', marketValue: 4_000 }];
+      expect(rows(-3_000, three)).toEqual([{ ticker: undefined, choices: ['VEA', 'SCHF'], mode: undefined, usd: -3_000 }]);
+    });
+
+    it('none covers it alone but together they do: "X and/or Y"', () => {
+      expect(rows(-6_000)).toEqual([{ ticker: undefined, choices: ['VEA', 'VXUS'], mode: 'combine', usd: -6_000 }]);
+    });
+
+    it('it takes all they have: one row per holding, no choice', () => {
+      expect(rows(-7_500)).toEqual([
+        { ticker: 'VEA',  choices: undefined, mode: undefined, usd: -5_000 },
+        { ticker: 'VXUS', choices: undefined, mode: undefined, usd: -2_500 },
+      ]);
+    });
+
+    it('within the minimum trade size of all they have counts as all', () => {
+      const out = rows(-7_400);
+      expect(out.map(r => r.ticker)).toEqual(['VEA', 'VXUS']);
+      expect(out.reduce((s, r) => s + r.usd, 0)).toBe(-7_400);
+      // With no slack the same sale still leaves a choice of mix.
+      expect(rows(-7_400, held, 0)[0].mode).toBe('combine');
+    });
+
+    it('counts a holding net of a sell already routed to it', () => {
+      // VEA is also sold 3,000 by a pinned trade, leaving 2,000: neither holding
+      // now covers a 2,700 sale alone.
+      const pinned: Trade = { ...intl(-3_000), forceTicker: 'VEA' };
+      const out = resolveTradeVehicles([pinned, intl(-2_700)], held, {}, classify, undefined, 250);
+      const open = out.find(r => !r.ticker);
+      expect(open?.candidateMode).toBe('combine');
+      expect(open?.candidateTickers).toEqual(['VEA', 'VXUS']);
+    });
+
+    it('a buy has no such limit and stays "X or Y"', () => {
+      expect(rows(50_000)).toEqual([{ ticker: undefined, choices: ['VEA', 'VXUS'], mode: undefined, usd: 50_000 }]);
+    });
   });
 
   it('a greenfield trade has no choices to name', () => {

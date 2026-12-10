@@ -1,0 +1,71 @@
+{
+  "name": "issue-407-sell-needs-both-holdings",
+  "description": "Regression #407: a Roth must sell 6,000 of developed international and holds two such funds worth 5,000 and 2,500. Neither covers the sale alone, so the row must say it takes both (\"and/or\"), not offer a choice of one (\"or\")",
+  "principle": 4,
+  "accounts": [
+    {
+      "id": "roth",
+      "name": "Roth IRA",
+      "institution": "Schwab",
+      "type": "ROTH_IRA"
+    }
+  ],
+  "holdings": [
+    {
+      "accountId": "roth",
+      "ticker": "VEA",
+      "marketValue": 5000
+    },
+    {
+      "accountId": "roth",
+      "ticker": "VXUS",
+      "marketValue": 2500
+    },
+    {
+      "accountId": "roth",
+      "ticker": "VOO",
+      "marketValue": 12500
+    }
+  ],
+  "strategy": {
+    "targets": {
+      "US_TOTAL_MARKET": 0.0,
+      "US_LARGE_CAP": 0.925,
+      "DEVELOPED_INTL": 0.075,
+      "EMERGING_INTL": 0.0,
+      "FIXED_INCOME": 0.0,
+      "ALTERNATIVES": 0.0,
+      "CASH": 0.0
+    },
+    "placement": {},
+    "toleranceAbs": 0.01,
+    "toleranceRel": 0,
+    "rebalanceTargetFraction": 0.5,
+    "minTradeUsd": 250
+  },
+  "expected": {
+    "resolvedTrades": [
+      {
+        "accountId": "roth",
+        "ticker": null,
+        "assetClass": "DEVELOPED_INTL",
+        "candidateTickers": [
+          "VEA",
+          "VXUS"
+        ],
+        "candidateMode": "combine",
+        "deltaUsd": -6000
+      },
+      {
+        "accountId": "roth",
+        "ticker": "VOO",
+        "deltaUsd": 6000
+      }
+    ],
+    "absentFlags": [
+      {
+        "kind": "ENGINE_CHECK_FAILED"
+      }
+    ]
+  }
+}

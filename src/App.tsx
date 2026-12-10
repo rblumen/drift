@@ -354,8 +354,8 @@ export default function App() {
   const resolvedTrades = useMemo(() => {
     const classify = makeClassifier(tickerOverrides);
     if (linked.withheld) return [];
-    return resolveTradeVehicles(result.trades, enginePositions, decompositions, classify, strategy.targets);
-  }, [linked.withheld, result.trades, enginePositions, decompositions, tickerOverrides, strategy.targets]);
+    return resolveTradeVehicles(result.trades, enginePositions, decompositions, classify, strategy.targets, strategy.minTradeUsd);
+  }, [linked.withheld, result.trades, enginePositions, decompositions, tickerOverrides, strategy.targets, strategy.minTradeUsd]);
 
   const unmappedCount = result.flags.filter(f => f.kind === 'UNMAPPED_HOLDING').length;
 

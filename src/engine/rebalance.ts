@@ -272,7 +272,7 @@ export function rebalance(
     taxAdjusted?: RebalanceResult['taxAdjusted'];
   }): RebalanceResult => {
     const nativeValueByAccount = nativeAllocationByAccount(originalAccounts, originalPositions, classify, decompositions);
-    const resolvedForDisplay = resolveTradeVehicles(r.trades, originalPositions, decompositions, classify, strategy.targets);
+    const resolvedForDisplay = resolveTradeVehicles(r.trades, originalPositions, decompositions, classify, strategy.targets, strategy.minTradeUsd);
     const projectedNativeValueByAccount = projectedNativeAllocationByAccount(
       nativeValueByAccount, resolvedForDisplay, classify, decompositions,
     );
