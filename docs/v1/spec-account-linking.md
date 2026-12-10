@@ -806,7 +806,7 @@ and come back; the right response then is to wait. So alerts read the daily
 drift history (§5.14), not just today's state.
 - **User-created and opt-in.** Under **Drift alerts** in the account menu (a dialog; moved out of the Strategy tab, which was already full: decided 2026-12-10, #431; Results → Next steps links to it), per portfolio: turn
   an alert on, pick when it may email (`daily`, `weekly`, or `monthly`), and
-  pick a rule. Off by default; pause or delete at any time. It uses that
+  pick a rule. Off by default; pause or delete at any time. A new alert starts as a weekly email on Monday, 3 of the last 5 days (decided 2026-12-10, #431: look on a schedule, act only when drift has lasted). The rule is still checked every weekday; the email goes on the scheduled day only if the class is still outside its band that day. It uses that
   portfolio's own tolerance bands.
 - **Rules,** evaluated per asset class and direction (over or under), always
   requiring the **latest** snapshot to be out of band in that direction:

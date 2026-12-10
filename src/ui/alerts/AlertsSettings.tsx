@@ -12,7 +12,8 @@ import { AC_LABEL } from '../fmt';
 import { fmtDay } from './historyGeometry';
 
 export const DEFAULT_ALERT: AlertSettingsInput = {
-  enabled: true, schedule: 'daily', day: null, rule: 'persistence', windowDays: 5, minDays: 3,
+  // Weekly, on Monday: look on a schedule, act only when drift has lasted.
+  enabled: true, schedule: 'weekly', day: 1, rule: 'persistence', windowDays: 5, minDays: 3,
 };
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];

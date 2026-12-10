@@ -33,6 +33,7 @@ describe('AlertsSettings', () => {
     expect(el.querySelector('select')).toBeNull();
     await click(sw);
     expect(s.save).toHaveBeenCalledWith(DEFAULT_ALERT);
+    expect(DEFAULT_ALERT).toMatchObject({ schedule: 'weekly', day: 1, rule: 'persistence', windowDays: 5, minDays: 3 });
   });
 
   it('says what is emailed and where', async () => {
@@ -55,13 +56,13 @@ describe('AlertsSettings', () => {
     expect(save.disabled).toBe(true);
     const schedule = el.querySelector<HTMLSelectElement>('#alert-schedule')!;
     await act(async () => {
-      schedule.value = 'weekly';
+      schedule.value = 'monthly';
       schedule.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    expect(el.querySelector('[aria-label="Day of the week"]')).not.toBeNull();
+    expect(el.querySelector('[aria-label="Day of the month"]')).not.toBeNull();
     expect(save.disabled).toBe(false);
     await click(save);
-    expect(s.save).toHaveBeenCalledWith({ ...DEFAULT_ALERT, schedule: 'weekly', day: 1 });
+    expect(s.save).toHaveBeenCalledWith({ ...DEFAULT_ALERT, schedule: 'monthly', day: 1 });
   });
 
   it('deletes the alert', async () => {
