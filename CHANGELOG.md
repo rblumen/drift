@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-10
+
 ### Added
 - Results: a "By account" chart in the household allocation card. Each account is a row sized by its share of the household and split by asset class, shown for current holdings and after the recommended trades, so you can see what moves between accounts. A bar under each side shows the household as a whole (#277)
 
@@ -378,7 +380,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - All computation is client-side — no backend, no network calls, no telemetry.
 - Synthetic fixtures only; real financial data is git-ignored.
 
-[Unreleased]: https://github.com/rblumen/drift/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/rblumen/drift/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/rblumen/drift/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/rblumen/drift/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/rblumen/drift/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/rblumen/drift/compare/v0.8.0...v0.9.0
