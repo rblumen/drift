@@ -1037,6 +1037,16 @@ export function AccountsPanel({
                 </div>
               );
             })}
+            {/* A quiet second way in, where the eye lands after the last account. */}
+            {!showAdd && (
+              <button
+                type="button"
+                onClick={() => { setShowAdd(true); setEditingId(null); }}
+                className="mt-1 pl-[22px] py-1 text-[12px] italic text-muted-3 hover:text-brand-600 transition-colors"
+              >
+                + add account
+              </button>
+            )}
           </div>
         </Card>
       )}

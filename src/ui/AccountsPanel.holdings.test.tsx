@@ -281,3 +281,14 @@ describe('typing an institution that is not listed (#403)', () => {
     expect(latest.accounts.at(-1)?.institution).toBe('Other');
   });
 });
+
+describe('adding an account from the bottom of the list (#405)', () => {
+  it('opens the new-account form and hides itself while the form is open', async () => {
+    await render();
+    await click(button('+ add account'));
+    expect(text()).toContain('New account');
+    expect(button('+ add account')).toBeUndefined();
+    await click(button('Cancel'));
+    expect(button('+ add account')).toBeTruthy();
+  });
+});
