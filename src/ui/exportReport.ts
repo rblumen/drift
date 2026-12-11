@@ -3,7 +3,7 @@
  *
  * Generates a self-contained HTML rebalance-report file and triggers a
  * browser download.  The file requires no external dependencies — all styles
- * and the tiny checkbox-persistence script are inlined.
+ * and the small script (checkbox persistence, progress, collapsing) are inlined.
  *
  * Key design decisions:
  *  • HTML over PDF: browser-native checkboxes work everywhere; the user can
@@ -137,6 +137,22 @@ function concentricDonutSvg(
   </div>`;
 }
 
+// ── Progress ring (#438) ────────────────────────────────────────────────────
+// Rendered empty; the embedded script fills it from the saved checkbox state.
+// `scope` is 'all' for the whole trade sheet or an account card's body ID.
+function progressRing(scope: string, size: number): string {
+  const stroke = size >= 20 ? 3 : 2.5;
+  const r = (size - stroke) / 2;
+  const c = (2 * Math.PI * r).toFixed(2);
+  const mid = size / 2;
+  return `<svg class="ring" data-ring="${esc(scope)}" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">`
+    + `<circle class="ring-bg" cx="${mid}" cy="${mid}" r="${r}" stroke-width="${stroke}"/>`
+    + `<circle class="ring-fg" cx="${mid}" cy="${mid}" r="${r}" stroke-width="${stroke}" stroke-dasharray="${c}" stroke-dashoffset="${c}"/>`
+    + `</svg>`;
+}
+
+const total = (accts: { itemCount: number }[]) => accts.reduce((s, a) => s + a.itemCount, 0);
+
 // ── CSS ───────────────────────────────────────────────────────────────────────
 
 const CSS = `
@@ -168,11 +184,32 @@ td{padding:7px 12px;border-top:1px solid #f3f4f6;vertical-align:middle}
 .print-btn{background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:7px 16px;font-size:13px;font-weight:600;cursor:pointer}
 .print-btn:hover{background:#4338ca}
 .no-print{}
+.layout{display:flex;gap:24px;justify-content:center;align-items:flex-start}
+.main{flex:1;min-width:0;max-width:860px}
+.nav{position:sticky;top:24px;width:200px;flex-shrink:0;max-height:calc(100vh - 48px);overflow-y:auto;font-size:13px}
+.nav-title{font-size:11px;font-weight:600;color:#6b7280;text-transform:uppercase;letter-spacing:.05em;margin:0 0 6px 8px}
+.nav a{display:flex;align-items:center;gap:6px;padding:4px 8px;border-radius:6px;color:#374151;text-decoration:none}
+.nav a:hover{background:#e5e7eb}
+.nav .nav-acct{padding-left:18px;font-size:12px}
+.nav .nav-acct .nav-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.count{font-size:11px;color:#9ca3af;font-variant-numeric:tabular-nums;white-space:nowrap}
+.count.complete{color:#16a34a}
+.ring{flex-shrink:0;transform:rotate(-90deg)}
+.ring .ring-bg{fill:none;stroke:#e5e7eb}
+.ring .ring-fg{fill:none;stroke:#4f46e5;stroke-linecap:round;transition:stroke-dashoffset .2s}
+.ring.complete .ring-fg{stroke:#16a34a}
+.sheet-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.sheet-head h2{margin:0;flex:1}
+.sheet-progress{display:flex;align-items:center;gap:8px;font-size:13px;color:#374151;font-variant-numeric:tabular-nums}
+.sheet-progress.complete{color:#16a34a}
+.acct-progress{display:flex;align-items:center;gap:6px}
+@media (max-width:1100px){.nav{display:none}}
 @media print{
   body{background:#fff;padding:0}
   .no-print{display:none!important}
   .card{border:1px solid #ccc;break-inside:avoid}
   .card-header{background:#f5f5f5}
+  .acct-body{display:block!important}
 }
 `;
 
@@ -184,26 +221,68 @@ function script(reportId: string): string {
 (function(){
   var ID="${reportId}";
 
-  // Collapsible account cards
+  // Collapsible cards
+  function setOpen(bodyId,open){
+    var body=document.getElementById(bodyId);
+    if(!body)return;
+    body.style.display=open?'block':'none';
+    var btn=document.querySelector('.card-toggle[data-target="'+bodyId+'"]');
+    var chevron=btn&&btn.querySelector('.chevron');
+    if(chevron)chevron.textContent=open?'▾':'▸';
+    if(btn)btn.setAttribute('aria-expanded',open?'true':'false');
+  }
   document.querySelectorAll('.card-toggle').forEach(function(btn){
     btn.addEventListener('click',function(){
       var body=document.getElementById(btn.dataset.target);
-      if(!body)return;
-      var open=body.style.display!=='none';
-      body.style.display=open?'none':'block';
-      var chevron=btn.querySelector('.chevron');
-      if(chevron)chevron.textContent=open?'▸':'▾';
+      if(body)setOpen(btn.dataset.target,body.style.display==='none');
     });
   });
+  // A nav link to an account opens its card.
+  document.querySelectorAll('[data-open]').forEach(function(a){
+    a.addEventListener('click',function(){setOpen(a.dataset.open,true);});
+  });
 
-  // Checkbox persistence + progress
-  var boxes=document.querySelectorAll('.trade-check');
+  // Checkbox persistence + progress (#438)
+  var boxes=[].slice.call(document.querySelectorAll('.trade-check'));
   var total=boxes.length;
+  function count(list){return list.filter(function(b){return b.checked}).length;}
+  function paint(scope,done,all){
+    var complete=all>0&&done===all;
+    document.querySelectorAll('[data-count="'+scope+'"]').forEach(function(el){
+      el.textContent=done+'/'+all;
+      el.classList.toggle('complete',complete);
+    });
+    document.querySelectorAll('[data-ring="'+scope+'"]').forEach(function(svg){
+      var fg=svg.querySelector('.ring-fg');
+      var c=parseFloat(fg.getAttribute('stroke-dasharray'));
+      fg.setAttribute('stroke-dashoffset',String(all>0?c*(1-done/all):c));
+      svg.classList.toggle('complete',complete);
+    });
+  }
+  function acctBoxes(bodyId){
+    var body=document.getElementById(bodyId);
+    return body?[].slice.call(body.querySelectorAll('.trade-check')):[];
+  }
   function updateProgress(){
-    var done=[].filter.call(boxes,function(b){return b.checked}).length;
+    var done=count(boxes);
     document.querySelectorAll('.progress').forEach(function(el){
       el.textContent=done+' / '+total+' completed';
     });
+    var sheet=document.querySelector('.sheet-progress');
+    if(sheet){
+      sheet.classList.toggle('complete',total>0&&done===total);
+      var label=sheet.querySelector('.sheet-label');
+      if(label)label.textContent=done+' of '+total+' completed';
+    }
+    paint('all',done,total);
+    document.querySelectorAll('.acct-card').forEach(function(card){
+      var list=acctBoxes(card.dataset.body);
+      paint(card.dataset.body,count(list),list.length);
+    });
+  }
+  function isComplete(bodyId){
+    var list=acctBoxes(bodyId);
+    return list.length>0&&count(list)===list.length;
   }
   boxes.forEach(function(cb){
     var key=ID+':'+cb.id;
@@ -212,7 +291,14 @@ function script(reportId: string): string {
       cb.closest('.trade-item').classList.toggle('done',cb.checked);
       try{cb.checked?localStorage.setItem(key,'1'):localStorage.removeItem(key);}catch(e){}
       updateProgress();
+      // Ticking an account's last order collapses its card; unticking leaves it as it is.
+      var card=cb.closest('.acct-card');
+      if(cb.checked&&card&&isComplete(card.dataset.body))setOpen(card.dataset.body,false);
     });
+  });
+  // Accounts already complete when the report opens start collapsed.
+  document.querySelectorAll('.acct-card').forEach(function(card){
+    if(isComplete(card.dataset.body))setOpen(card.dataset.body,false);
   });
   updateProgress();
 })();
@@ -428,6 +514,7 @@ export function buildHtml(result: RebalanceResult, accounts: Account[], resolved
 
   // ── Per-account trade sections ──────────────────────────────────────────────
   let tradeIndex = 0;
+  const navAccounts: { id: string; bodyId: string; name: string; itemCount: number }[] = [];
 
   const accountSections = accounts.map(acct => {
     // Resolved trades for the checklist (merged blended-fund rows with tickers).
@@ -538,20 +625,30 @@ export function buildHtml(result: RebalanceResult, accounts: Account[], resolved
         <tbody>${holdingsRows}</tbody>
       </table>` : '';
 
-    const cardBodyId = `body-${acct.id.replace(/[^a-zA-Z0-9]/g, '-')}`;
+    const slug = acct.id.replace(/[^a-zA-Z0-9]/g, '-');
+    const cardBodyId = `body-${slug}`;
+    // Checkable lines: the orders plus any transfer in or out.
+    const itemCount = acctTrades.length + (deposit > 0.5 ? 1 : 0) + (withdrawal > 0.5 ? 1 : 0);
+    // Accounts with nothing to do start collapsed (#438).
+    const startOpen = itemCount > 0;
+    navAccounts.push({ id: `acct-${slug}`, bodyId: cardBodyId, name: acct.name, itemCount });
+    const acctProgress = itemCount > 0
+      ? `<span class="acct-progress" title="Orders completed">${progressRing(cardBodyId, 16)}<span class="count" data-count="${cardBodyId}">0/${itemCount}</span></span>`
+      : '';
 
     return `
-    <div class="card">
-      <div class="card-header card-toggle" data-target="${cardBodyId}">
+    <div class="card acct-card" id="acct-${slug}" data-body="${cardBodyId}">
+      <div class="card-header card-toggle" data-target="${cardBodyId}" aria-expanded="${startOpen}">
         <div style="flex:1">
           <span style="font-weight:600;color:#111827">${esc(acct.name)}</span>
           <span style="font-size:12px;color:#9ca3af;margin-left:8px">${esc(acct.institution)} · ${esc(ACCT_TYPE_LABEL[acct.type])}</span>
           ${lockBadge}
         </div>
+        ${acctProgress}
         ${netStr}
-        <span class="chevron" style="font-size:11px;color:#9ca3af;margin-left:8px">▾</span>
+        <span class="chevron" style="font-size:11px;color:#9ca3af;margin-left:8px">${startOpen ? '▾' : '▸'}</span>
       </div>
-      <div id="${cardBodyId}">
+      <div id="${cardBodyId}" class="acct-body"${startOpen ? '' : ' style="display:none"'}>
         ${holdingsHtml ? `<div style="border-bottom:1px solid #f3f4f6">${holdingsHtml}</div>` : ''}
         ${piesHtml}
         ${depositRow}
@@ -561,6 +658,36 @@ export function buildHtml(result: RebalanceResult, accounts: Account[], resolved
       </div>
     </div>`;
   }).join('');
+
+  // ── Side navigation (#438) ──────────────────────────────────────────────────
+  const hasTrades = resolvedTrades.length > 0;
+  const itemTotal = total(navAccounts);
+  const sheetTitle = hasTrades ? 'Trade sheet' : 'Account Allocations';
+  const navLink = (href: string, label: string, extra = '') =>
+    `<a href="#${href}"${extra}><span class="nav-name">${esc(label)}</span></a>`;
+  const navSections = [
+    flagsHtml ? navLink('sec-flags', 'Flags') : '',
+    cashSection ? navLink('sec-cash', 'Cash deployment') : '',
+    withdrawalSection ? navLink('sec-withdrawal', 'Withdrawal plan') : '',
+    navLink('sec-allocation', 'Household allocation'),
+    `<a href="#sec-trades"><span class="nav-name">${esc(sheetTitle)}</span>${
+      itemTotal > 0 ? `<span class="count" data-count="all">0/${itemTotal}</span>` : ''
+    }</a>`,
+  ].join('');
+  const navAccountLinks = navAccounts.map(a =>
+    `<a class="nav-acct" href="#${a.id}" data-open="${a.bodyId}"><span class="nav-name">${esc(a.name)}</span>${
+      a.itemCount > 0 ? `<span class="count" data-count="${a.bodyId}">0/${a.itemCount}</span>` : ''
+    }</a>`).join('');
+  const nav = `
+  <nav class="nav no-print" aria-label="Report sections">
+    <div class="nav-title">Contents</div>
+    ${navSections}
+    ${navAccountLinks}
+  </nav>`;
+
+  const sheetProgress = itemTotal > 0
+    ? `<span class="sheet-progress">${progressRing('all', 22)}<span class="sheet-label">0 of ${itemTotal} completed</span></span>`
+    : '';
 
   // ── Assemble ────────────────────────────────────────────────────────────────
   return `<!DOCTYPE html>
@@ -572,7 +699,9 @@ export function buildHtml(result: RebalanceResult, accounts: Account[], resolved
 <style>${CSS}</style>
 </head>
 <body>
-<div style="max-width:860px;margin:0 auto">
+<div class="layout">
+${nav}
+<div class="main">
 
   <!-- Header -->
   <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:20px;gap:12px;flex-wrap:wrap">
@@ -591,25 +720,29 @@ export function buildHtml(result: RebalanceResult, accounts: Account[], resolved
   </div>
 
   <!-- Flags -->
-  ${flagsHtml}
+  ${flagsHtml ? `<div id="sec-flags">${flagsHtml}</div>` : ''}
 
   <!-- Cash deployment -->
-  ${cashSection}
+  ${cashSection ? `<div id="sec-cash">${cashSection}</div>` : ''}
 
   <!-- Spending / withdrawal plan -->
-  ${withdrawalSection}
+  ${withdrawalSection ? `<div id="sec-withdrawal">${withdrawalSection}</div>` : ''}
 
   <!-- Allocation table -->
-  ${allocSection}
+  <div id="sec-allocation">${allocSection}</div>
 
   <!-- Per-account sections -->
-  <h2 style="margin-bottom:10px">${resolvedTrades.length > 0 ? 'Recommended Trades' : 'Account Allocations'}</h2>
-  ${resolvedTrades.length === 0
+  <div class="sheet-head" id="sec-trades">
+    <h2>${sheetTitle}</h2>
+    ${sheetProgress}
+  </div>
+  ${!hasTrades
     ? `<div class="flag flag-blue" style="border-color:#86efac;background:#f0fdf4;color:#166534"><strong>Portfolio is within tolerance — no trades needed.</strong></div>`
     : ''
   }
   ${accountSections}
 
+</div>
 </div>
 ${script(reportId)}
 </body>
