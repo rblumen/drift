@@ -4,24 +4,32 @@ import { execSync } from 'child_process'
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import pkg from './package.json'
+import { buildVersion, commitsSinceRelease, isProductionBuild, shortSha } from './build/buildVersion'
 import { connectSrcPolicy } from './build/supabaseCsp'
 
-function gitSha(): string {
-  try { return execSync('git rev-parse --short HEAD').toString().trim(); }
-  catch { return 'unknown'; }
+function git(args: string): string | null {
+  try { return execSync(`git ${args}`, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); }
+  catch { return null; }
 }
 
-// A "release" build is a production build cut from the `stable` branch, per
-// the repo's branch model (see the `/release` skill) — on Vercel that's
-// VERCEL_GIT_COMMIT_REF === 'stable'. VITE_RELEASE_BUILD=1 is a manual
-// override so a local release build (e.g. from the release skill) can opt
-// in too. Everything else — local dev, PR previews, `main` — is not a
-// release, even though it carries a real version + SHA (issue #200: the
-// footer was claiming a release version on every build).
-function isReleaseBuild(): boolean {
-  if (process.env.VITE_RELEASE_BUILD === '1') return true;
-  return process.env.VERCEL_GIT_COMMIT_REF === 'stable';
-}
+// The commit this build is of: Vercel's own value when it gives one, else git's.
+const sha = shortSha(process.env.VERCEL_GIT_COMMIT_SHA ?? git('rev-parse HEAD') ?? undefined);
+
+// Recent commit subjects, newest first, to count commits since the release
+// (build/buildVersion.ts). Without a usable checkout, the build's own commit
+// message still tells a release commit from any other.
+const subjects = git('log --format=%s -n 300')?.split('\n')
+  ?? (process.env.VERCEL_GIT_COMMIT_MESSAGE ? [process.env.VERCEL_GIT_COMMIT_MESSAGE.split('\n')[0]] : []);
+
+// What the build calls itself: `v0.11.0+3 (568990a)` in production, `dev (sha)`
+// everywhere else (#200: only production may show a version; #440: production
+// deploys from main, so the label also says how far past the release it is).
+const label = buildVersion({
+  version: pkg.version,
+  sha,
+  since: commitsSinceRelease(subjects, pkg.version),
+  production: isProductionBuild(process.env),
+});
 
 // Narrows the vercel.json CSP header's connect-src to this build's Supabase
 // host with a second, <meta> policy (see build/supabaseCsp.ts). Computed once
@@ -40,8 +48,8 @@ export default defineConfig({
   ],
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
-    __COMMIT_SHA__:  JSON.stringify(gitSha()),
-    __IS_RELEASE__:  JSON.stringify(isReleaseBuild()),
+    __COMMIT_SHA__:  JSON.stringify(sha),
+    __BUILD_VERSION__: JSON.stringify(label),
   },
   test: {
     environment: 'node',

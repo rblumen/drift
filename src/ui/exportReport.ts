@@ -235,7 +235,8 @@ export function buildHtml(result: RebalanceResult, accounts: Account[], resolved
   const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
   const localDate = localIsoDate(now);
   const reportId = `rebalance-${localDate}-${Math.round(householdValue)}`;
-  const versionTag = `v${__APP_VERSION__} · ${__COMMIT_SHA__}`;
+  // The exact build that made this report: version, commits past it, commit.
+  const versionTag = __BUILD_VERSION__;
 
   // ── Flags section (order matches Results tab) ─────────────────────────────
   const acctName = (id: string) => accounts.find(a => a.id === id)?.name ?? id;

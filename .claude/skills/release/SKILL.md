@@ -7,6 +7,10 @@ description: Cut a versioned release of the drift portfolio rebalancer. Use this
 
 This skill walks through a complete, safe release process: preflight checks → version decision → changelog + version bump (package.json + package-lock.json) → build & test verification → commit to a release branch → PR to `main` → merge → tag → GitHub Release.
 
+**When to release:** when `[Unreleased]` holds something worth telling users about (a finished feature, a milestone, a batch of fixes), not after every PR.
+
+**The release commit's subject must be exactly `chore(release): vX.Y.Z`** (GitHub adds ` (#N)` on squash). The site counts commits since that subject to label itself, e.g. `v0.12.0+3 (abc1234)` (`build/buildVersion.ts`); a different subject makes the count unknown.
+
 A release does not deploy: production deploys from `main` on every merge, so what a release names is already live. The release PR's own merge deploys too, like any other.
 
 There's a **mandatory human confirmation checkpoint** before the merge and tag. Everything before it is reversible; everything after it is permanent.

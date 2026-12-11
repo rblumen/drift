@@ -92,7 +92,8 @@ describe('exportReport buildHtml — trade scenario', () => {
   it('includes the generation date and version tag', () => {
     const html = buildHtml(result, DRIFTED_ACCOUNTS, resolvedTrades, 0, 0, FIXED_NOW);
     expect(html).toContain('January 15, 2027');
-    expect(html).toMatch(/v[\d.]+ · /); // __APP_VERSION__ · __COMMIT_SHA__
+    expect(html).toContain(__BUILD_VERSION__); // the exact build: "dev (sha)" under test
+    expect(__BUILD_VERSION__).toMatch(/^dev( \([0-9a-f]{7}\))?$/);
   });
 
   it('lists both account names and institutions', () => {

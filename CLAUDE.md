@@ -45,7 +45,7 @@ A tool that rebalances investment holdings across multiple accounts (Empower, Sc
 - Never push directly to `main`. Releases reach `main` via the `/release` skill's PR.
 
 ## Deploys and migration safety
-- **Production deploys from `main`.** A merged PR is live within minutes. A release (`/release`) is a version tag and changelog entry; it deploys nothing. Unfinished work on `main` must be unreachable (gated server-side, like `alerts_unavailable`), not just unlinked.
+- **Production deploys from `main`.** A merged PR is live within minutes. A release (`/release`) is a version tag and changelog entry; it deploys nothing. Cut one when `[Unreleased]` holds something worth telling users: a finished feature, a milestone, a batch of fixes. Not per PR. Between releases the site labels itself `vX.Y.Z+N (sha)`: N commits past the release (`build/buildVersion.ts`). That count finds the release by its commit subject, so the release commit must stay `chore(release): vX.Y.Z`. Unfinished work on `main` must be unreachable (gated server-side, like `alerts_unavailable`), not just unlinked.
 - **Rolling back a deployment does not roll back the database.** There are no down migrations. So **every migration must work with the code that is already live**:
   - Add freely: tables, nullable or defaulted columns, indexes, functions, policies, grants.
   - Drop, rename, retype or tighten (`not null`, `unique`, `check`, `revoke`) only in a **later PR**, after a deploy in which no code depends on the old shape. A rename is add → write both → backfill → read new → drop old.
