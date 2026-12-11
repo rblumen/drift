@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The live site now updates when a change is merged, instead of waiting for a numbered release. Releases remain as version tags and changelog entries (#440).
 - The footer shows exactly what the site is running: the last release, how many changes have gone live since, and the commit, for example `v0.11.0+3 (568990a)`. The trade report carries the same label, and a saved portfolio file now records the build that wrote it (#440).
 
+### Fixed
+- The page no longer carries the hosting provider's build details (commit message, deployment ID, author login). They held no secrets or user data.
+
 ## [0.11.0] - 2026-12-10
 
 ### Added
