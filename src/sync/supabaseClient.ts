@@ -20,9 +20,16 @@ interface SupabaseBrowserConfig {
   publishableKey: string;
 }
 
-/** The build's Supabase settings, or null in a guest-only build (no env vars). */
+/** The build's Supabase settings, or null in a guest-only build (no env vars).
+ *
+ *  Each value is read by name. Passing `import.meta.env` whole makes the bundler
+ *  copy every exposed variable into the page, and Vercel exposes its own
+ *  (`VITE_VERCEL_*`: commit message, deployment ID, author) to a Vite build. */
 function supabaseConfig(
-  vars: { VITE_SUPABASE_URL?: string; VITE_SUPABASE_PUBLISHABLE_KEY?: string } = import.meta.env,
+  vars: { VITE_SUPABASE_URL?: string; VITE_SUPABASE_PUBLISHABLE_KEY?: string } = {
+    VITE_SUPABASE_URL: import.meta.env.VITE_SUPABASE_URL,
+    VITE_SUPABASE_PUBLISHABLE_KEY: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+  },
 ): SupabaseBrowserConfig | null {
   const url = vars.VITE_SUPABASE_URL?.trim();
   const publishableKey = vars.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();

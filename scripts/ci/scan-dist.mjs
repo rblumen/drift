@@ -5,6 +5,8 @@
 //   - Supabase secret keys (`sb_secret_` followed by key material; the bare prefix
 //     appears in supabase-js's own key-type check, which is fine);
 //   - the name of any server-only env var (only the two VITE_ names may ship);
+//   - the host's build variables (`VERCEL_*`, `VITE_VERCEL_*`), which mean the
+//     whole environment object was inlined;
 //   - key-shaped values: JWTs (legacy service_role keys), PEM private keys,
 //     TOKEN_ENC_KEYS entries, Resend keys, Sentry DSNs, long hex/base64 secrets.
 //
@@ -27,6 +29,10 @@ const RULES = [
   ['supabase secret key', /sb_secret_[A-Za-z0-9_-]{16,}/],
   // Lookbehind so VITE_SUPABASE_URL doesn't match SUPABASE_URL.
   ['server env var name', new RegExp(`(?<![A-Za-z0-9_])(?:${SERVER_ENV_NAMES.join('|')})(?![A-Za-z0-9_])`)],
+  // The host's build details (commit message, deployment ID, author). They get
+  // in when code uses `import.meta.env` as a whole object instead of reading
+  // one named value: the bundler then inlines every exposed variable.
+  ['host build variable', /(?<![A-Za-z0-9_])(?:VITE_)?VERCEL_[A-Z][A-Z0-9_]*/],
   ['JWT', /eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/],
   ['PEM private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
   ['versioned encryption key', /\bv\d+:[A-Za-z0-9+/]{43}=/],
