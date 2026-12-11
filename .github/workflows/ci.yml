@@ -77,6 +77,15 @@ jobs:
 
       # The Supabase CLI is installed only in this job, not as an npm
       # dependency, so other builds don't download it.
+      # Production deploys from main, and a code rollback doesn't roll the
+      # database back: a new migration must work with the code already live
+      # (CLAUDE.md, "Migration safety"). Fails on a drop, rename, retype or
+      # tightening that the migration doesn't explain. Needs only Node, which
+      # the runner already has. Also part of `npm test`; first here so it
+      # fails before the slow database start.
+      - name: Migration safety
+        run: node scripts/ci/migration-safety.mjs
+
       - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
         with:
           version: 2.122.1
