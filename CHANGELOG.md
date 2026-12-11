@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Drift alerts and history screens** (signed-in alpha, owner only, #431) — the account menu has a Drift alerts item that opens the settings: turn the alert on, choose when the email comes (the day it happens, or a set day each week or month) and what counts as drift, pause it or delete it. It says what the email contains and where it goes. Results has a Drift history card: one small chart per asset class showing its drift from target over 30 days, 90 days, a year or everything, with its band shaded, days outside the band marked, and a table of the same numbers. Results' Next steps also offers "Set a drift alert" (or "Manage drift alert" once one is on), which opens the same settings. A new alert defaults to a weekly email on Monday for drift on 3 of the last 5 weekdays. Guests and other signed-in users see none of this.
 - **A manual sync records the day's drift** (signed-in alpha, owner only, #431) — pressing Sync on a weekday adds that day to the drift history straight away, instead of waiting for the evening check. The evening check's record replaces it. Nothing is recorded if the sync failed or left an account unread.
 
+### Changed
+- The live site now updates when a change is merged, instead of waiting for a numbered release. Releases remain as version tags and changelog entries (#440).
+- The footer shows exactly what the site is running: the last release, how many changes have gone live since, and the commit, for example `v0.11.0+3 (568990a)`. The trade report carries the same label, and a saved portfolio file now records the build that wrote it (#440).
+
 ## [0.11.0] - 2026-12-10
 
 ### Added

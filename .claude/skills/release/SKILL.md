@@ -7,6 +7,12 @@ description: Cut a versioned release of the drift portfolio rebalancer. Use this
 
 This skill walks through a complete, safe release process: preflight checks → version decision → changelog + version bump (package.json + package-lock.json) → build & test verification → commit to a release branch → PR to `main` → merge → tag → GitHub Release.
 
+**When to release:** when `[Unreleased]` holds something worth telling users about (a finished feature, a milestone, a batch of fixes), not after every PR.
+
+**The release commit's subject must be exactly `chore(release): vX.Y.Z`** (GitHub adds ` (#N)` on squash). The site counts commits since that subject to label itself, e.g. `v0.12.0+3 (abc1234)` (`build/buildVersion.ts`); a different subject makes the count unknown.
+
+A release does not deploy: production deploys from `main` on every merge, so what a release names is already live. The release PR's own merge deploys too, like any other.
+
 There's a **mandatory human confirmation checkpoint** before the merge and tag. Everything before it is reversible; everything after it is permanent.
 
 ---
@@ -97,7 +103,6 @@ Ready to release vX.Y.Z. Here's what will happen:
   • Merge PR (squash) and delete the branch
   • Push tag vX.Y.Z
   • Create GitHub Release
-  • Push main → stable (triggers Vercel production deployment)
 
 Proceed? (yes / no)
 ```
@@ -165,15 +170,11 @@ gh release create vX.Y.Z \
 
 ---
 
-## Phase 10: Promote stable
+## Phase 10: Nothing to deploy
 
-Fast-forward the `stable` branch to the release commit. This is what triggers the Vercel production deployment.
+Production deploys from `main` on every merge (CLAUDE.md, "Deploys and migration safety"), so the release PR's merge in Phase 7 is already live. A release is a version tag, a changelog entry and a GitHub Release; it does not deploy anything. There is no `stable` branch: do not create or push one.
 
-```
-git push origin main:stable
-```
-
-If `stable` doesn't exist yet (first release), this command creates it. Vercel must be configured to deploy production from `stable` for this to take effect.
+Check that production is on the release commit: `https://drift.bayleaflabs.com/api/v1/health` reports its short SHA.
 
 ---
 
