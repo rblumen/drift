@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { JSDOM } from 'jsdom';
 import type { Account, Position, AssetClass, PlacementTarget, Flag } from '../engine/types';
 import { ALL_ASSET_CLASSES } from '../engine/types';
 import { DEFAULT_STRATEGY } from '../engine/strategy';
@@ -129,9 +130,10 @@ describe('exportReport buildHtml — trade scenario', () => {
     expect(html).toContain('Taxable sale:');
   });
 
-  it('shows "Recommended Trades" heading when trades exist', () => {
+  it('shows the "Trade sheet" heading when trades exist (#438)', () => {
     const html = buildHtml(result, DRIFTED_ACCOUNTS, resolvedTrades, 0, 0, FIXED_NOW);
-    expect(html).toContain('Recommended Trades');
+    expect(html).toContain('<h2>Trade sheet</h2>');
+    expect(html).not.toContain('Recommended Trades');
     expect(html).not.toContain('Portfolio is within tolerance — no trades needed.');
   });
 
@@ -471,5 +473,89 @@ describe('exportReport buildHtml — flag coverage (issue #306)', () => {
     const html = buildHtml({ ...result, flags: risks }, DRIFTED_ACCOUNTS, resolvedTrades, 0, 0, FIXED_NOW);
     expect(html.match(/Possible wash sale/g)).toHaveLength(1);
     expect(html.match(/selling in <em>/g)).toHaveLength(2);
+  });
+});
+
+// ─── Navigation, progress and auto-collapse (#438) ───────────────────────────
+
+describe('exportReport — navigation, progress and auto-collapse (#438)', () => {
+  const ACCOUNTS: Account[] = [
+    ...DRIFTED_ACCOUNTS,
+    { id: 'idle', name: 'Idle Roth', institution: 'Vanguard', type: 'ROTH_IRA', locked: true },
+  ];
+  const POSITIONS: Position[] = [...DRIFTED_POSITIONS, { accountId: 'idle', ticker: 'FSKAX', marketValue: 10_000 }];
+  const { result, resolvedTrades } = runScenario(ACCOUNTS, POSITIONS, SIMPLE_STRATEGY);
+  const html = buildHtml(result, ACCOUNTS, resolvedTrades, 0, 0, FIXED_NOW);
+  const schwabOrders = resolvedTrades.filter(t => t.accountId === 'schwab').length;
+
+  /** Opens the report with its script running, optionally on top of saved checkbox state. */
+  function open(saved: string[] = []) {
+    const dom = new JSDOM(html, {
+      runScripts: 'dangerously',
+      url: 'http://localhost/',
+      beforeParse(window) {
+        for (const id of saved) window.localStorage.setItem(`rebalance-2027-01-15-${Math.round(result.householdValue)}:${id}`, '1');
+      },
+    });
+    const doc = dom.window.document;
+    const body = (id: string) => doc.getElementById(`body-${id}`)!;
+    const tick = (box: HTMLInputElement) => {
+      box.checked = !box.checked;
+      box.dispatchEvent(new dom.window.Event('change'));
+    };
+    return { doc, body, tick };
+  }
+
+  it('lists every section and account in the side navigation, which is not printed', () => {
+    const { doc } = open();
+    const nav = doc.querySelector('nav.nav')!;
+    expect(nav.classList.contains('no-print')).toBe(true);
+    const hrefs = [...nav.querySelectorAll('a')].map(a => a.getAttribute('href'));
+    expect(hrefs).toEqual(expect.arrayContaining(['#sec-allocation', '#sec-trades', '#acct-schwab', '#acct-ira', '#acct-idle']));
+    for (const href of hrefs) expect(doc.querySelector(href!)).not.toBeNull();
+  });
+
+  it('starts an account with no orders collapsed, and accounts with orders open', () => {
+    const { body } = open();
+    expect(body('idle').style.display).toBe('none');
+    expect(body('schwab').style.display).not.toBe('none');
+    expect(body('ira').style.display).not.toBe('none');
+  });
+
+  it('counts completed orders per account and for the whole trade sheet', () => {
+    const { doc, body, tick } = open();
+    const all = doc.querySelectorAll('.trade-check').length;
+    expect(doc.querySelector('.sheet-label')!.textContent).toBe(`0 of ${all} completed`);
+    expect(doc.querySelector('[data-count="body-schwab"]')!.textContent).toBe(`0/${schwabOrders}`);
+    expect(doc.querySelector('[data-count="body-idle"]')).toBeNull();
+
+    tick(body('schwab').querySelector<HTMLInputElement>('.trade-check')!);
+    expect(doc.querySelector('.sheet-label')!.textContent).toBe(`1 of ${all} completed`);
+    expect(doc.querySelectorAll('[data-count="body-schwab"]')[0].textContent).toBe(`1/${schwabOrders}`);
+    expect(doc.querySelector('[data-count="all"]')!.textContent).toBe(`1/${all}`);
+  });
+
+  it('collapses an account when its last order is ticked, and does not reopen it on untick', () => {
+    const { body, tick } = open();
+    const boxes = [...body('schwab').querySelectorAll<HTMLInputElement>('.trade-check')];
+    boxes.forEach(tick);
+    expect(body('schwab').style.display).toBe('none');
+    expect(body('ira').style.display).not.toBe('none');
+    tick(boxes[0]);
+    expect(body('schwab').style.display).toBe('none');
+  });
+
+  it('starts an account collapsed when the saved state already completes it', () => {
+    const first = open();
+    const ids = [...first.body('schwab').querySelectorAll<HTMLInputElement>('.trade-check')].map(b => b.id);
+    const { body, doc } = open(ids);
+    expect(body('schwab').style.display).toBe('none');
+    expect(doc.querySelector('[data-count="body-schwab"]')!.classList.contains('complete')).toBe(true);
+  });
+
+  it('opens a collapsed account from its navigation link', () => {
+    const { doc, body } = open();
+    doc.querySelector<HTMLAnchorElement>('a[href="#acct-idle"]')!.click();
+    expect(body('idle').style.display).toBe('block');
   });
 });

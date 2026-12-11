@@ -1060,7 +1060,7 @@ export function ResultsPanel({
           <HelpDef term="Drift">Current minus Target. The bar shows magnitude — orange = over, blue = under.</HelpDef>
           <HelpDef term="After trades">Projected allocation once the recommended trades are executed.</HelpDef>
         </HelpSection>
-        <HelpSection title="Recommended trades">
+        <HelpSection title="Trade sheet">
           <HelpDef term="BUY (blue)">Buy this amount of the asset class in this account.</HelpDef>
           <HelpDef term="SELL (orange)">Sell this amount. Check for taxable sale warnings before executing.</HelpDef>
         </HelpSection>
@@ -1336,7 +1336,7 @@ export function ResultsPanel({
         </div>
       ) : (
         <div className="space-y-4">
-          <h3 className="text-sm font-medium text-gray-700">Recommended trades</h3>
+          <h3 className="text-sm font-medium text-gray-700">Trade sheet</h3>
 
           {tradesByAccount.map(({ account, trades: acctTrades, before, after }) => {
             const deposit    = depositByAccount[account.id] ?? 0;
