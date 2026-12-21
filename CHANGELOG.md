@@ -16,8 +16,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - The "Recommended trades" heading is now "Trade sheet", on Results and in the downloaded report (#438)
-
-### Changed
 - The live site now updates when a change is merged, instead of waiting for a numbered release. Releases remain as version tags and changelog entries (#440).
 - The footer shows exactly what the site is running: the last release, how many changes have gone live since, and the commit, for example `v0.11.0+3 (568990a)`. The trade report carries the same label, and a saved portfolio file now records the build that wrote it (#440).
 
