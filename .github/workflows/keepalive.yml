@@ -2,9 +2,9 @@ name: Keep databases awake
 
 # Supabase pauses a free project after 7 days with no activity (runbook §1.1).
 # Vercel runs crons only on production deployments, never on previews, so the
-# daily /api/v1/health cron doesn't reach staging, and production's waits for
-# the next release from `stable`. This job calls public.health_ping() on both
-# projects every day instead.
+# daily /api/v1/health cron doesn't reach staging. This job calls
+# public.health_ping() on both projects every day, so neither depends on a
+# deployment's cron.
 #
 # It uses each project's publishable key, which is safe in the browser and may
 # call only health_ping() while signed out (anon grants, M3 migrations). No

@@ -44,6 +44,15 @@ A tool that rebalances investment holdings across multiple accounts (Empower, Sc
 - Use a **draft PR** for in-progress work that needs remote backup but isn't ready for merge.
 - Never push directly to `main`. Releases reach `main` via the `/release` skill's PR.
 
+## Deploys and migration safety
+- **Production deploys from `main`.** A merged PR is live within minutes. A release (`/release`) is a version tag and changelog entry; it deploys nothing. Cut one when `[Unreleased]` holds something worth telling users: a finished feature, a milestone, a batch of fixes. Not per PR. Between releases the site labels itself `vX.Y.Z+N (sha)`: N commits past the release (`build/buildVersion.ts`). That count finds the release by its commit subject, so the release commit must stay `chore(release): vX.Y.Z`. Unfinished work on `main` must be unreachable (gated server-side, like `alerts_unavailable`), not just unlinked.
+- **Rolling back a deployment does not roll back the database.** There are no down migrations. So **every migration must work with the code that is already live**:
+  - Add freely: tables, nullable or defaulted columns, indexes, functions, policies, grants.
+  - Drop, rename, retype or tighten (`not null`, `unique`, `check`, `revoke`) only in a **later PR**, after a deploy in which no code depends on the old shape. A rename is add → write both → backfill → read new → drop old.
+  - A bad migration is fixed by a new migration, never by editing one that has been applied.
+- **Migrations are applied by hand** (the "Migrate database" workflow, from `main`, production with the owner's approval), so new code is live before its migration. New code must fail safe until then: a route that needs the new schema answers `503 db_unavailable`; nothing in guest mode depends on it. Apply the migration right after the merge.
+- CI enforces the destructive half: `scripts/ci/migration-safety.mjs` fails a new migration that drops, renames, retypes or tightens, unless the file says why it is safe now: `-- migration-safety: allow <rule>: <reason>`. Use the override only when you have checked that no deployed code needs the old shape, and say what you checked.
+
 ## Changelog hygiene
 - Keep the `[Unreleased]` section of `CHANGELOG.md` current. After any substantive change (new feature, bug fix, behavior change, notable refactor), add a brief entry under the appropriate subsection (`Added`, `Changed`, `Fixed`, `Removed`). Do this as part of the same commit as the code change — not as a separate step later.
 - Follow [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) format. Entries should describe user-visible impact, not implementation detail (e.g. "Add wash-sale warning flag to Results panel" not "added WASH_SALE_RISK to engine flags map").

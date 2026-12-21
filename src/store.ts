@@ -327,11 +327,21 @@ export function clearBackups(): void {
  * Serialise state to a JSON file and trigger a browser download.
  * Filename includes today's date for easy archiving.
  */
+/** What a saved portfolio file says about the build that wrote it: the exact
+ *  version and commit, and when. Read by people (a bug report, an old backup);
+ *  loading a file ignores it. No portfolio data. */
+export interface SavedWith { app: 'drift'; build: string; commit: string; savedAt: string }
+
+/** The file's contents: the portfolio, then the stamp. */
+export function fileContents(state: AppState, now: Date): AppState & { savedWith: SavedWith } {
+  return { ...state, savedWith: { app: 'drift', build: __BUILD_VERSION__, commit: __COMMIT_SHA__, savedAt: now.toISOString() } };
+}
+
 export function saveJson(state: AppState): void {
   const d        = new Date();
   const dateStr  = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const filename = `portfolio-${dateStr}.json`;
-  const blob     = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const blob     = new Blob([JSON.stringify(fileContents(state, d), null, 2)], { type: 'application/json' });
   const url      = URL.createObjectURL(blob);
   const anchor   = document.createElement('a');
   anchor.href     = url;

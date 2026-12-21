@@ -383,3 +383,17 @@ describe('two-tab save guard (#332)', () => {
     expect(isForeignSaveEvent({ key: 'rebalancer-v1-backups' })).toBe(false);
   });
 });
+
+describe('fileContents (the saved portfolio file)', () => {
+  it('stamps the exact build and time, and loads back as the same portfolio', async () => {
+    const { fileContents } = await import('./store');
+    const file = fileContents(DEFAULT_APP_STATE, new Date('2026-12-11T17:00:00Z'));
+    expect(file.savedWith).toEqual({ app: 'drift', build: __BUILD_VERSION__, commit: __COMMIT_SHA__, savedAt: '2026-12-11T17:00:00.000Z' });
+    const { savedWith: _stamp, ...portfolio } = file;
+    expect(portfolio).toEqual(DEFAULT_APP_STATE);
+    // Loading ignores the stamp: it is not part of the portfolio.
+    const loaded = parseAppState(JSON.parse(JSON.stringify(file)));
+    expect(loaded).not.toHaveProperty('savedWith');
+    expect(loaded.accounts).toEqual(DEFAULT_APP_STATE.accounts);
+  });
+});

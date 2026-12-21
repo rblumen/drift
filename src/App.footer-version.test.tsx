@@ -2,17 +2,15 @@
 //
 // Regression coverage for issue #200: the footer previously rendered
 // `v{__APP_VERSION__} ({__COMMIT_SHA__})` on every build, which falsely
-// claimed a tagged release version on non-release builds (local dev, PR
-// previews, `main`). __IS_RELEASE__ (vite.config.ts) is only true for a
-// production build cut from the `stable` branch (or with the manual
-// VITE_RELEASE_BUILD=1 override) — see the fix in src/App.tsx's footer.
+// claimed a release version on builds that weren't one (local dev, PR
+// previews). The footer now shows __BUILD_VERSION__ (build/buildVersion.ts,
+// #440): a version only on a production build, "dev (sha)" everywhere else.
 //
-// __IS_RELEASE__ is a compile-time constant substituted via vite's `define`
-// (same as __APP_VERSION__ / __COMMIT_SHA__), so it can't be flipped per-test
-// with vi.stubGlobal — the literal is already inlined into the compiled
-// module. The test environment never sets VERCEL_GIT_COMMIT_REF=stable or
-// VITE_RELEASE_BUILD, so __IS_RELEASE__ is false here, matching real
-// dev/CI/preview builds — exactly the case this bug affected.
+// __BUILD_VERSION__ is a compile-time constant substituted via vite's
+// `define`, so it can't be flipped per-test. The test environment is never a
+// production build (no VERCEL_ENV=production, no VITE_RELEASE_BUILD), so the
+// label here is the "dev" one, matching real dev/CI/preview builds. The
+// production forms are covered in api/_tests/buildVersion.test.ts.
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { buildState, saveState } from './store';
 import { DEFAULT_STRATEGY } from './engine/strategy';
@@ -42,7 +40,7 @@ beforeEach(() => {
 });
 
 describe('#200 — footer does not claim a release version on non-release builds', () => {
-  it('renders "dev (sha)" instead of a version number when __IS_RELEASE__ is false', async () => {
+  it('renders "dev (sha)" instead of a version number on a build that is not production', async () => {
     seedRealPortfolio();
     await renderApp();
     const footer = document.querySelector('footer');

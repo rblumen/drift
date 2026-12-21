@@ -205,15 +205,9 @@ export function AppFooter() {
           Share feedback
         </a>
         <span>Not investment advice</span>
-        {__IS_RELEASE__ ? (
-          (__APP_VERSION__ && __APP_VERSION__ !== '0.0.0') && (
-            <span>v{__APP_VERSION__}{__COMMIT_SHA__ && __COMMIT_SHA__ !== 'unknown' ? ` (${__COMMIT_SHA__})` : ''}</span>
-          )
-        ) : (
-          // #200: non-release builds (local dev, PR previews, `main`) must
-          // never claim a release version — show the SHA only, tagged "dev".
-          <span>dev{__COMMIT_SHA__ && __COMMIT_SHA__ !== 'unknown' ? ` (${__COMMIT_SHA__})` : ''}</span>
-        )}
+        {/* The last release, how many commits past it, and the commit; "dev" on
+            anything but production (#200, #440: build/buildVersion.ts). */}
+        <span title="The version and commit this page was built from" data-build-version>{__BUILD_VERSION__}</span>
       </span>
     </footer>
   );
