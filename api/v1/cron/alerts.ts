@@ -17,8 +17,10 @@
 //    failed day, send the "couldn't finish" email instead, at most once a week
 //    per alert.
 //
-// The day is the US Eastern calendar date. Weekends are skipped. A market
-// holiday on a weekday gets a snapshot like any other day.
+// The day is the US Eastern calendar date. Only trading days count: weekends
+// and US market holidays are skipped (src/alerts/marketCalendar.ts), because a
+// snapshot on a closed day would repeat the day before. An email whose
+// scheduled day was a holiday goes out on the next trading day (emailDue).
 //
 // Nothing here logs holdings, and the response carries counts and fixed codes
 // only. Emails are fixed text (api/_lib/email.ts).
@@ -35,7 +37,7 @@ import { isCronRequest } from '../../_lib/cronAuth.js';
 import { sendAlertEmail, type AlertEmailKind } from '../../_lib/email.js';
 import { env } from '../../_lib/env.js';
 import { HttpError } from '../../_lib/errors.js';
-import { CURRENT_ENOUGH, isWeekend, parsePortfolios, writeSnapshots } from '../../_lib/snapshots.js';
+import { CURRENT_ENOUGH, closedReason, parsePortfolios, writeSnapshots } from '../../_lib/snapshots.js';
 import { handler, json, type RequestContext } from '../../_lib/handler.js';
 import { createSnapTradeApi, snaptradeMode, type SnapTradeApi, type SnapTradeMode } from '../../_lib/snaptrade.js';
 import { performSync } from '../snaptrade/sync.js';
@@ -89,7 +91,8 @@ export function createAlertCronHandler(deps: AlertCronDeps) {
     const now = deps.now();
     const takenAt = new Date(now).toISOString();
     const date = snapshotDate(new Date(now));
-    if (isWeekend(date)) return json({ ok: true, skipped: 'weekend' });
+    const closed = closedReason(date);
+    if (closed !== null) return json({ ok: true, skipped: closed });
 
     const ownerId = deps.personalOwner();
     if (ownerId === undefined) return json({ ok: true, skipped: 'no_owner' });

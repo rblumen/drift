@@ -806,7 +806,7 @@ and come back; the right response then is to wait. So alerts read the daily
 drift history (§5.14), not just today's state.
 - **User-created and opt-in.** Under **Drift alerts** in the account menu (a dialog; moved out of the Strategy tab, which was already full: decided 2026-12-10, #431; Results → Next steps links to it), per portfolio: turn
   an alert on, pick when it may email (`daily`, `weekly`, or `monthly`), and
-  pick a rule. Off by default; pause or delete at any time. A new alert starts as a weekly email on Monday, 3 of the last 5 days (decided 2026-12-10, #431: look on a schedule, act only when drift has lasted). The rule is still checked every weekday; the email goes on the scheduled day only if the class is still outside its band that day. It uses that
+  pick a rule. Off by default; pause or delete at any time. A new alert starts as a weekly email on Monday, 3 of the last 5 days (decided 2026-12-10, #431: look on a schedule, act only when drift has lasted). The rule is still checked every trading day; the email goes on the scheduled day only if the class is still outside its band that day. It uses that
   portfolio's own tolerance bands.
 - **Rules,** evaluated per asset class and direction (over or under), always
   requiring the **latest** snapshot to be out of band in that direction:
@@ -816,13 +816,15 @@ drift history (§5.14), not just today's state.
     beyond the band in that direction.
   - **`instant`:** the latest snapshot alone (today's behavior).
 
-  Days are snapshot days (weekdays). A missing day (failed sync) doesn't
-  count either way. If fewer than `min_days` snapshots exist in the window,
+  Days are snapshot days: US market trading days. Weekends and NYSE
+  holidays get no snapshot, because one would repeat the day before and count
+  twice (decided 2026-12-22, #448; `src/alerts/marketCalendar.ts`). A missing
+  day (failed sync) doesn't count either way. If fewer than `min_days` snapshots exist in the window,
   the rule waits. `class_overrides` can give a volatile class a longer window.
 - **Episodes, not repeats:** when a rule first fires for a class and
   direction, an episode opens and is emailed once (at once for `daily`, on
   the next scheduled day otherwise; a scheduled day the run missed, such as a
-  weekend, is caught by the next run). It closes when that class's latest
+  market holiday, is caught by the next run). It closes when that class's latest
   snapshot is back in band; only then can the same class and direction alert
   again. The next episode counts only the snapshots **after** that close, so a
   class that dips into band for a day and comes back doesn't email again on
@@ -832,7 +834,7 @@ drift history (§5.14), not just today's state.
   `403 alerts_unavailable` and no Alerts UI. Opening history and alerts to
   free accounts (manual holdings are stored server-side too) or Premium is a
   Gate 3 decision.
-- **Run:** a daily (weekday) Vercel Cron calls `/api/v1/cron/alerts`
+- **Run:** a weekday Vercel Cron calls `/api/v1/cron/alerts`, which does nothing on a market holiday
   (protected by `CRON_SECRET`; Vercel Cron sends a GET, and POST is accepted
   for a run by hand). The day is the US Eastern calendar date. For each of the owner's portfolios it syncs
   linked logins (`sync_runs.trigger = 'cron'`, same lease as manual syncs;
@@ -868,7 +870,7 @@ drift history (§5.14), not just today's state.
 
 ### 5.14 Drift history (alpha: the owner only)
 - **What's recorded:** one `portfolio_snapshots` row per portfolio per
-  weekday, written by the daily cron (§5.13). A manual sync also writes the
+  trading day, written by the daily cron (§5.13). A manual sync also writes the
   day's row, and the later run that day wins. Class weights, targets, bands,
   and drift only; no dollar values.
 - **View:** Results → **History**. For each asset class, a line of drift

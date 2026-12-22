@@ -1,9 +1,10 @@
 // Writing the day's drift snapshots (spec-account-linking §5.14): one row per
-// portfolio per weekday, weights, targets and bands only. Shared by the daily
+// portfolio per trading day, weights, targets and bands only. Shared by the daily
 // cron (§5.13) and a manual sync, so both compute a snapshot the same way.
 
 import { portfolioSnapshot } from '../../src/alerts/portfolioDrift.js';
 import { snapshotDate } from '../../src/alerts/snapshot.js';
+import { isTradingDay, isWeekend } from '../../src/alerts/marketCalendar.js';
 import { syncTimes } from '../../src/ingest/compose.js';
 import { appStateSchema, type AppState } from '../../src/ingest/schema.js';
 import type { AlertStore, StoredPortfolio } from './alertStore.js';
@@ -15,9 +16,12 @@ export type SnapshotOutcome = 'written' | 'empty' | 'failed';
 /** Sync results that still leave the stored holdings current enough to record. */
 export const CURRENT_ENOUGH: ReadonlySet<string | null> = new Set([null, 'positions_skipped', 'stale_data', 'removal_pending']);
 
-export function isWeekend(date: string): boolean {
-  const day = new Date(`${date}T00:00:00Z`).getUTCDay();
-  return day === 0 || day === 6;
+/** Why a day gets no snapshot: the market is closed. Null on a trading day.
+ *  A snapshot on a closed day would repeat the day before and count twice in
+ *  the alert rules (src/alerts/marketCalendar.ts). */
+export function closedReason(date: string): 'weekend' | 'market_holiday' | null {
+  if (isWeekend(date)) return 'weekend';
+  return isTradingDay(date) ? null : 'market_holiday';
 }
 
 export interface ParsedPortfolio { id: string; state: AppState | null }
@@ -77,14 +81,14 @@ export async function writeSnapshots(
 }
 
 /** After a manual sync: record today for each of the user's portfolios. The
- *  evening cron's row replaces it. Nothing on a weekend, like the cron. */
+ *  evening cron's row replaces it. Nothing on a weekend or market holiday, like the cron. */
 export async function snapshotAfterSync(
   store: Pick<AlertStore, 'portfolios' | 'linked' | 'writeSnapshot'>,
   now: number,
   sha: string,
 ): Promise<number> {
   const date = snapshotDate(new Date(now));
-  if (isWeekend(date)) return 0;
+  if (closedReason(date) !== null) return 0;
   const portfolios = parsePortfolios(await store.portfolios());
   const { outcomes } = await writeSnapshots(store, portfolios, {
     date, takenAt: new Date(now).toISOString(), sha, source: 'sync', syncFailed: false,

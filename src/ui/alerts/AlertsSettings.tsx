@@ -32,7 +32,7 @@ const ERRORS: Record<string, string> = {
 /** What the last daily check found, in words. */
 export function statusText(alert: Alert): string {
   if (!alert.enabled) return 'Paused. No checks run and no email is sent.';
-  if (alert.lastRunAt === null) return 'On. The first check runs on the next weekday evening (US Eastern).';
+  if (alert.lastRunAt === null) return 'On. The first check runs after the next market close (US Eastern).';
   const day = fmtDay(alert.lastRunAt.slice(0, 10));
   const open = alert.episodes.filter(e => e.closedOn === null);
   if (alert.lastResult === 'error') return `Last check ${day}: it couldn't run.`;
@@ -55,6 +55,38 @@ const same = (a: AlertSettingsInput, b: AlertSettingsInput) =>
 
 const field = 'border border-line rounded px-2 py-1.5 text-sm bg-white';
 const lab = 'block text-xs text-gray-500 mb-1';
+
+/** A whole number between `min` and `max` that can be typed freely. The text is
+ *  kept as typed (empty, or briefly out of range while typing "13"), and only an
+ *  in-range value is passed on. Leaving the field settles it into range.
+ *  Clamping on every keystroke turned "clear, type 3" into 1, then 13, then 5. */
+export function DaysField({ value, min, max, label, onChange }: {
+  value: number; min: number; max: number; label: string; onChange: (n: number) => void;
+}) {
+  const [text, setText] = useState(String(value));
+  const [editing, setEditing] = useState(false);
+  const shown = editing ? text : String(value);
+  const settle = () => {
+    const n = Math.round(Number(text));
+    const v = text.trim() === '' || !Number.isFinite(n) ? value : Math.max(min, Math.min(max, n));
+    setEditing(false);
+    setText(String(v));
+    if (v !== value) onChange(v);
+  };
+  return (
+    <input type="number" inputMode="numeric" min={min} max={max} aria-label={label}
+      className={`${field} w-16 text-right`} value={shown}
+      onFocus={() => { setText(String(value)); setEditing(true); }}
+      onChange={e => {
+        setEditing(true);
+        setText(e.target.value);
+        const n = Number(e.target.value);
+        if (e.target.value.trim() !== '' && Number.isInteger(n) && n >= min && n <= max) onChange(n);
+      }}
+      onBlur={settle}
+      onKeyDown={e => { if (e.key === 'Enter') settle(); }} />
+  );
+}
 
 export function AlertsSettings({ alerts }: { alerts: AlertsState }) {
   const { alert, busy, error } = alerts;
@@ -79,7 +111,7 @@ export function AlertsSettings({ alerts }: { alerts: AlertsState }) {
           <div>
             <div className="text-sm text-gray-700">Email me when this portfolio drifts</div>
             <p className="text-xs text-gray-400 mt-0.5 max-w-md">
-              Each weekday evening Drift syncs your linked accounts and checks every asset class against this
+              After each market close Drift syncs your linked accounts and checks every asset class against this
               portfolio's bands (Strategy, Rebalance bands). The email goes to your sign-in address and says only that something drifted: no holdings,
               amounts or tickers. One email per drift, not one a day.
             </p>
@@ -119,7 +151,7 @@ export function AlertsSettings({ alerts }: { alerts: AlertsState }) {
                   )}
                 </div>
                 <p className="text-xs text-gray-400 mt-1">
-                  {draft.schedule === 'daily' ? 'Checked every weekday.' : 'Still checked every weekday; the email waits for your day.'}
+                  {draft.schedule === 'daily' ? 'Checked every trading day.' : 'Still checked every trading day; the email waits for your day, or the next trading day if the market is closed.'}
                 </p>
               </div>
               <div>
@@ -134,15 +166,15 @@ export function AlertsSettings({ alerts }: { alerts: AlertsState }) {
                   <div className="flex flex-wrap items-center gap-2 mt-2 text-sm text-gray-700">
                     {draft.rule === 'persistence' && (
                       <>
-                        <input type="number" min={1} max={draft.windowDays} aria-label="Days outside the band" className={`${field} w-16 text-right`}
-                          value={draft.minDays} onChange={e => set({ minDays: Number(e.target.value) })} />
+                        <DaysField label="Days outside the band" min={1} max={draft.windowDays}
+                          value={draft.minDays} onChange={n => set({ minDays: n })} />
                         <span>of the last</span>
                       </>
                     )}
                     {draft.rule === 'average' && <span>Over the last</span>}
-                    <input type="number" min={1} max={60} aria-label="Days looked at" className={`${field} w-16 text-right`}
-                      value={draft.windowDays} onChange={e => set({ windowDays: Number(e.target.value) })} />
-                    <span>weekdays</span>
+                    <DaysField label="Days looked at" min={1} max={60}
+                      value={draft.windowDays} onChange={n => set({ windowDays: n })} />
+                    <span>trading days</span>
                   </div>
                 )}
               </div>

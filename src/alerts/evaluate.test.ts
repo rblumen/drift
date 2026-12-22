@@ -292,6 +292,8 @@ describe('schedules', () => {
     expect(emailDue({ schedule: 'weekly', day: null }, '2026-01-06', '2026-01-12')).toBe(true);
     expect(emailDue({ schedule: 'monthly', day: null }, '2026-01-06', '2026-01-30')).toBe(false);
     expect(emailDue({ schedule: 'monthly', day: null }, '2026-01-06', '2026-02-02')).toBe(true);
+    // A scheduled Monday that was a market holiday (no run) is caught by Tuesday's run.
+    expect(emailDue({ schedule: 'weekly', day: 1 }, '2027-01-15', '2027-01-19')).toBe(true); // Jan 18: MLK Day
     // The day an episode opens counts.
     expect(emailDue({ schedule: 'weekly', day: 3 }, '2026-01-07', '2026-01-07')).toBe(true);
     // Bad or reversed dates are never due.
