@@ -218,6 +218,16 @@ describe('when it runs', () => {
     expect((await run()).body).toEqual({ ok: true, skipped: 'weekend' });
   });
 
+  it('skips US market holidays: a snapshot then would repeat the day before', async () => {
+    const { run, store, clock } = setup();
+    store.portfolioRows = [{ id: 'p1', state: manualState(0.6) }];
+    clock.now = Date.parse('2026-12-25T22:00:00Z'); // Christmas, a Friday
+    expect((await run()).body).toEqual({ ok: true, skipped: 'market_holiday' });
+    clock.now = Date.parse('2026-12-24T22:00:00Z'); // Christmas Eve: an early close, still a trading day
+    expect((await run()).body).toMatchObject({ date: '2026-12-24', snapshots: 1 });
+    expect(store.snaps.get('p1')!.has('2026-12-25')).toBe(false);
+  });
+
   it('does nothing without a configured owner', async () => {
     const { run, deps } = setup({ owner: undefined });
     const store = vi.spyOn(deps, 'store');
@@ -541,6 +551,13 @@ describe('snapshotAfterSync (a manual sync, §5.14)', () => {
     const store = new FakeStore();
     store.portfolioRows = [{ id: 'p1', state: manualState(0.7) }];
     expect(await snapshotAfterSync(store, WED + 3 * DAY, 'abc1234')).toBe(0);
+    expect(store.snaps.size).toBe(0);
+  });
+
+  it('writes nothing on a market holiday', async () => {
+    const store = new FakeStore();
+    store.portfolioRows = [{ id: 'p1', state: manualState(0.7) }];
+    expect(await snapshotAfterSync(store, Date.parse('2026-12-25T18:00:00Z'), 'abc1234')).toBe(0);
     expect(store.snaps.size).toBe(0);
   });
 });

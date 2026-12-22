@@ -848,8 +848,8 @@ export function NextStepsSection({
             <div className="border-t border-line-2 pt-3 flex flex-col gap-2" data-alert-cta>
               <p className="text-[13px] text-muted-1 leading-relaxed">
                 {alertCta.on
-                  ? 'Your drift alert is on: Drift checks each weekday and emails you when drift lasts.'
-                  : 'Or let Drift watch for you: it checks each weekday and emails you when drift lasts.'}
+                  ? 'Your drift alert is on: Drift checks each trading day and emails you when drift lasts.'
+                  : 'Or let Drift watch for you: it checks each trading day and emails you when drift lasts.'}
               </p>
               <div>
                 <button type="button" onClick={alertCta.open}

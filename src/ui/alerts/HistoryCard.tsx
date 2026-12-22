@@ -184,7 +184,7 @@ export function HistoryView({ status, days, range, setRange, alert }: {
         {status === 'loading' && days.length === 0 && <p className="text-[13px] text-muted-1">Loading history…</p>}
         {status === 'ready' && series.length === 0 && (
           <p className="text-[13px] text-muted-1">
-            No history in this range yet. Drift records one point each weekday evening, after the daily check.
+            No history in this range yet. Drift records one point each trading day, after the market closes.
           </p>
         )}
 
@@ -211,7 +211,7 @@ export function HistoryView({ status, days, range, setRange, alert }: {
             </div>
             <p className="text-[11px] text-muted-2">
               Percentage points above or below target, all panels on the same scale (±{(max * 100).toFixed(0)}pp).
-              One point per weekday; days the sync failed are left out.
+              One point per trading day; market holidays and days the sync failed are left out.
             </p>
           </>
         )}

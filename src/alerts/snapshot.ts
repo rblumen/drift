@@ -36,7 +36,7 @@ export function buildSnapshot(drift: DriftSummary, strategy: Strategy): Snapshot
 }
 
 /** The calendar date, `YYYY-MM-DD`, in US Eastern time: the day the markets
- *  and the cron's weekday schedule go by. */
+ *  and the cron's trading-day schedule go by. */
 export function snapshotDate(at: Date): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',

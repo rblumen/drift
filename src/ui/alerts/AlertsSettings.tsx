@@ -32,7 +32,7 @@ const ERRORS: Record<string, string> = {
 /** What the last daily check found, in words. */
 export function statusText(alert: Alert): string {
   if (!alert.enabled) return 'Paused. No checks run and no email is sent.';
-  if (alert.lastRunAt === null) return 'On. The first check runs on the next weekday evening (US Eastern).';
+  if (alert.lastRunAt === null) return 'On. The first check runs after the next market close (US Eastern).';
   const day = fmtDay(alert.lastRunAt.slice(0, 10));
   const open = alert.episodes.filter(e => e.closedOn === null);
   if (alert.lastResult === 'error') return `Last check ${day}: it couldn't run.`;
@@ -111,7 +111,7 @@ export function AlertsSettings({ alerts }: { alerts: AlertsState }) {
           <div>
             <div className="text-sm text-gray-700">Email me when this portfolio drifts</div>
             <p className="text-xs text-gray-400 mt-0.5 max-w-md">
-              Each weekday evening Drift syncs your linked accounts and checks every asset class against this
+              After each market close Drift syncs your linked accounts and checks every asset class against this
               portfolio's bands (Strategy, Rebalance bands). The email goes to your sign-in address and says only that something drifted: no holdings,
               amounts or tickers. One email per drift, not one a day.
             </p>
@@ -151,7 +151,7 @@ export function AlertsSettings({ alerts }: { alerts: AlertsState }) {
                   )}
                 </div>
                 <p className="text-xs text-gray-400 mt-1">
-                  {draft.schedule === 'daily' ? 'Checked every weekday.' : 'Still checked every weekday; the email waits for your day.'}
+                  {draft.schedule === 'daily' ? 'Checked every trading day.' : 'Still checked every trading day; the email waits for your day, or the next trading day if the market is closed.'}
                 </p>
               </div>
               <div>
@@ -174,7 +174,7 @@ export function AlertsSettings({ alerts }: { alerts: AlertsState }) {
                     {draft.rule === 'average' && <span>Over the last</span>}
                     <DaysField label="Days looked at" min={1} max={60}
                       value={draft.windowDays} onChange={n => set({ windowDays: n })} />
-                    <span>weekdays</span>
+                    <span>trading days</span>
                   </div>
                 )}
               </div>

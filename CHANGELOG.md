@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Drift alerts:** typing a day count no longer turns into a different number (clearing the field and typing 3 used to show 5).
+- **Drift alerts and history count trading days only:** the daily check now skips US market holidays, where a recorded day would only repeat the one before and count twice toward "3 of the last 5". The settings and history say "trading days". An email due on a holiday goes out the next trading day.
 - **Drift history:** each chart has a drift scale and dates, and the card no longer sits right against the feedback buttons.
 - The page no longer carries the hosting provider's build details (commit message, deployment ID, author login). They held no secrets or user data.
 
