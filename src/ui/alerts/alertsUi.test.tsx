@@ -10,7 +10,7 @@ const history = vi.hoisted(() => ({ fetchHistory: vi.fn() }));
 vi.mock('../../sync/supabaseClient', () => ({ getSupabase: async () => ({}) }));
 vi.mock('../../sync/alertsApi', async orig => ({ ...(await orig<typeof import('../../sync/alertsApi')>()), fetchHistory: history.fetchHistory }));
 
-import { AlertsSettings, DEFAULT_ALERT, statusText } from './AlertsSettings';
+import { AlertsSettings, DaysField, DEFAULT_ALERT, statusText } from './AlertsSettings';
 import { HistoryCard } from './HistoryCard';
 
 const P1 = 'c0000000-0000-4000-8000-000000000001';
@@ -93,6 +93,47 @@ describe('AlertsSettings', () => {
   });
 });
 
+// Types into a React-controlled input the way a browser does.
+const type = async (input: HTMLInputElement, value: string) => {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+};
+
+describe('DaysField', () => {
+  it('lets the field be cleared and retyped without jumping to another number', async () => {
+    const onChange = vi.fn();
+    const el = await mount(<DaysField label="Days" value={5} min={1} max={5} onChange={onChange} />);
+    const input = el.querySelector('input')!;
+    await act(async () => { input.focus(); });
+    await type(input, '');
+    expect(input.value).toBe('');
+    expect(onChange).not.toHaveBeenCalled();
+    await type(input, '3');
+    expect(input.value).toBe('3');
+    expect(onChange).toHaveBeenLastCalledWith(3);
+  });
+
+  it('passes on only in-range values while typing, and settles into range on leaving', async () => {
+    const onChange = vi.fn();
+    const el = await mount(<DaysField label="Days" value={5} min={1} max={5} onChange={onChange} />);
+    const input = el.querySelector('input')!;
+    await act(async () => { input.focus(); });
+    await type(input, '13');
+    expect(input.value).toBe('13');
+    expect(onChange).not.toHaveBeenCalled();
+    await act(async () => { input.blur(); });
+    expect(input.value).toBe('5');
+
+    await act(async () => { input.focus(); });
+    await type(input, '');
+    await act(async () => { input.blur(); });
+    expect(input.value).toBe('5'); // empty goes back to the last value
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
 describe('HistoryCard', () => {
   const day = (date: string, drift: number): HistoryDay => ({
     date, inBand: Math.abs(drift) <= 0.05,
@@ -114,6 +155,8 @@ describe('HistoryCard', () => {
     expect(panel.textContent).toContain('outside band');
     expect(panel.querySelector('[data-alert-opened="2026-12-08"]')).not.toBeNull();
     expect(panel.querySelector('svg')?.getAttribute('aria-label')).toContain('US Large Cap');
+    expect([...panel.querySelectorAll('[data-y-tick]')].map(t => t.textContent)).toEqual(['+9pp', '0', '−9pp']);
+    expect([...panel.querySelectorAll('[data-x-tick]')].map(t => t.textContent)).toEqual(['Dec 7', 'Dec 9']);
 
     await click(button(el, 'All'));
     expect(history.fetchHistory).toHaveBeenLastCalledWith(expect.anything(), P1, null);

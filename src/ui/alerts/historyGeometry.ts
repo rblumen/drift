@@ -5,8 +5,9 @@
 import type { HistoryDay } from '../../sync/alertsApi';
 
 export const PANEL_W = 320;
-export const PANEL_H = 112;
-export const PAD = { top: 10, right: 8, bottom: 8, left: 8 };
+export const PANEL_H = 128;
+/** Room on the left for the drift labels and below for the dates. */
+export const PAD = { top: 10, right: 10, bottom: 20, left: 38 };
 
 export interface SeriesPoint {
   date: string;
@@ -86,6 +87,30 @@ export function bandPath(points: SeriesPoint[], s: Scales): string {
   const top = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${n(s.x(p.t))},${n(s.y(p.tolerance))}`).join('');
   const bottom = [...points].reverse().map(p => `L${n(s.x(p.t))},${n(s.y(-p.tolerance))}`).join('');
   return `${top}${bottom}Z`;
+}
+
+/** Vertical axis labels: the top, zero and bottom of the shared scale. */
+export function yTicks(max: number): { value: number; label: string }[] {
+  const pp = Math.round(max * 100);
+  return [{ value: max, label: `+${pp}pp` }, { value: 0, label: '0' }, { value: -max, label: `−${pp}pp` }];
+}
+
+/** Horizontal axis labels: the first and last day, and the middle one when the
+ *  range is long enough for three to fit. `t` is days since the first date. */
+export function xTicks(days: HistoryDay[]): { t: number; label: string; anchor: 'start' | 'middle' | 'end' }[] {
+  if (days.length === 0) return [];
+  const first = dayNumber(days[0].date);
+  const at = (d: HistoryDay) => dayNumber(d.date) - first;
+  const short = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const last = days[days.length - 1];
+  if (days.length === 1) return [{ t: 0, label: short(last.date), anchor: 'middle' }];
+  const ticks: { t: number; label: string; anchor: 'start' | 'middle' | 'end' }[] = [{ t: 0, label: short(days[0].date), anchor: 'start' }];
+  if (days.length >= 5) {
+    const mid = days[Math.floor((days.length - 1) / 2)];
+    ticks.push({ t: at(mid), label: short(mid.date), anchor: 'middle' });
+  }
+  ticks.push({ t: at(last), label: short(last.date), anchor: 'end' });
+  return ticks;
 }
 
 /** The index of the day nearest to a horizontal position (in panel units). */

@@ -11,7 +11,7 @@ import { Card } from '../card';
 import { AC_COLOR, AC_LABEL } from '../fmt';
 import { segmentedTrackStyle, segmentStyle } from '../segmented';
 import {
-  bandPath, buildSeries, fmtDay, fmtPp, linePath, nearestDay, scaleMax, scales,
+  bandPath, buildSeries, fmtDay, fmtPp, linePath, nearestDay, scaleMax, scales, xTicks, yTicks,
   PAD, PANEL_H, PANEL_W, type ClassSeries, type Scales,
 } from './historyGeometry';
 
@@ -23,6 +23,8 @@ const LINE = '#0d3e7a';   // brand-600
 const BAND = '#e8f0f9';   // brand-50
 const OUT = '#c2410c';    // outside the band
 const AXIS = '#c9d0da';
+const TICK = '#8792a0';
+const MONO = 'ui-monospace, monospace';
 const label = (ac: string) => AC_LABEL[ac] ?? ac;
 
 function Panel({
@@ -69,9 +71,14 @@ function Panel({
         <rect x={0} y={0} width={PANEL_W} height={PANEL_H} rx={6} fill="#fff" stroke="#e5e8ee" />
         <path d={bandPath(series.points, s)} fill={BAND} />
         <line x1={PAD.left} x2={PANEL_W - PAD.right} y1={s.y(0)} y2={s.y(0)} stroke={AXIS} strokeWidth={1} />
-        <text x={PANEL_W - PAD.right - 2} y={PAD.top + 8} textAnchor="end" fontSize={9} fill="#8792a0" fontFamily="ui-monospace, monospace">
-          {`±${(max * 100).toFixed(0)}pp`}
-        </text>
+        <g aria-hidden="true" fontSize={9} fill={TICK} fontFamily={MONO}>
+          {yTicks(max).map(t => (
+            <text key={t.label} data-y-tick x={PAD.left - 5} y={s.y(t.value)} textAnchor="end" dominantBaseline="middle">{t.label}</text>
+          ))}
+          {xTicks(days).map(t => (
+            <text key={t.label} data-x-tick x={s.x(t.t)} y={PANEL_H - 6} textAnchor={t.anchor}>{t.label}</text>
+          ))}
+        </g>
         {series.points.length > 1
           ? <path d={linePath(series.points, s)} fill="none" stroke={LINE} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
           : <circle cx={s.x(last.t)} cy={s.y(last.drift)} r={4} fill={LINE} stroke="#fff" strokeWidth={2} />}

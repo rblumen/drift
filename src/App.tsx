@@ -710,7 +710,7 @@ export default function App() {
             />
           )}
           {activeTab === 'results' && !linked.withheld && alerts.available && portfolioId !== null && (
-            <HistoryCard portfolioId={portfolioId} alert={alerts.alert} />
+            <div className="mt-10"><HistoryCard portfolioId={portfolioId} alert={alerts.alert} /></div>
           )}
         </main>
 
