@@ -22,6 +22,8 @@ const ADMIN_IMPORT_ALLOWLIST = new Set<string>([
   'api/_lib/brokerageWriter.ts',
   // The alert cron has no user token; bound to the personal key's owner (D18, §5.13).
   'api/_lib/alertStore.ts',
+  // Profile deletion (D18, spec §5.8): the user ID comes from the verified token or deletion_requests.
+  'api/_lib/deletion.ts',
 ]);
 
 /** SnapTrade's order/trade surface. Read-only calls (positions, balances,
