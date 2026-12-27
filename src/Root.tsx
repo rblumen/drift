@@ -18,6 +18,8 @@ const PAGES: Record<Exclude<Route, 'home'>, ReturnType<typeof lazy>> = {
   'set-password': lazy(() => import('./ui/auth/SetPasswordPage')),
   profile: lazy(() => import('./ui/auth/ProfilePage')),
   waitlist: lazy(() => import('./ui/waitlist/WaitlistPage')),
+  terms: lazy(() => import('./ui/legal/LegalPage').then(m => ({ default: m.TermsPage }))),
+  privacy: lazy(() => import('./ui/legal/LegalPage').then(m => ({ default: m.PrivacyPage }))),
 };
 
 export default function Root() {

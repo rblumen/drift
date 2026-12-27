@@ -6,6 +6,7 @@ import { DriftWordmark } from './Logo';
 import { IconCoffee } from './icons';
 import { GuestOnly } from './privacyCopy';
 import { navigate } from '../routes';
+import { LegalLinks } from './legal/LegalLinks';
 import './LandingPage.css';
 
 // ── Demo allocation data (static) ────────────────────────────────────────────
@@ -335,7 +336,7 @@ export function LandingPage({ onEnter, onDemo, showSignIn = SHOW_SIGN_IN_DEFAULT
       <footer className="lp-footer">
         <div className="lp-wrap lp-foot">
           <DriftWordmark height={22} />
-          <span className="lp-foot-note">Not investment advice · A mechanical calculator over your own inputs.</span>
+          <span className="lp-foot-note">Not investment advice · A mechanical calculator over your own inputs. · <LegalLinks agree /></span>
         </div>
       </footer>
 

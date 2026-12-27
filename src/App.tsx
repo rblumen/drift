@@ -27,6 +27,7 @@ import { ConfirmDialog } from './ui/ConfirmDialog';
 import { LandingPage } from './ui/LandingPage';
 import { WorkflowRail, type RailStep } from './ui/WorkflowRail';
 import { AppBanners } from './ui/shell/AppBanners';
+import { TermsGate } from './ui/legal/TermsGate';
 import { AppFooter, ContextBar, MobileHeader, MobileTabBar, TABS, type Tab } from './ui/shell/AppChrome';
 import {
   buildState, clearState, DEFAULT_APP_STATE, saveJson, loadJson,
@@ -718,6 +719,9 @@ export default function App() {
       </div>
 
       <HowItWorksDrawer open={howItWorksOpen} onClose={() => setHowItWorksOpen(false)} />
+
+      {/* Beta Terms and Privacy Notice acceptance (spec §5.11); off while they are drafts. */}
+      <TermsGate userId={session.status === 'signedIn' && !isDemoMode ? session.userId : null} />
 
       {alertsOpen && alerts.available && (
         <Modal

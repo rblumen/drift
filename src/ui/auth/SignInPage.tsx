@@ -11,6 +11,7 @@ import { navigate } from '../../routes';
 import { getSupabase } from '../../sync/supabaseClient';
 import { signOut, useSession } from '../../sync/session';
 import { AuthShell } from './AuthShell';
+import { LegalLinks } from '../legal/LegalLinks';
 import { emailRedirectBase, environmentMessage, MSG } from './authLogic';
 import { pendingTotpFactor } from './mfa';
 import {
@@ -200,6 +201,9 @@ export default function SignInPage() {
         </p>
         <p className="mt-4">
           Or <RouteLink to="home">keep using Drift as a guest</RouteLink>. No signup, and your data stays in this browser.
+        </p>
+        <p className="mt-4 text-[13px] text-muted-3">
+          <LegalLinks />
         </p>
       </div>
     </AuthShell>

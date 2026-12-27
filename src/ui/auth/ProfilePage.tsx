@@ -21,6 +21,7 @@ import { QrCode } from './QrCode';
 import { useTotpGate } from './useTotpGate';
 import { totpIssuer } from './mfa';
 import { SignOutDialog } from '../account/SignOutDialog';
+import { LegalLinks } from '../legal/LegalLinks';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -70,6 +71,9 @@ export default function ProfilePage() {
       </Section>
       <Section title="Security">
         <AuthenticatorApp />
+      </Section>
+      <Section title="Terms and privacy">
+        <p><LegalLinks /></p>
       </Section>
     </AuthShell>
   );

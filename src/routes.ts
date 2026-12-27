@@ -4,7 +4,7 @@
 
 import { useSyncExternalStore } from 'react';
 
-export type Route = 'home' | 'sign-in' | 'auth-confirm' | 'set-password' | 'waitlist' | 'profile';
+export type Route = 'home' | 'sign-in' | 'auth-confirm' | 'set-password' | 'waitlist' | 'profile' | 'terms' | 'privacy';
 
 export const ROUTE_PATHS: Record<Route, string> = {
   home: '/',
@@ -13,10 +13,12 @@ export const ROUTE_PATHS: Record<Route, string> = {
   'set-password': '/set-password',
   waitlist: '/waitlist',
   profile: '/profile',
+  terms: '/terms',
+  privacy: '/privacy',
 };
 
 /** Routes that need the Supabase client (and so load it). The waitlist posts to
- *  Drift's own API and doesn't. */
+ *  Drift's own API and doesn't; the terms and privacy pages are static. */
 export const AUTH_ROUTES: ReadonlySet<Route> = new Set(['sign-in', 'auth-confirm', 'set-password', 'profile']);
 
 const BY_PATH = new Map<string, Route>(
