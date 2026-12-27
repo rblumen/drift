@@ -4,10 +4,13 @@
 // Supabase code and makes none of these requests.
 //
 // Errors are SyncApiError with a fixed code: the route's `{ error }` code when
-// it is one, else `http_<status>`. Nothing here logs.
+// it is one, else `http_<status>`, with the reply's request ID as `ref` (§5.9:
+// "Error ref 7F3K9A2B"). Failed calls are kept in memory for a problem report
+// (route, status, code and request ID only). Nothing here logs.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { SyncApiError } from './api';
+import { recordFailedRequest, shortRef } from '../support/diagnostics';
 
 const CODE = /^[a-z][a-z_]{0,63}$/;
 
@@ -48,8 +51,10 @@ export async function callServer(
       signal: AbortSignal.timeout(opts.timeoutMs ?? 20_000),
     });
   } catch {
+    recordFailedRequest({ path, status: 0, code: 'network', requestId: null });
     throw new SyncApiError('network', true);
   }
+  const requestId = res.headers.get('X-Request-Id');
   try {
     json = await res.json();
   } catch {
@@ -57,11 +62,17 @@ export async function callServer(
   }
   if (!res.ok) {
     const error = (json as { error?: unknown } | null)?.error;
+    const code = typeof error === 'string' && CODE.test(error) ? error : `http_${res.status}`;
+    recordFailedRequest({ path, status: res.status, code, requestId });
     throw new SyncApiError(
-      typeof error === 'string' && CODE.test(error) ? error : `http_${res.status}`,
+      code,
       res.status >= 500 || res.status === 429 || (opts.retry409 === true && res.status === 409),
+      shortRef(requestId),
     );
   }
-  if (typeof json !== 'object' || json === null) throw new SyncApiError('unexpected_response', false);
+  if (typeof json !== 'object' || json === null) {
+    recordFailedRequest({ path, status: res.status, code: 'unexpected_response', requestId });
+    throw new SyncApiError('unexpected_response', false, shortRef(requestId));
+  }
   return json as Record<string, unknown>;
 }

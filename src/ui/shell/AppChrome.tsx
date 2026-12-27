@@ -190,12 +190,22 @@ export function ContextBar({ title, status, value, savedAt, syncBadge }: {
   );
 }
 
-/** App footer: privacy note, feedback link, disclaimer and build version. */
-export function AppFooter() {
+/** App footer: privacy note, feedback link, Report a problem (§5.9), disclaimer
+ *  and build version. */
+export function AppFooter({ onReportProblem }: { onReportProblem?: () => void }) {
   return (
-    <footer className="flex items-center justify-between gap-3 px-6 py-2.5 border-t border-line bg-white font-mono text-[10.5px] text-muted-3 flex-none">
+    <footer className="flex flex-wrap items-center justify-between gap-3 px-6 py-2.5 border-t border-line bg-white font-mono text-[10.5px] text-muted-3 flex-none">
       <span>© {new Date().getFullYear()} Drift · <FooterPrivacyNote /></span>
-      <span className="flex items-center gap-4">
+      <span className="flex flex-wrap items-center gap-4">
+        {onReportProblem && (
+          <button
+            type="button"
+            onClick={onReportProblem}
+            className="min-h-[44px] md:min-h-0 underline underline-offset-2 hover:text-muted-1"
+          >
+            Report a problem
+          </button>
+        )}
         <a
           href={FEEDBACK_FORM_URL}
           target="_blank"

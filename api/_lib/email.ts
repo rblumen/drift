@@ -48,3 +48,31 @@ export async function sendAlertEmail(
     return false;
   }
 }
+
+/** Where report notices go: support@, which forwards to the maintainer (D12). */
+export const SUPPORT_ADDRESS = 'support@bayleaflabs.com';
+
+/** The maintainer's notice of a new problem report (§5.9): its number only,
+ *  never its contents. True when Resend accepted it. */
+export async function sendReportNotice(
+  reportId: number,
+  kind: 'problem' | 'feedback',
+  fetchImpl: typeof fetch = fetch,
+  apiKey: string | undefined = env.resendApiKey(),
+): Promise<boolean> {
+  if (apiKey === undefined || !Number.isSafeInteger(reportId) || reportId <= 0) return false;
+  const label = kind === 'feedback' ? 'feedback' : 'report';
+  const subject = `New ${label} #${reportId}`;
+  const text = `New ${label} #${reportId}. Read it with the admin script:\n\n  npm run admin:read -- report ${reportId} --reason "<why>"\n`;
+  try {
+    const res = await fetchImpl('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: FROM, to: [SUPPORT_ADDRESS], subject, text }),
+      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}

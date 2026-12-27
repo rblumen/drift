@@ -9,6 +9,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AlertRule, AlertSchedule, ClassState } from '../alerts/types';
 import { SyncApiError } from './api';
+import { callServer } from './serverApi';
 
 export interface AlertEpisode {
   assetClass: string;
@@ -45,51 +46,10 @@ export interface HistoryDay {
   classes: Record<string, HistoryClass>;
 }
 
-const CODE = /^[a-z][a-z_]{0,63}$/;
-const API_TIMEOUT_MS = 20_000;
 const unexpected = () => new SyncApiError('unexpected_response', false);
 
-async function call(client: SupabaseClient, method: string, path: string, body?: unknown): Promise<Record<string, unknown>> {
-  let token: string | undefined;
-  try {
-    const { data, error } = await client.auth.getSession();
-    if (error) throw error;
-    token = data.session?.access_token;
-  } catch {
-    throw new SyncApiError('session_unavailable', true);
-  }
-  if (!token) throw new SyncApiError('not_authenticated', false);
-
-  let res: Response;
-  let json: unknown = null;
-  try {
-    res = await fetch(`/api/v1/${path}`, {
-      method,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(API_TIMEOUT_MS),
-    });
-  } catch {
-    throw new SyncApiError('network', true);
-  }
-  try {
-    json = await res.json();
-  } catch {
-    // Not JSON (a proxy error page, or a cut-off reply): handled below.
-  }
-  if (!res.ok) {
-    const error = (json as { error?: unknown } | null)?.error;
-    throw new SyncApiError(
-      typeof error === 'string' && CODE.test(error) ? error : `http_${res.status}`,
-      res.status >= 500 || res.status === 429,
-    );
-  }
-  if (typeof json !== 'object' || json === null) throw unexpected();
-  return json as Record<string, unknown>;
-}
+const call = (client: SupabaseClient, method: string, path: string, body?: unknown) =>
+  callServer(client, method, path, { body });
 
 export async function listAlerts(client: SupabaseClient): Promise<Alert[]> {
   const { alerts } = await call(client, 'GET', 'alerts');
