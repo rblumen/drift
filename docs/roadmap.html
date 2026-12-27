@@ -11,7 +11,7 @@
 -->
 <script type="application/json" id="roadmap-data">
 {
-  "updated": "2026-12-22",
+  "updated": "2026-12-26",
   "repo": "https://github.com/rblumen/drift",
   "goal": "Drift v1.0: sign-in, cross-device sync, brokerage linking and shared households, while guest mode keeps working with no signup.",
   "phases": [
@@ -92,8 +92,19 @@
       } },
     { "id": "M6", "type": "milestone", "phase": "personal", "title": "Deletion, terms, support, AI summary", "status": "planned",
       "summary": "Account deletion, logged admin scripts, problem reports, Copy summary for AI, terms gate, privacy notice." },
-    { "id": "M6b", "type": "milestone", "phase": "personal", "title": "Mobile web pass", "status": "planned",
-      "summary": "Phone layouts for every screen, PWA manifest, phone-viewport smoke tests, real-device pass." },
+    { "id": "M6b", "type": "milestone", "phase": "personal", "title": "Mobile web pass", "status": "active",
+      "summary": "Phone layouts for every screen, PWA manifest, phone-viewport smoke tests, real-device pass.",
+      "links": [{ "label": "#455", "url": "/issues/455" }],
+      "work": [
+        { "text": "Phone layouts for Results, Accounts, Strategy, Classify and the charts", "done": false },
+        { "text": "Installable PWA: manifest, icons, assets-only service worker, CSP", "done": false },
+        { "text": "Phone-viewport smoke tests in CI", "done": true },
+        { "text": "Real-device pass on an iPhone and an Android phone", "done": false, "owner": "you" }
+      ],
+      "exit": [
+        { "text": "The whole Gate 1 loop works on an iPhone", "done": false, "owner": "you" },
+        { "text": "The whole Gate 1 loop works on an Android phone", "done": false, "owner": "you" }
+      ] },
     { "id": "M6c", "type": "milestone", "phase": "personal", "title": "Drift history and alerts", "status": "active",
       "summary": "Daily snapshots, History chart, persistent-drift email alerts (pull-based).",
       "links": [{ "label": "#431", "url": "/issues/431" }],

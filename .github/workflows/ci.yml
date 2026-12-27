@@ -64,6 +64,40 @@ jobs:
       - name: Scan browser bundle for server secrets
         run: node scripts/ci/scan-dist.mjs dist
 
+  # Spec-account-linking §5.10: the key guest flows at a phone viewport
+  # (iPhone-size WebKit, Android-size Chromium) against a production build on
+  # localhost. A synthetic fixture only; the tests fail any request that
+  # leaves localhost (guest mode sends nothing).
+  phone:
+    name: Phone smoke tests (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium webkit
+
+      - name: Run phone smoke tests
+        run: npm run test:phone
+
+      - name: Upload traces on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: playwright-traces
+          path: test-results/
+          retention-days: 7
+
   # Database role matrix and schema checks (spec-account-linking §9, the
   # database half): local Supabase, every migration applied from scratch,
   # then the pgTAP tests in supabase/tests/.
