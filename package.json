@@ -19,6 +19,7 @@
     "db:lint": "npx --yes supabase@2.122.1 db lint --local --schema public,private,support --level warning --fail-on error",
     "db:test": "npx --yes supabase@2.122.1 test db --local",
     "admin:read": "node scripts/admin/support-read.mjs",
+    "admin:snaptrade-users": "node scripts/admin/snaptrade-users.mjs",
     "lint": "eslint . --max-warnings 0"
   },
   "dependencies": {

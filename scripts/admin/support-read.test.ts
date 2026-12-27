@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 // @ts-expect-error: plain .mjs script, no type declarations
-import { COMMANDS, parseArgs, buildQuery, pgEnv, redact, explain } from './support-read.mjs';
+import { COMMANDS, parseArgs, buildQuery, pgEnv, redact, explain, decryptValue, writeSnapshot } from './support-read.mjs';
+import { encrypt, parseKeyring } from '../../api/_lib/crypto';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const UID = 'a0000000-0000-4000-8000-000000000001';
@@ -24,7 +25,7 @@ describe('support-read admin script', () => {
     expect(parseArgs(['overview', UID, '--reason', WHY])).toMatchObject({ command: 'overview', id: UID, reason: WHY, tickers: false });
     expect(parseArgs(['report', '42', `--reason=${WHY}`])).toMatchObject({ command: 'report', id: '42' });
     expect(parseArgs(['activity', UID, '--reason', WHY, '--limit', '5'])).toMatchObject({ limit: 5 });
-    expect(Object.keys(COMMANDS).sort()).toEqual(['activity', 'holdings', 'overview', 'portfolio', 'report']);
+    expect(Object.keys(COMMANDS).sort()).toEqual(['activity', 'holdings', 'overview', 'portfolio', 'report', 'snapshot']);
   });
 
   it('validates IDs and flags', () => {
@@ -33,7 +34,7 @@ describe('support-read admin script', () => {
     expect(() => parseArgs(['dump', UID, '--reason', WHY])).toThrow(/Unknown command/);
     expect(() => parseArgs(['overview', UID, '--reason', WHY, '--tickers'])).toThrow(/only to holdings/);
     expect(() => parseArgs(['activity', UID, '--reason', WHY, '--limit', '0'])).toThrow(/1 to 200/);
-    expect(() => parseArgs(['overview', UID, '--reason', WHY, '--out', 'x.json'])).toThrow(/Unknown option/);
+    expect(() => parseArgs(['overview', UID, '--reason', WHY, '--out', 'x.json'])).toThrow(/only to snapshot/);
   });
 
   it('fetches tickers only with --tickers', () => {
@@ -71,15 +72,43 @@ describe('support-read admin script', () => {
     expect(explain('ERROR:  not_a_registered_maintainer')).toMatch(/support\.maintainers/);
   });
 
-  it('never uses the secret key, writes files, or prints the environment', () => {
+  it('never uses the secret key, writes only the snapshot file, or prints the environment', () => {
     const src = readFileSync(join(HERE, 'support-read.mjs'), 'utf8').replace(/^\s*\/\/.*$/gm, '');
     expect(src).not.toMatch(/SUPABASE_SECRET_KEY|supabaseAdmin|createClient/);
-    expect(src).not.toMatch(/writeFile|appendFile|createWriteStream/);
+    expect(src).not.toMatch(/appendFile|createWriteStream/);
+    // One file write: writeSnapshot's, to a new file only ('wx').
+    expect(src.match(/writeFileSync/g)).toHaveLength(2); // the import and the default
+    expect(src).toMatch(/flag: 'wx'/);
     expect(src).not.toMatch(/console\.\w+\([^)]*(childEnv|process\.env|DRIFT_SUPPORT_DB_URL)\b/);
   });
 
   it('documents its connection variable in .env.example without a value', () => {
     const example = readFileSync(join(HERE, '..', '..', '.env.example'), 'utf8');
     expect(example).toMatch(/^DRIFT_SUPPORT_DB_URL=$/m);
+  });
+
+  it('snapshot needs --out and writes the decrypted file, never stdout', () => {
+    expect(() => parseArgs(['snapshot', '42', '--reason', WHY])).toThrow(/--out <file> is required/);
+    expect(parseArgs(['snapshot', '42', '--reason', WHY, '--out', 'private/r42.json'])).toMatchObject({ command: 'snapshot', out: 'private/r42.json' });
+    expect(buildQuery(parseArgs(['snapshot', '42', '--reason', WHY, '--out', 'x'])).sql).toMatch(/support\.problem_report_snapshot\(:'subject'::bigint, :'reason'\)/);
+    expect(pgEnv({ ...URL_ENV, TOKEN_ENC_KEYS: 'v1:secret' }).TOKEN_ENC_KEYS).toBeUndefined();
+  });
+
+  it('decrypts what the server encrypted, for the right user only', () => {
+    const raw = `v1:${Buffer.alloc(32, 9).toString('base64')},v2:${Buffer.alloc(32, 3).toString('base64')}`;
+    const state = { version: 1, accounts: [{ id: 'account-1', name: 'Account 1' }], positions: [] };
+    const enc = encrypt(JSON.stringify(state), `support_reports:${UID}`, parseKeyring(raw));
+    expect(JSON.parse(decryptValue(enc, `support_reports:${UID}`, raw))).toEqual(state);
+    expect(() => decryptValue(enc, 'support_reports:someone-else', raw)).toThrow(/did not decrypt/);
+    expect(() => decryptValue(enc, `support_reports:${UID}`, undefined)).toThrow(/TOKEN_ENC_KEYS is not set/);
+
+    const writes: [string, string, unknown][] = [];
+    const write = (f: string, t: string, o: unknown) => { writes.push([f, t, o]); };
+    const msg = writeSnapshot({ report_id: 42, user_id: UID, snapshot_enc: enc }, 'private/r42.json', raw, write);
+    expect(msg).toMatch(/Wrote report #42's snapshot to private\/r42\.json \(1 accounts\)/);
+    expect(msg).not.toMatch(/Account 1/);
+    expect(JSON.parse(writes[0][1])).toEqual(state);
+    expect(writes[0][2]).toMatchObject({ flag: 'wx' });
+    expect(writeSnapshot({ report_id: 43, user_id: UID, snapshot_enc: null }, 'x', raw, write)).toMatch(/no snapshot/);
   });
 });

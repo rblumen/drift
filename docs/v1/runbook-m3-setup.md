@@ -521,7 +521,18 @@ Commands: `overview <user-id>` (profile, households, counts; no holdings),
 holdings without security identifiers; add `--tickers` only if the task needs
 them, which is logged as its own scope), `activity <user-id>` (sync runs,
 events, alert status; `--limit N`), `report <report-id>` (one problem report,
-not its encrypted snapshot).
+not its encrypted snapshot), `snapshot <report-id> --out private/report-<id>.json`
+(the portfolio snapshot a user chose to attach to a report, decrypted into a
+new git-ignored file and never printed; needs `TOKEN_ENC_KEYS` set locally, so
+copy it from Bitwarden and remove it afterwards, like the URI; load the file
+with **↑ Load** to reproduce the problem, then delete it).
+
+SnapTrade cost hygiene (spec §8): `npm run admin:snaptrade-users -- report
+--reason "<why>"` lists SnapTrade users inactive for 60+ days (`--days N` to
+change), with IDs and dates only, and logs the read. `prune` lists the same
+users but deletes nothing yet: deleting Commercial-mode SnapTrade users, with
+notice, comes with Commercial mode (M9, #286). In Personal-key mode both are
+always empty.
 
 - `--reason` is required (10 to 500 characters) and stored in the log and
   possibly in Postgres statement logs: describe the task, never amounts,
