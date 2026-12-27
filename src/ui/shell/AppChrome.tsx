@@ -5,6 +5,7 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { DriftWordmark } from '../Logo';
 import { FooterPrivacyNote } from '../privacyCopy';
+import { LegalLinks } from '../legal/LegalLinks';
 import { IconX, IconInfo, IconDownload, IconUpload } from '../icons';
 import { AccountMenu } from '../account/AccountMenu';
 import { FEEDBACK_FORM_URL } from '../site';
@@ -194,7 +195,7 @@ export function ContextBar({ title, status, value, savedAt, syncBadge }: {
 export function AppFooter() {
   return (
     <footer className="flex items-center justify-between gap-3 px-6 py-2.5 border-t border-line bg-white font-mono text-[10.5px] text-muted-3 flex-none">
-      <span>© {new Date().getFullYear()} Drift · <FooterPrivacyNote /></span>
+      <span>© {new Date().getFullYear()} Drift · <FooterPrivacyNote /> · <LegalLinks agree /></span>
       <span className="flex items-center gap-4">
         <a
           href={FEEDBACK_FORM_URL}
