@@ -1,6 +1,6 @@
 # Drift Beta Terms
 
-Version: beta-2026-12-26-draft
+Version: 2026-12-26-draft
 
 > **Draft for review. Not in effect.** Drafted from the clause list in the v1 spec (§5.11). The owner must approve it, and a lawyer review is recommended before the open beta (Gate 2). Square brackets mark details the owner fills in.
 
