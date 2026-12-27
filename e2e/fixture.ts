@@ -1,5 +1,5 @@
 // Shared setup for the phone smoke tests (#454).
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 
 /** The synthetic household loaded through the app's own ↑ Load button. */
@@ -33,8 +33,8 @@ export async function openWithFixture(page: Page): Promise<void> {
 }
 
 export async function openTab(page: Page, name: (typeof TABS)[number]): Promise<void> {
-  await page.getByRole('tablist', { name: 'Workflow sections' }).getByRole('tab', { name: new RegExp(`^${name}`) }).click();
-  await expect(page.getByRole('tab', { name: new RegExp(`^${name}`), selected: true })).toBeVisible();
+  await page.getByRole('tab', { name: new RegExp(`^(\\d\\d )?${name}`) }).click();
+  await expect(page.getByRole('tab', { name: new RegExp(`^(\\d\\d )?${name}`), selected: true })).toBeVisible();
 }
 
 /** §5.10: the page itself never scrolls sideways. */
@@ -44,4 +44,27 @@ export async function expectNoSidewaysScroll(page: Page): Promise<void> {
     clientWidth: document.documentElement.clientWidth,
   }));
   expect(scrollWidth, 'page width beyond the viewport').toBeLessThanOrEqual(clientWidth);
+}
+
+/**
+ * §5.10: a touch target of at least 44 px. A tap anywhere in the 44 px square
+ * centred on the control reaches it, whether the control is that big or a
+ * smaller icon with an invisible touch area around it (the .tap utility).
+ */
+export async function expectTapTarget(page: Page, locator: Locator, label = String(locator)): Promise<void> {
+  await locator.scrollIntoViewIfNeeded({ timeout: 5000 });
+  const box = await locator.boundingBox();
+  expect(box, 'control is on screen').not.toBeNull();
+  const cx = box!.x + box!.width / 2;
+  const cy = box!.y + box!.height / 2;
+  const handle = await locator.elementHandle();
+  const misses = await page.evaluate(([el, x, y]) => {
+    const out: string[] = [];
+    for (const [dx, dy] of [[-21, -21], [21, -21], [-21, 21], [21, 21], [0, -21], [0, 21], [-21, 0], [21, 0]]) {
+      const hit = document.elementFromPoint(x + dx, y + dy);
+      if (!hit || !(el as Element).contains(hit)) out.push(`${dx},${dy}`);
+    }
+    return out;
+  }, [handle, cx, cy] as const);
+  expect(misses, `taps that miss ${label}`).toEqual([]);
 }

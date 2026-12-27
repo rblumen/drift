@@ -1,32 +1,48 @@
 // Phone-viewport smoke tests of the key guest flows (spec §5.10, #454).
-import { test, expect, openWithFixture, openTab, expectNoSidewaysScroll, TABS } from './fixture';
+import { test, expect, openWithFixture, openTab, expectNoSidewaysScroll, expectTapTarget, TABS } from './fixture';
 
 test.beforeEach(async ({ page, offsite }) => {
   void offsite; // arms the localhost-only check for every test
   await openWithFixture(page);
 });
 
-// Screens that already meet §5.10's "the page never scrolls sideways". The
-// rest join as #452 fixes them.
-const FITS = TABS.filter(t => t !== 'Accounts');
-
-for (const tab of FITS) {
+for (const tab of TABS) {
   test(`${tab} fits the phone width`, async ({ page }) => {
     await openTab(page, tab);
     await expectNoSidewaysScroll(page);
   });
 }
 
-test.fixme('Accounts fits the phone width (#452)', async ({ page }) => {
-  await openTab(page, 'Accounts');
-  await expectNoSidewaysScroll(page);
-});
-
-test.fixme('the workflow tabs are tall enough to tap (#452)', async ({ page }) => {
+test('the workflow tabs are tall enough to tap', async ({ page }) => {
   const tabs = page.getByRole('tablist', { name: 'Workflow sections' }).getByRole('tab');
   for (const tab of await tabs.all()) {
     expect((await tab.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
+});
+
+test('the header actions have 44 px touch targets', async ({ page }) => {
+  for (const name of ['Save portfolio as JSON', 'Load portfolio from JSON', 'Clear all data', 'How it works']) {
+    await expectTapTarget(page, page.getByRole('button', { name, exact: true }));
+  }
+  await expectTapTarget(page, page.getByRole('button', { name: 'Dismiss beta banner' }));
+});
+
+test('account and position actions have 44 px touch targets', async ({ page }) => {
+  await openTab(page, 'Accounts');
+  for (const name of ['Hide details for Fidelity HSA', 'Lock account (exclude from trades)', 'Edit Fidelity HSA', 'Remove Fidelity HSA', 'Remove ZQXT']) {
+    await expectTapTarget(page, page.getByRole('button', { name }).last());
+  }
+  await expectTapTarget(page, page.getByRole('button', { name: 'Lock position (exclude from trades)' }).last());
+  await expectTapTarget(page, page.getByRole('button', { name: 'Closed', exact: true }).last());
+});
+
+test('a holdings table fits the screen: lock and remove need no sideways scroll', async ({ page }) => {
+  await openTab(page, 'Accounts');
+  const table = page.locator('table', { hasText: 'ZQXT' });
+  const { scrollWidth, clientWidth } = await table.evaluate(t => ({
+    scrollWidth: t.parentElement!.scrollWidth, clientWidth: t.parentElement!.clientWidth,
+  }));
+  expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
 });
 
 test('every workflow tab is reachable', async ({ page }) => {

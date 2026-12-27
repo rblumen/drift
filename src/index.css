@@ -76,4 +76,23 @@
   .no-scrollbar::-webkit-scrollbar {
     display: none;
   }
+
+  /* A 44 px touch target around a small control without changing its look or
+     the layout (spec §5.10). On touch screens only: an invisible pseudo-element
+     centred on the control takes the tap. Give neighbours enough room (gap-4 or
+     more between 14 px icons) so their areas don't overlap. */
+  @media (pointer: coarse) {
+    .tap {
+      position: relative;
+    }
+    .tap::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
+  }
 }

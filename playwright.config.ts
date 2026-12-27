@@ -27,6 +27,8 @@ export default defineConfig({
     { name: 'iphone', use: { ...devices['iPhone 13 Mini'] } },
     // Android Chrome.
     { name: 'android', use: { ...devices['Pixel 7'] } },
+    // Desktop, for before/after screenshots only (no layout change may leak up).
+    ...(process.env.CAPTURE_SCREENS ? [{ name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } }] : []),
   ],
   webServer: {
     // A production build, as deployed. VITE_SUPABASE_URL is left unset, so the
