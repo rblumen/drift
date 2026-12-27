@@ -60,6 +60,7 @@ A tool that rebalances investment holdings across multiple accounts (Empower, Sc
 ## Roadmap hygiene
 - `docs/roadmap.html` is the visual roadmap; its JSON data block is the only part to edit. It is also published as a private Artifact: https://claude.ai/artifact/FAG8Puj81gKefCb7tsa2jj
 - Update it in the same PR whenever a milestone or gate changes status, a milestone PR merges or opens, an exit criterion is met, or `docs/v1/` changes the plan (add a dated `planChanges` entry for plan changes). Bump `updated`. Tick the M5 `landmark.needs` items (`"done": true`) as they land: that banner tells the user when personal-use account linking is ready.
+- **A PR that finishes a milestone carries its roadmap close-out**: set the milestone's `status` to `"done"` with its `date`, and tick its `work`/`exit` items. Don't leave this for a follow-up docs PR. If the milestone is closed without a PR (for example, by closing its issue), the close-out goes in the next PR that touches the roadmap.
 - After the PR merges, republish the Artifact from the merged file (Artifact tool, `url` above). `docs/roadmap.test.ts` fails if the track drifts from the build plan's milestone/gate headings.
 
 ## Test hygiene
