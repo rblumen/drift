@@ -393,12 +393,13 @@ export function ClassifyPanel({
                   key={row.ticker}
                   className={`px-4 py-2 bg-warn-row-tint ${i < unmapped.length - 1 ? 'border-b border-line-3' : ''}`}
                 >
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                     <span className="font-mono font-semibold text-brand-ink w-20 flex-shrink-0">{row.ticker}</span>
                     <span className="text-muted-1 text-[12px] truncate flex-1 max-w-[220px]">
                       {row.description ?? <span className="text-faint">—</span>}
                     </span>
-                    <div className="flex items-center gap-2 ml-auto">
+                    {/* Phones: the actions wrap onto their own full-width line (§5.10). */}
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 md:gap-2 ml-auto max-md:ml-0 max-md:w-full">
                       {/* Every detected mix is an estimate, named tickers included: their
                           table is fixed while the funds shift each year (#331). */}
                       {tdfDetect && (
@@ -413,13 +414,13 @@ export function ClassifyPanel({
                                 open the editor with it as the starting point. */}
                             <button
                               onClick={() => applyDecomp(row.ticker, tdfDetect.composition)}
-                              className="text-[12px] font-semibold text-brand-600 underline underline-offset-2 hover:text-brand-ink"
+                              className="tap text-[12px] font-semibold text-brand-600 underline underline-offset-2 hover:text-brand-ink"
                             >
                               Accept the estimate
                             </button>
                             <button
                               onClick={() => setEditState({ ticker: row.ticker, draft: {} })}
-                              className="text-[12px] font-semibold text-brand-600 underline underline-offset-2 hover:text-brand-ink"
+                              className="tap text-[12px] font-semibold text-brand-600 underline underline-offset-2 hover:text-brand-ink"
                             >
                               Edit the mix
                             </button>
@@ -427,7 +428,7 @@ export function ClassifyPanel({
                               value=""
                               onChange={e => { if (e.target.value) assign(row.ticker, e.target.value as AssetClass); }}
                               aria-label={`Assign asset class to ${row.ticker}`}
-                              className="text-xs border border-line rounded px-1.5 py-0.5 bg-white text-muted-1"
+                              className="min-h-11 md:min-h-0 max-md:flex-1 text-xs border border-line rounded px-1.5 py-0.5 bg-white text-muted-1"
                             >
                               <option value="">or single class…</option>
                               <ClassOptions />
@@ -437,7 +438,7 @@ export function ClassifyPanel({
                           <>
                             <button
                               onClick={() => setEditState({ ticker: row.ticker, draft: {} })}
-                              className="text-xs border border-brand-300 text-brand-600 rounded px-2 py-0.5 hover:bg-brand-50"
+                              className="min-h-11 md:min-h-0 text-xs border border-brand-300 text-brand-600 rounded px-2 py-0.5 hover:bg-brand-50"
                             >
                               Set as blended fund
                             </button>
@@ -445,7 +446,7 @@ export function ClassifyPanel({
                               value=""
                               onChange={e => { if (e.target.value) assign(row.ticker, e.target.value as AssetClass); }}
                               aria-label={`Assign asset class to ${row.ticker}`}
-                              className="text-xs border border-warn rounded px-1.5 py-0.5 bg-white text-warn"
+                              className="min-h-11 md:min-h-0 max-md:flex-1 text-xs border border-warn rounded px-1.5 py-0.5 bg-white text-warn"
                             >
                               <option value="">— select class —</option>
                               <ClassOptions />
@@ -485,8 +486,8 @@ export function ClassifyPanel({
       {decomposed.length > 0 && (
         <Card title={`Blended funds · ${decomposed.length}`}>
           <div className="px-4 pt-1 pb-2 overflow-x-auto">
-            <table className="w-full text-sm min-w-[560px]">
-              <thead className="font-mono text-[10px] tracking-[.06em] uppercase text-muted-3">
+            <table className="max-md:block w-full text-sm md:min-w-[560px]">
+              <thead className="max-md:hidden font-mono text-[10px] tracking-[.06em] uppercase text-muted-3">
                 <tr className="border-b border-line-2">
                   <th className="text-left font-normal py-1.5">Ticker</th>
                   <th className="text-left font-normal py-1.5">Description</th>
@@ -494,7 +495,8 @@ export function ClassifyPanel({
                   <th className="py-1.5"></th>
                 </tr>
               </thead>
-              <tbody>
+              {/* Phones: each fund reflows into a card (§5.10). */}
+              <tbody className="max-md:block">
                 {decomposed.map(row => {
                   const decomp = fundSplits[row.ticker]!;
                   const isEditing = editState?.ticker === row.ticker;
@@ -502,12 +504,12 @@ export function ClassifyPanel({
                   const known = builtinBlendFor(row.ticker);
                   const isBuiltin = !!known && !decompositions[row.ticker];
                   return (
-                    <tr key={row.ticker} className="border-b border-line-3 last:border-b-0 hover:bg-paper">
-                      <td className="py-1.5 font-mono font-semibold text-brand-ink">{row.ticker}</td>
-                      <td className="py-1.5 text-muted-1 text-[12px] truncate max-w-[180px]">
+                    <tr key={row.ticker} className="max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:py-2 border-b border-line-3 last:border-b-0 hover:bg-paper">
+                      <td className="max-md:block max-md:py-0 py-1.5 font-mono font-semibold text-brand-ink">{row.ticker}</td>
+                      <td className="max-md:block max-md:flex-1 max-md:min-w-0 max-md:max-w-none max-md:py-0 py-1.5 text-muted-1 text-[12px] truncate max-w-[180px]">
                         {row.description ?? known?.label ?? <span className="text-faint">—</span>}
                       </td>
-                      <td className="py-1.5">
+                      <td className="max-md:block max-md:order-last max-md:w-full max-md:pt-1.5 max-md:pb-0 py-1.5">
                         {isBuiltin && !isEditing && (
                           <div className="mb-1 font-mono text-[10px] text-muted-3">
                             Built-in estimate · {BUILTIN_BLEND_AS_OF} · edit to match the fund's fact sheet
@@ -554,20 +556,20 @@ export function ClassifyPanel({
                           />
                         )}
                       </td>
-                      <td className="py-1.5 whitespace-nowrap text-right">
+                      <td className="max-md:block max-md:py-0 py-1.5 whitespace-nowrap text-right">
                         {!isEditing && (
-                          <div className="flex gap-2 justify-end items-center">
+                          <div className="flex gap-[30px] md:gap-2 justify-end items-center max-md:pr-2">
                             <button
                               onClick={() => setEditState({ ticker: row.ticker, draft: {} })}
                               title="Edit decomposition"
                               aria-label={`Edit decomposition for ${row.ticker}`}
-                              className="inline-flex text-muted-2 hover:text-brand-600 transition-colors"
+                              className="tap inline-flex text-muted-2 hover:text-brand-600 transition-colors"
                             >
                               <IconPencil size={14} />
                             </button>
                             <button
                               onClick={() => isBuiltin ? assign(row.ticker, known!.singleClass) : removeDecomp(row.ticker)}
-                              className="inline-flex text-faint-2 hover:text-danger transition-colors"
+                              className="tap inline-flex text-faint-2 hover:text-danger transition-colors"
                               title={isBuiltin
                                 ? `Count as ${AC_LABEL[known!.singleClass]} only`
                                 : known ? 'Reset to the built-in estimate' : 'Remove decomposition'}
@@ -599,8 +601,8 @@ export function ClassifyPanel({
           meta={unmapped.length > 0 ? `Untagged first · ${fmtUsd(unclassifiedValue)} unclassified` : 'Click a class to override'}
         >
           <div className="px-4 pt-1 pb-2 overflow-x-auto">
-            <table className="w-full text-sm min-w-[560px]">
-              <thead className="font-mono text-[10px] tracking-[.06em] uppercase text-muted-3">
+            <table className="max-md:block w-full text-sm md:min-w-[560px]">
+              <thead className="max-md:hidden font-mono text-[10px] tracking-[.06em] uppercase text-muted-3">
                 <tr className="border-b border-line-2">
                   <th className="text-left font-normal py-1.5">Ticker</th>
                   <th className="text-left font-normal py-1.5">Description</th>
@@ -609,17 +611,18 @@ export function ClassifyPanel({
                   <th className="py-1.5" />
                 </tr>
               </thead>
-              <tbody>
+              {/* Phones: each ticker reflows into a card (§5.10). */}
+              <tbody className="max-md:block">
                 {classified.map(row => {
                   const isEditing = editState?.ticker === row.ticker;
                   return (
                     <Fragment key={row.ticker}>
-                      <tr className={`border-b border-line-3 last:border-b-0 hover:bg-paper ${isEditing ? 'bg-rail-active' : ''}`}>
-                        <td className="py-1.5 font-mono font-semibold text-brand-ink">{row.ticker}</td>
-                        <td className="py-1.5 text-muted-1 text-[12px] truncate max-w-[200px]">
+                      <tr className={`max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:gap-y-1.5 max-md:py-2.5 border-b border-line-3 last:border-b-0 hover:bg-paper ${isEditing ? 'bg-rail-active' : ''}`}>
+                        <td className="max-md:block max-md:py-0 py-1.5 font-mono font-semibold text-brand-ink">{row.ticker}</td>
+                        <td className="max-md:block max-md:flex-1 max-md:min-w-0 max-md:max-w-none max-md:py-0 py-1.5 text-muted-1 text-[12px] truncate max-w-[200px]">
                           {row.description ?? <span className="text-faint">—</span>}
                         </td>
-                        <td className="py-1.5">
+                        <td className="max-md:block max-md:w-full max-md:py-0 py-1.5">
                           {isEditing ? (
                             <span className="text-xs text-brand-500 italic">Setting blend…</span>
                           ) : (
@@ -627,20 +630,20 @@ export function ClassifyPanel({
                               value={row.effective ?? ''}
                               onChange={e => assign(row.ticker, e.target.value as AssetClass | '')}
                               aria-label={`Asset class for ${row.ticker}`}
-                              className="border border-line rounded-lg px-2.5 py-1 text-[12px] text-brand-ink bg-paper"
+                              className="max-md:w-full min-h-11 md:min-h-0 border border-line rounded-lg px-2.5 py-1 text-[12px] text-brand-ink bg-paper"
                             >
                               <ClassOptions />
                             </select>
                           )}
                         </td>
-                        <td className="py-1.5 text-right whitespace-nowrap">
+                        <td className="max-md:block max-md:py-0 py-1.5 text-right whitespace-nowrap">
                           {row.source === 'override' ? (
                             <span className="inline-flex items-center gap-1.5">
                               <StatusChip tone="info">Override</StatusChip>
                               {!isEditing && (
                                 <button
                                   onClick={() => assign(row.ticker, '')}
-                                  className="inline-flex text-muted-2 hover:text-danger"
+                                  className="tap inline-flex text-muted-2 hover:text-danger max-md:ml-2"
                                   title="Revert to built-in"
                                   aria-label={`Revert ${row.ticker} to the built-in classification`}
                                 ><IconX size={12} /></button>
@@ -650,7 +653,7 @@ export function ClassifyPanel({
                             <StatusChip tone="idle">Built-in</StatusChip>
                           )}
                         </td>
-                        <td className="py-1.5 text-right whitespace-nowrap">
+                        <td className="max-md:block max-md:ml-auto max-md:py-0 py-1.5 text-right whitespace-nowrap">
                           {isEditing ? (
                             <button
                               onClick={() => setEditState(null)}
@@ -661,7 +664,7 @@ export function ClassifyPanel({
                           ) : (
                             <button
                               onClick={() => setEditState({ ticker: row.ticker, draft: {} })}
-                              className="text-xs text-muted-3 hover:text-brand-600 hover:underline"
+                              className="tap min-h-11 md:min-h-0 text-xs text-muted-3 hover:text-brand-600 hover:underline"
                               title="Define this as a blended fund with multiple asset-class components"
                             >
                               Set as blended
@@ -670,8 +673,8 @@ export function ClassifyPanel({
                         </td>
                       </tr>
                       {isEditing && (
-                        <tr className="bg-rail-active">
-                          <td colSpan={5} className="pb-3">
+                        <tr className="max-md:block bg-rail-active">
+                          <td colSpan={5} className="max-md:block pb-3">
                             <DecompEditor
                               initial={row.effective ? { [row.effective]: 1.0 } : {}}
                               onApply={d => applyDecomp(row.ticker, d)}
