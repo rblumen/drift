@@ -11,7 +11,7 @@
 -->
 <script type="application/json" id="roadmap-data">
 {
-  "updated": "2026-12-10",
+  "updated": "2026-12-22",
   "repo": "https://github.com/rblumen/drift",
   "goal": "Drift v1.0: sign-in, cross-device sync, brokerage linking and shared households, while guest mode keeps working with no signup.",
   "phases": [
@@ -105,7 +105,7 @@
       ],
       "exit": [
         { "text": "Rule tests pass: spike, 3 of 5, re-arm", "done": true },
-        { "text": "After a week, History shows a line per class with its band", "done": false, "owner": "you" },
+        { "text": "After a week, History shows a line per class with its band", "done": true, "owner": "you" },
         { "text": "With bands tightened, one email after the rule is met; loosened, it stays quiet", "done": false, "owner": "you" }
       ] },
     { "id": "Alpha", "type": "test", "phase": "personal", "title": "Alpha test", "status": "planned",
@@ -128,6 +128,7 @@
       "summary": "Only if Gate 3 says go: pick the aggregator on real prices, Commercial mode, consent step, billing if paid." }
   ],
   "planChanges": [
+    { "date": "2026-12-11", "text": "Production deploys from main on every merge; releases are version tags and changelog entries only. New CI check blocks destructive migrations without a stated reason (#440)." },
     { "date": "2026-12-10", "text": "Drift alerts settings open from the account menu instead of the Strategy tab, which was already full (#431)." },
     { "date": "2026-12-10", "text": "M6c alerts API: one alert per user per portfolio, so the alert routes are addressed by portfolio ID. The History chart marks only alert episodes still remembered; no log of past emails is kept (#431)." },
     { "date": "2026-12-10", "text": "M6c started (#431). Alert rule refined: after an episode closes, only later days count towards the next one, so a one-day dip back into band doesn't cause a repeat email." },
