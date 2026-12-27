@@ -309,28 +309,13 @@ function script(reportId: string): string {
 
 // Exported (in addition to the DOM-triggering downloadReport below) so tests can
 // assert on the generated markup without a DOM/Blob/URL environment (issue #130).
-export function buildHtml(result: RebalanceResult, accounts: Account[], resolvedTrades: ResolvedTrade[], freeCash: number, plannedWithdrawal: number, now: Date): string {
-  const {
-    householdValue, currentWeights, targetWeights, projectedWeights,
-    nativeValueByAccount, projectedNativeValueByAccount, withdrawalByAccount, depositByAccount, trades, flags,
-  } = result;
-
-  const dateStr = now.toLocaleDateString('en-US', {
-    year: 'numeric', month: 'long', day: 'numeric',
-  });
-  const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-  const localDate = localIsoDate(now);
-  const reportId = `rebalance-${localDate}-${Math.round(householdValue)}`;
-  // The exact build that made this report: version, commits past it, commit.
-  const versionTag = __BUILD_VERSION__;
-
-  // ── Flags section (order matches Results tab) ─────────────────────────────
+/** Each shown flag as an HTML fragment, in Results order (flagOrder.ts). Shared with
+ *  the plain-text AI summary (aiSummary.ts) so both say the same thing. */
+export function flagHtmlItems(flags: Flag[], accounts: Account[]): string[] {
   const acctName = (id: string) => accounts.find(a => a.id === id)?.name ?? id;
-
   // One shared list with Results (flagOrder.ts, #306).
   const orderedFlags = orderFlags(flags);
-
-  const flagsHtml = orderedFlags.map(f => {
+  return orderedFlags.map(f => {
     if (f.kind === 'ENGINE_CHECK_FAILED')
       return `<div class="flag flag-red"><strong>Plan failed a safety check — do not execute these trades.</strong> ${
         f.check === 'ACCOUNT_NET'
@@ -386,7 +371,26 @@ export function buildHtml(result: RebalanceResult, accounts: Account[], resolved
       return `<div class="flag flag-red"><strong>Possible wash sale.</strong> Selling in a taxable account and buying the same asset class within 30 days may trigger the wash-sale rule. Consult your tax advisor.<ul style="margin:6px 0 0 18px">${items}</ul></div>`;
     }
     return '';
-  }).join('');
+  }).filter(Boolean);
+}
+
+export function buildHtml(result: RebalanceResult, accounts: Account[], resolvedTrades: ResolvedTrade[], freeCash: number, plannedWithdrawal: number, now: Date): string {
+  const {
+    householdValue, currentWeights, targetWeights, projectedWeights,
+    nativeValueByAccount, projectedNativeValueByAccount, withdrawalByAccount, depositByAccount, trades, flags,
+  } = result;
+
+  const dateStr = now.toLocaleDateString('en-US', {
+    year: 'numeric', month: 'long', day: 'numeric',
+  });
+  const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+  const localDate = localIsoDate(now);
+  const reportId = `rebalance-${localDate}-${Math.round(householdValue)}`;
+  // The exact build that made this report: version, commits past it, commit.
+  const versionTag = __BUILD_VERSION__;
+
+  // ── Flags section (order matches Results tab) ─────────────────────────────
+  const flagsHtml = flagHtmlItems(flags, accounts).join('');
 
   // ── Cash deployment summary ────────────────────────────────────────────────
   const unlockedAccounts = accounts.filter(a => !a.locked);

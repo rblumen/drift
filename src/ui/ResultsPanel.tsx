@@ -25,6 +25,7 @@ import type { ChartView } from './AllocationViews';
 import type { RadarDatum } from './RadarChart';
 import type { BulletDatum } from './BulletBars';
 import { downloadReport } from './exportReport';
+import { CopyAiSummary } from './CopyAiSummary';
 import { spilloverReason } from './spilloverCopy';
 import { shareText, useIsSignedInOrLoading } from './privacyCopy';
 import { orderFlags } from './flagOrder';
@@ -822,6 +823,8 @@ export function NextStepsSection({
               <IconDownload size={14} /> Portfolio file
             </button>
           </div>
+          <CopyAiSummary result={result} accounts={accounts} resolvedTrades={resolvedTrades}
+            freeCash={freeCash} plannedWithdrawal={plannedWithdrawal} />
         </div>
         {/* 02 Execute */}
         <div className={card}>
