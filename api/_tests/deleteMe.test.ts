@@ -6,7 +6,7 @@ import type { DeletionStore } from '../_lib/deletion.js';
 import { HttpError } from '../_lib/errors.js';
 import { handler } from '../_lib/handler.js';
 import type { SnapTradeApi } from '../_lib/snaptrade.js';
-import { createDeletionCronHandler } from '../v1/cron/deletions.js';
+import { createDeletionCronHandler } from '../_lib/cron/deletions.js';
 import { createDeleteMeHandler, type Blocker, type MeDeps } from '../v1/me.js';
 
 const OWNER = 'a0000000-0000-4000-8000-000000000001';

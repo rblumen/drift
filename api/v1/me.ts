@@ -9,7 +9,7 @@
 //
 // The steps and their order are in api/_lib/deletion.ts. If SnapTrade fails,
 // nothing else is deleted and the request can be repeated; a daily job retries
-// it as well (api/v1/cron/deletions.ts).
+// it as well (api/_lib/cron/deletions.ts, served at /api/v1/cron/deletions).
 //
 // Responses: 200 { ok: true } | 401 auth_missing / auth_invalid / session_ended |
 //            403 mfa_required | 409 { error: 'deletion_blocked', households } |

@@ -60,4 +60,3 @@ export const deletionCronRoute = handler(
   createDeletionCronHandler({ ...defaultDeletionDeps, cronSecret: () => env.cronSecret() }),
 );
 
-export default { fetch: deletionCronRoute };
