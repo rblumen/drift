@@ -139,13 +139,14 @@ export function FlagStrip({ flag, accounts }: { flag: Flag; accounts: Account[] 
   const s = STRIP_STYLE[meta.severity];
   return (
     <div className="rounded-[9px] border" style={{ borderColor: s.border, background: s.bg }}>
-      <div className="flex items-center gap-2.5 px-3.5 py-1.5 font-mono text-[11px]" style={{ color: s.text }}>
+      {/* py-2.5 on phones: stacked strips sit 44 px apart, so the .tap areas don't overlap. */}
+      <div className="flex items-center gap-2.5 px-3.5 py-2.5 md:py-1.5 font-mono text-[11px]" style={{ color: s.text }}>
         <span className="font-semibold tracking-[.1em] shrink-0" style={{ color: s.tag }}>{meta.tag}</span>
         <button
           type="button"
           onClick={() => setOpen(o => !o)}
           aria-expanded={open}
-          className="ml-auto underline underline-offset-2 shrink-0"
+          className="tap ml-auto underline underline-offset-2 shrink-0"
           style={{ color: '#0d3e7a' }}
         >
           {open ? 'Hide reasoning' : 'See reasoning'}
@@ -375,7 +376,8 @@ export function AllocationRow({
 
   return (
     <tr className={`border-t border-line-3 hover:bg-paper ${isChild ? 'bg-gray-50/40' : ''}`}>
-      <td className={`py-1.5 ${isChild ? 'pl-10 pr-4 text-gray-500 font-normal text-xs' : 'px-4 text-gray-700 font-medium text-[12.5px]'}`}>
+      {/* Phones: the class name stays put while the numbers scroll under it (§5.10). */}
+      <td className={`py-1.5 max-md:sticky max-md:left-0 max-md:z-[1] max-md:bg-white max-md:whitespace-nowrap ${isChild ? 'pl-10 pr-4 text-gray-500 font-normal text-xs' : 'px-4 text-gray-700 font-medium text-[12.5px]'}`}>
         {AC_LABEL[ac]}
       </td>
       <td className="px-4 py-1.5 text-right font-mono tabular-nums text-[12.5px]">
@@ -387,7 +389,7 @@ export function AllocationRow({
       <td className="px-4 py-1.5">
         <div className="flex items-center justify-end gap-2">
           {showBar && (
-            <div className="w-[72px] shrink-0 h-[3px] bg-gray-100 rounded overflow-hidden">
+            <div className="hidden md:block w-[72px] shrink-0 h-[3px] bg-gray-100 rounded overflow-hidden">
               <div className="h-full rounded" style={{ width: barWidth, background: barColor }} />
             </div>
           )}
@@ -468,10 +470,12 @@ function TradeRow({ trade }: { trade: ResolvedTrade }) {
         <span style={{ color: isBuy ? BUY_TEXT : SELL_TEXT }}>
           {fmtDelta(trade.deltaUsd)}
         </span>
+        {/* Phones: the flag sits under the amount instead of in a fourth column (§5.10). */}
+        {isTaxableSale(trade) && <div className="sm:hidden font-sans font-normal text-[11px] text-warn">⚠ taxable sale</div>}
       </td>
       {isTaxableSale(trade)
-        ? <td className="px-4 py-1.5 text-xs text-warn">⚠ taxable sale</td>
-        : <td className="px-4 py-1.5" />}
+        ? <td className="hidden sm:table-cell px-4 py-1.5 text-xs text-warn">⚠ taxable sale</td>
+        : <td className="hidden sm:table-cell px-4 py-1.5" />}
     </tr>
   );
 }
@@ -485,7 +489,7 @@ function TransferRow({ kind, amountUsd }: { kind: 'deposit' | 'withdrawal'; amou
       <td className="px-4 py-1.5">
         <div className="flex items-baseline gap-2 min-w-0">
           <span className="text-[12.5px] text-gray-700">{isDeposit ? 'Transfer in' : 'Transfer out'}</span>
-          <span className="text-[11.5px] text-gray-400 truncate">
+          <span className="hidden sm:inline text-[11.5px] text-gray-400 truncate">
             {isDeposit ? 'Deposit from household free cash' : 'Withdrawal'}
           </span>
         </div>
@@ -506,7 +510,7 @@ function TransferRow({ kind, amountUsd }: { kind: 'deposit' | 'withdrawal'; amou
           {isDeposit ? '+' : '−'}{fmtUsd(amountUsd)}
         </span>
       </td>
-      <td className="px-4 py-1.5 text-xs text-gray-400">transfer</td>
+      <td className="hidden sm:table-cell px-4 py-1.5 text-xs text-gray-400">transfer</td>
     </tr>
   );
 }
@@ -703,7 +707,7 @@ function FeedbackSection() {
             {optionBtns.map(({ val, label }) => (
               <button key={val}
                 onClick={() => setFbState(val)}
-                className="text-sm font-medium px-[18px] py-2 rounded-lg border border-brand bg-brand text-white hover:bg-brand-700 hover:border-brand-700 transition-colors">
+                className="min-h-11 md:min-h-0 text-sm font-medium px-[18px] py-2 rounded-lg border border-brand bg-brand text-white hover:bg-brand-700 hover:border-brand-700 transition-colors">
                 {label}
               </button>
             ))}
@@ -814,11 +818,11 @@ export function NextStepsSection({
           <div className="flex gap-2 flex-wrap">
             <button
               onClick={() => downloadReport(result, accounts, resolvedTrades, freeCash, plannedWithdrawal)}
-              className="inline-flex items-center gap-1.5 bg-brand text-white text-[12.5px] font-semibold px-3.5 py-1.5 rounded-lg hover:bg-brand-ink transition-colors">
+              className="inline-flex items-center gap-1.5 min-h-11 md:min-h-0 bg-brand text-white text-[12.5px] font-semibold px-3.5 py-1.5 rounded-lg hover:bg-brand-ink transition-colors">
               <IconReport size={14} /> Trade report
             </button>
             <button onClick={onSave}
-              className="inline-flex items-center gap-1.5 border border-line text-muted-1 text-[12.5px] font-medium px-3.5 py-1.5 rounded-lg hover:border-muted-2 transition-colors">
+              className="inline-flex items-center gap-1.5 min-h-11 md:min-h-0 border border-line text-muted-1 text-[12.5px] font-medium px-3.5 py-1.5 rounded-lg hover:border-muted-2 transition-colors">
               <IconDownload size={14} /> Portfolio file
             </button>
           </div>
@@ -853,7 +857,7 @@ export function NextStepsSection({
               </p>
               <div>
                 <button type="button" onClick={alertCta.open}
-                  className="inline-flex items-center gap-1.5 border border-line text-muted-1 text-[12.5px] font-medium px-3.5 py-1.5 rounded-lg hover:border-muted-2 transition-colors">
+                  className="inline-flex items-center gap-1.5 min-h-11 md:min-h-0 border border-line text-muted-1 text-[12.5px] font-medium px-3.5 py-1.5 rounded-lg hover:border-muted-2 transition-colors">
                   {alertCta.on ? 'Manage drift alert' : 'Set a drift alert'}
                 </button>
               </div>
@@ -1212,7 +1216,7 @@ export function ResultsPanel({
         <div className="overflow-hidden border border-line rounded-xl shadow-[0_1px_2px_rgba(8,40,85,.04)]">
           <div className={`flex items-center gap-3 bg-tint ${allocCollapsed ? '' : 'border-b border-line'}`}>
             <button
-              className="flex-1 min-w-0 px-4 py-2 flex items-center gap-3 hover:bg-tint-cell transition-colors text-left"
+              className="flex-1 min-w-0 px-4 py-2 min-h-11 md:min-h-0 flex items-center gap-3 hover:bg-tint-cell transition-colors text-left"
               onClick={() => setAllocCollapsed(c => !c)}
               aria-expanded={!allocCollapsed}
             >
@@ -1246,10 +1250,10 @@ export function ResultsPanel({
           </div>
 
           {/* Allocation table — kit dense spec */}
-          <div className="overflow-x-auto"><table className="w-full text-sm">
+          <div className="relative overflow-x-auto"><table className="w-full text-sm">
             <thead className="font-mono text-[10px] text-muted-3 uppercase tracking-[.06em] border-b border-line-2">
               <tr>
-                <th className="px-4 py-1.5 text-left font-normal">Asset class</th>
+                <th className="px-4 py-1.5 text-left font-normal max-md:sticky max-md:left-0 max-md:z-[1] max-md:bg-white">Asset class</th>
                 <th className="px-4 py-1.5 text-right font-normal">Current</th>
                 <th className="px-4 py-1.5 text-right font-normal">Target</th>
                 <th className="px-4 py-1.5 text-right font-normal">
@@ -1366,7 +1370,7 @@ export function ResultsPanel({
             return (
               <div key={account.id} className="overflow-hidden border border-line rounded-xl shadow-[0_1px_2px_rgba(8,40,85,.04)]">
                 <button
-                  className="w-full px-4 py-2 bg-tint flex items-center gap-3 hover:bg-tint-cell transition-colors text-left border-b border-line"
+                  className="w-full px-4 py-2 min-h-11 md:min-h-0 bg-tint flex items-center gap-3 hover:bg-tint-cell transition-colors text-left border-b border-line"
                   onClick={() => toggleCollapsed(account.id)}
                   aria-expanded={isOpen}
                 >
@@ -1398,7 +1402,7 @@ export function ResultsPanel({
                 {isOpen && (
                   <div>
                     {(before.length > 0 || after.length > 0) && (
-                      <div className={`px-4 py-4 border-b border-gray-100 ${hasBothPies ? 'grid grid-cols-2 gap-6' : ''}`}>
+                      <div className={`px-4 py-4 border-b border-gray-100 ${hasBothPies ? 'grid grid-cols-1 sm:grid-cols-2 gap-6' : ''}`}>
                         {before.length > 0 && (
                           <PieChart title="Before" slices={before} size={88} />
                         )}
@@ -1419,7 +1423,7 @@ export function ResultsPanel({
                             <th className="px-4 py-1.5 text-left font-normal">Asset class</th>
                             <th className="px-4 py-1.5 text-left font-normal">Action</th>
                             <th className="px-4 py-1.5 text-right font-normal">Amount</th>
-                            <th className="px-4 py-1.5" />
+                            <th className="hidden sm:table-cell px-4 py-1.5" />
                           </tr>
                         </thead>
                         <tbody>
