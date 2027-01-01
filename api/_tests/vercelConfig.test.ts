@@ -21,7 +21,7 @@ const header = (key: string) => cfg.headers[0].headers.find(h => h.key === key)?
 const HEADER_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; " +
   "connect-src 'self' https://*.supabase.co wss://*.supabase.co; object-src 'none'; base-uri 'self'; " +
-  "frame-ancestors 'none'; form-action 'none'";
+  "frame-ancestors 'none'; form-action 'none'; manifest-src 'self'; worker-src 'self'";
 
 describe('vercel.json', () => {
   it('sends the CSP header; connect-src allows only self and Supabase hosts', () => {
@@ -44,6 +44,13 @@ describe('vercel.json', () => {
     ]);
     expect(cfg.regions).toEqual(['iad1']);
     expect(cfg.build.env).toEqual({ VITE_GIT_SHA: '$VERCEL_GIT_COMMIT_SHA' });
+  });
+
+  it('serves the service worker uncached and the manifest with its type (spec §5.10)', () => {
+    const rule = (source: string) => cfg.headers.find(h => h.source === source)?.headers;
+    expect(rule('/sw.js')).toEqual([{ key: 'Cache-Control', value: 'no-cache' }]);
+    expect(rule('/manifest.webmanifest')).toEqual([{ key: 'Content-Type', value: 'application/manifest+json' }]);
+    expect(cfg.headers.map(h => h.source)).toEqual(['/(.*)', '/sw.js', '/manifest.webmanifest']);
   });
 
   it('the SPA rewrite pattern excludes api/ and nothing else', () => {
