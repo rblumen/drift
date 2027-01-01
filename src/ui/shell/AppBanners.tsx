@@ -52,7 +52,7 @@ export function AppBanners({
           <button
             onClick={onDismissBeta}
             aria-label="Dismiss beta banner"
-            className="text-muted-3 hover:text-ink flex-shrink-0"
+            className="tap text-muted-3 hover:text-ink flex-shrink-0"
           >
             <IconX size={11} />
           </button>
@@ -70,14 +70,15 @@ export function AppBanners({
           <div className="ml-3 flex items-center gap-3 flex-shrink-0">
             <button
               onClick={onExitDemo}
-              className="font-semibold underline underline-offset-2 text-info hover:text-brand-ink"
+              className="tap font-semibold underline underline-offset-2 text-info hover:text-brand-ink"
             >
               Exit demo
             </button>
             <button
               onClick={onExitDemo}
               aria-label="Exit demo and restore your saved portfolio"
-              className="text-muted-3 hover:text-ink"
+              // Same action as "Exit demo"; hidden on phones so the two touch targets don't overlap.
+              className="hidden sm:inline-flex text-muted-3 hover:text-ink"
             >
               <IconX size={11} />
             </button>
@@ -102,7 +103,7 @@ export function AppBanners({
           <button
             onClick={onDismissRestored}
             aria-label="Dismiss"
-            className="text-muted-3 hover:text-ink flex-shrink-0"
+            className="tap text-muted-3 hover:text-ink flex-shrink-0"
           >
             <IconX size={11} />
           </button>
@@ -120,8 +121,8 @@ export function AppBanners({
             </span>
           </span>
           <span className="flex items-center gap-3 shrink-0">
-            <button onClick={onReload} className="text-ink underline">Reload</button>
-            <button onClick={onKeepThisTab} className="text-muted-1 underline">Keep this tab's</button>
+            <button onClick={onReload} className="tap text-ink underline">Reload</button>
+            <button onClick={onKeepThisTab} className="tap text-muted-1 underline">Keep this tab's</button>
           </span>
         </div>
       )}
@@ -137,8 +138,8 @@ export function AppBanners({
             </span>
           </span>
           <span className="flex items-center gap-3 shrink-0">
-            <button onClick={onDownloadUnreadable} className="text-ink underline">Download copy</button>
-            <button onClick={onDiscardUnreadable} className="text-muted-1 underline">Discard</button>
+            <button onClick={onDownloadUnreadable} className="tap text-ink underline">Download copy</button>
+            <button onClick={onDiscardUnreadable} className="tap text-muted-1 underline">Discard</button>
           </span>
         </div>
       )}
@@ -150,7 +151,7 @@ export function AppBanners({
             <span className="font-semibold tracking-[0.1em] text-danger shrink-0">ERROR</span>
             <span>{loadError}</span>
           </span>
-          <button onClick={onDismissLoadError} aria-label="Dismiss" className="text-muted-3 hover:text-ink flex-shrink-0"><IconX size={11} /></button>
+          <button onClick={onDismissLoadError} aria-label="Dismiss" className="tap text-muted-3 hover:text-ink flex-shrink-0"><IconX size={11} /></button>
         </div>
       )}
     </>

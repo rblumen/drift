@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Error references** (#458) — when a Drift server request fails, the message ends with a short reference such as "Error ref 7F3C9A2B", which identifies the failed request in Drift's server logs. Shown for linked accounts, drift alerts, profile deletion and problem reports.
 
 ### Changed
+- **Phones: the app shell and Accounts** (#452) — on a phone, the header buttons, tabs, banner close buttons, account and position actions, the Open/Closed and withdrawal toggles, and the app's buttons are all at least 44 px to tap. Accounts no longer scrolls sideways: each holding shows its description under the ticker and leaves out the optional price (and cost basis, outside taxable accounts), so the lock and remove buttons stay on screen. The context bar drops the saved time to give the screen title room, and a faint grey band that showed down the right edge of every screen is gone. Desktop layouts are unchanged.
 - The "Recommended trades" heading is now "Trade sheet", on Results and in the downloaded report (#438)
 - The live site now updates when a change is merged, instead of waiting for a numbered release. Releases remain as version tags and changelog entries (#440).
 - The footer shows exactly what the site is running: the last release, how many changes have gone live since, and the commit, for example `v0.11.0+3 (568990a)`. The trade report carries the same label, and a saved portfolio file now records the build that wrote it (#440).
