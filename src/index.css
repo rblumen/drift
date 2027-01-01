@@ -66,6 +66,16 @@
   }
 }
 
+@layer base {
+  /* iPhone Safari zooms the page when a field under 16 px takes focus, and
+     doesn't zoom back. Phone-width touch screens get 16 px fields (§5.10). */
+  @media (max-width: 767px) and (pointer: coarse) {
+    input, select, textarea {
+      font-size: 16px !important;
+    }
+  }
+}
+
 @layer utilities {
   /* Horizontal-scroll containers (e.g. the tab nav on mobile) that should
      scroll without showing a scrollbar (#142). */

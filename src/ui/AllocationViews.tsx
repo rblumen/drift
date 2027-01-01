@@ -140,6 +140,7 @@ export function ChartToggle({ view, onViewChange }: { view: ChartView; onViewCha
             tabIndex={active ? 0 : -1}
             onClick={() => onViewChange(v)}
             style={segmentStyle(active)}
+            className="tap"
           >
             <TabIcon view={v} />
           </button>
@@ -290,13 +291,18 @@ export function AllocationViews({ view, familyRows, subRows, familyColors, total
       <div className="flex items-start flex-wrap justify-center" style={{ columnGap: 48, rowGap: 16 }}>
         {/* chart pane — fixed min-height (= the tallest view, the 264px bar
             chart) so switching views never reflows the layout below */}
+        {/* Wider than a phone (the 9-class bar chart is ~510 px): the pane
+            scrolls on its own and the page stays put (§5.10). m-auto centres
+            the chart when it fits without clipping its left edge when it doesn't. */}
         <div
-          className="flex items-center justify-center shrink-0"
-          style={{ minWidth: 300, minHeight: PANE_MIN_HEIGHT }}
+          className="relative flex items-center shrink-0 max-w-full overflow-x-auto"
+          style={{ minWidth: 'min(300px, 100%)', minHeight: PANE_MIN_HEIGHT }}
         >
-          {view === 'donut' && <DonutRings inner={donutInner} outer={donutOuter} size={232} total={total} />}
-          {view === 'radar' && <RadarChart data={familyRows} size={270} aName="Current" bName="Target" total={total} />}
-          {view === 'bar' && <BulletBars data={subRows} total={total} />}
+          <div className="m-auto shrink-0">
+            {view === 'donut' && <DonutRings inner={donutInner} outer={donutOuter} size={232} total={total} />}
+            {view === 'radar' && <RadarChart data={familyRows} size={270} aName="Current" bName="Target" total={total} />}
+            {view === 'bar' && <BulletBars data={subRows} total={total} />}
+          </div>
         </div>
 
         {/* table pane */}

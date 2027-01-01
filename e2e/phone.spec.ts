@@ -45,6 +45,24 @@ test('a holdings table fits the screen: lock and remove need no sideways scroll'
   expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
 });
 
+test('Results: every account\'s trade table fits the screen', async ({ page }) => {
+  await openTab(page, 'Results');
+  const tables = page.locator('table', { has: page.getByRole('columnheader', { name: 'Action' }) });
+  expect(await tables.count()).toBeGreaterThan(0);
+  for (const table of await tables.all()) {
+    const { scrollWidth, clientWidth } = await table.evaluate(t => ({
+      scrollWidth: t.parentElement!.scrollWidth, clientWidth: t.parentElement!.clientWidth,
+    }));
+    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+  }
+});
+
+test('Results: the allocation chart\'s view buttons and flags are easy to tap', async ({ page }) => {
+  await openTab(page, 'Results');
+  await expectTapTarget(page, page.getByRole('button', { name: 'See reasoning' }).first());
+  await expectTapTarget(page, page.getByRole('button', { name: 'Bar view' }));
+});
+
 test('every workflow tab is reachable', async ({ page }) => {
   const tabs = page.getByRole('tablist', { name: 'Workflow sections' }).getByRole('tab');
   await expect(tabs).toHaveCount(TABS.length);
