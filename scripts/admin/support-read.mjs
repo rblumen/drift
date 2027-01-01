@@ -11,17 +11,24 @@
 //   npm run admin:read -- holdings  <user-id>      --reason "<why>" [--tickers]
 //   npm run admin:read -- activity  <user-id>      --reason "<why>" [--limit N]
 //   npm run admin:read -- report    <report-id>    --reason "<why>"
+//   npm run admin:read -- snapshot  <report-id>    --reason "<why>" --out private/report-<id>.json
 //
 // Env (never printed):
 //   DRIFT_SUPPORT_DB_URL  postgres://<your-maintainer-login>.<project-ref>:<password>@<pooler-host>:5432/postgres
 //                         Your own login role, never `postgres` (runbook).
 //   DRIFT_SUPPORT_PSQL    optional path to psql, if it isn't on PATH
+//   TOKEN_ENC_KEYS        snapshot only: the keyring, from the password manager
 //
-// Output goes to stdout only; nothing is written to a file. Tickers and other
+// Output goes to stdout only, except `snapshot`: the report's portfolio snapshot
+// arrives encrypted (D10), is decrypted here with TOKEN_ENC_KEYS, and is written
+// to the --out file (a new file; keep it under /private/, which git ignores),
+// never to stdout. It is a fixture for the app's ↑ Load button. Tickers and other
 // security identifiers are fetched only with --tickers. Never paste the output
 // into an issue, PR, chat, or AI tool (CLAUDE.md, D22).
 
 import { spawn } from 'node:child_process';
+import { createDecipheriv } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -34,6 +41,7 @@ export const COMMANDS = {
   holdings:  { fn: 'support.linked_holdings', subject: 'uuid',   flags: ['tickers'] },
   activity:  { fn: 'support.sync_activity',   subject: 'uuid',   flags: ['limit'] },
   report:    { fn: 'support.problem_report',  subject: 'bigint', flags: [] },
+  snapshot:  { fn: 'support.problem_report_snapshot', subject: 'bigint', flags: ['out'] },
 };
 
 export const USAGE = `Usage: npm run admin:read -- <command> <id> --reason "<why>" [options]
@@ -44,6 +52,8 @@ Commands:
   holdings  <user-id>       linked accounts and holdings; add --tickers for security identifiers
   activity  <user-id>       recent sync runs and events; --limit N (default 20, max 200)
   report    <report-id>     one problem report (not the encrypted snapshot)
+  snapshot  <report-id>     the report's portfolio snapshot, decrypted locally into --out <file>
+                            (needs TOKEN_ENC_KEYS; never printed)
 
 --reason is required (at least 10 characters, no financial data) and is logged.
 Every call writes a support_access_log row. Connection: DRIFT_SUPPORT_DB_URL.`;
@@ -51,7 +61,7 @@ Every call writes a support_access_log row. Connection: DRIFT_SUPPORT_DB_URL.`;
 /** Parse argv (after `node script`). Throws an Error with a user-facing message. */
 export function parseArgs(argv) {
   const positional = [];
-  const opts = { reason: undefined, tickers: false, limit: undefined, help: false };
+  const opts = { reason: undefined, tickers: false, limit: undefined, out: undefined, help: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const [flag, inline] = arg.startsWith('--') ? arg.split(/=(.*)/s, 2) : [arg, undefined];
@@ -64,6 +74,7 @@ export function parseArgs(argv) {
     if (flag === '--reason') opts.reason = value();
     else if (flag === '--tickers') opts.tickers = true;
     else if (flag === '--limit') opts.limit = value();
+    else if (flag === '--out') opts.out = value();
     else if (flag === '--help' || flag === '-h') opts.help = true;
     else if (flag.startsWith('-')) throw new Error(`Unknown option ${flag}`);
     else positional.push(arg);
@@ -85,6 +96,8 @@ export function parseArgs(argv) {
 
   if (opts.tickers && !spec.flags.includes('tickers')) throw new Error('--tickers applies only to holdings');
   if (opts.limit !== undefined && !spec.flags.includes('limit')) throw new Error('--limit applies only to activity');
+  if (opts.out !== undefined && !spec.flags.includes('out')) throw new Error('--out applies only to snapshot');
+  if (spec.flags.includes('out') && !opts.out) throw new Error('--out <file> is required: the snapshot is written to a file, never printed');
   let limit = 20;
   if (opts.limit !== undefined) {
     if (!/^[0-9]+$/.test(opts.limit) || +opts.limit < 1 || +opts.limit > 200) {
@@ -92,7 +105,7 @@ export function parseArgs(argv) {
     }
     limit = +opts.limit;
   }
-  return { help: false, command, id, reason, tickers: opts.tickers, limit };
+  return { help: false, command, id, reason, tickers: opts.tickers, limit, out: opts.out };
 }
 
 /** The psql script and its variables. Values reach SQL only as psql
@@ -130,7 +143,7 @@ export function pgEnv(env) {
     throw new Error('Use your own maintainer login, not a shared role (the database refuses it too)');
   }
   const child = Object.fromEntries(
-    Object.entries(env).filter(([k]) => !k.startsWith('PG') && k !== 'DRIFT_SUPPORT_DB_URL'),
+    Object.entries(env).filter(([k]) => !k.startsWith('PG') && k !== 'DRIFT_SUPPORT_DB_URL' && k !== 'TOKEN_ENC_KEYS'),
   );
   Object.assign(child, {
     PGHOST: url.hostname,
@@ -165,7 +178,44 @@ export function explain(stderr) {
   return null;
 }
 
-function runPsql(query, childEnv) {
+/** Decrypts a D10 value (`v<n>:` + base64(iv ‖ ciphertext ‖ tag), AES-256-GCM,
+ *  AAD = context), as api/_lib/crypto.ts writes it. Errors name no key or data. */
+export function decryptValue(payload, context, keyringRaw) {
+  if (!keyringRaw) throw new Error('TOKEN_ENC_KEYS is not set (copy it from the password manager for this run)');
+  const keys = new Map();
+  for (const part of keyringRaw.split(',').map(p => p.trim()).filter(Boolean)) {
+    const m = /^v([1-9]\d{0,5}):([A-Za-z0-9+/]+={0,2})$/.exec(part);
+    const key = m ? Buffer.from(m[2], 'base64') : null;
+    if (!m || key.length !== 32) throw new Error('TOKEN_ENC_KEYS is malformed');
+    keys.set(Number(m[1]), key);
+  }
+  const m = /^v([1-9]\d{0,5}):([A-Za-z0-9+/]+={0,2})$/.exec(String(payload));
+  if (!m) throw new Error('The snapshot is not keyring ciphertext');
+  const key = keys.get(Number(m[1]));
+  if (!key) throw new Error(`TOKEN_ENC_KEYS has no key v${m[1]}`);
+  const buf = Buffer.from(m[2], 'base64');
+  if (buf.length < 28) throw new Error('The snapshot is too short');
+  try {
+    const d = createDecipheriv('aes-256-gcm', key, buf.subarray(0, 12), { authTagLength: 16 });
+    d.setAAD(Buffer.from(context, 'utf8'));
+    d.setAuthTag(buf.subarray(buf.length - 16));
+    return Buffer.concat([d.update(buf.subarray(12, buf.length - 16)), d.final()]).toString('utf8');
+  } catch {
+    throw new Error('The snapshot did not decrypt (wrong key or tampered data)');
+  }
+}
+
+/** Writes the decrypted snapshot to a new file. Returns a summary without contents. */
+export function writeSnapshot(result, out, keyringRaw, write = writeFileSync) {
+  if (!result || typeof result !== 'object') return 'No such report (the read was still logged).';
+  if (!result.snapshot_enc) return `Report #${result.report_id} has no snapshot (the read was still logged).`;
+  const plain = decryptValue(result.snapshot_enc, `support_reports:${result.user_id}`, keyringRaw);
+  const state = JSON.parse(plain);
+  write(out, JSON.stringify(state, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+  return `Wrote report #${result.report_id}'s snapshot to ${out} (${state.accounts?.length ?? 0} accounts). Load it with ↑ Load.`;
+}
+
+export function runPsql(query, childEnv) {
   const psql = childEnv.DRIFT_SUPPORT_PSQL || 'psql';
   const vars = Object.entries(query.vars).flatMap(([k, v]) => ['-v', `${k}=${v}`]);
   // -X: no psqlrc; -w: never prompt; -A -t -q: the bare result; -f -: script from stdin.
@@ -196,6 +246,11 @@ async function main(argv, env) {
     throw new Error(explain(err) ?? `psql exited with ${code}: ${redact(err, childEnv).trim()}`);
   }
   const text = out.trim();
+  if (args.command === 'snapshot') {
+    console.error(writeSnapshot(text ? JSON.parse(text) : null, args.out, env.TOKEN_ENC_KEYS));
+    console.error('Keep the file under /private/. Never attach it to an issue, PR, chat, or AI tool.');
+    return;
+  }
   console.error(`Read logged (${args.command}${args.tickers ? ' with tickers' : ''}). ` +
     'Do not paste this output into an issue, PR, chat, or AI tool.');
   console.log(text ? JSON.stringify(JSON.parse(text), null, 2) : 'null (no such record; the read was still logged)');
@@ -204,7 +259,7 @@ async function main(argv, env) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   main(process.argv.slice(2), process.env).catch((e) => {
     console.error(e.message);
-    if (/required|Missing|Unknown|must|needs|applies/.test(e.message)) console.error(`\n${USAGE}`);
+    if (/required|Missing|Unknown|must|needs|applies/.test(e.message) && !/TOKEN_ENC_KEYS/.test(e.message)) console.error(`\n${USAGE}`);
     process.exitCode = 1;
   });
 }

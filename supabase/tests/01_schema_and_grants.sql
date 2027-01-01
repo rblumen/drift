@@ -239,13 +239,15 @@ select is_empty(
 select set_eq(
   $$ select p.proname::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'support' and has_function_privilege('drift_support', p.oid, 'EXECUTE') $$,
-  array['user_overview', 'portfolio_state', 'linked_holdings', 'sync_activity', 'problem_report'],
+  array['user_overview', 'portfolio_state', 'linked_holdings', 'sync_activity', 'problem_report',
+        'problem_report_snapshot', 'snaptrade_inactive_users'],
   'drift_support can execute exactly the logged read functions'
 );
 select set_eq(
   $$ select p.proname::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'support' and p.prosecdef $$,
-  array['user_overview', 'portfolio_state', 'linked_holdings', 'sync_activity', 'problem_report'],
+  array['user_overview', 'portfolio_state', 'linked_holdings', 'sync_activity', 'problem_report',
+        'problem_report_snapshot', 'snaptrade_inactive_users'],
   'the read functions, and only they, are security definer'
 );
 select has_column('public', 'support_access_log', 'subject_portfolio_id',
