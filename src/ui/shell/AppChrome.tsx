@@ -30,21 +30,22 @@ export function MobileHeader({ onBackHome, onSave, onLoad, onReset, onHowItWorks
   onAlerts?: () => void;
 }) {
   return (
-    <div className="md:hidden flex items-center justify-between px-4 py-2.5 bg-white border-b border-line">
+    <div className="md:hidden flex items-center justify-between px-3 py-1.5 bg-white border-b border-line">
       <button
         onClick={onBackHome}
-        className="p-0 border-0 bg-transparent cursor-pointer flex items-center"
+        className="min-h-11 p-0 border-0 bg-transparent cursor-pointer flex items-center"
         title="Back to Drift home"
       >
         <DriftWordmark height={26} />
       </button>
-      <div className="flex items-center gap-1.5">
+      {/* 40 px buttons 4 px apart: each .tap target is 44 px and none overlap (§5.10). */}
+      <div className="flex items-center gap-1">
         <AccountMenu placement="header" onAlerts={onAlerts} />
         <button
           onClick={onSave}
           title="Save portfolio as JSON"
           aria-label="Save portfolio as JSON"
-          className="inline-flex items-center justify-center text-muted-1 bg-white border border-line rounded-md p-1.5 hover:border-muted-2 hover:text-ink transition-colors"
+          className="inline-flex items-center justify-center text-muted-1 bg-white border border-line rounded-md w-10 h-10 hover:border-muted-2 hover:text-ink transition-colors tap"
         >
           <IconDownload size={14} />
         </button>
@@ -52,7 +53,7 @@ export function MobileHeader({ onBackHome, onSave, onLoad, onReset, onHowItWorks
           onClick={onLoad}
           title="Load portfolio from JSON"
           aria-label="Load portfolio from JSON"
-          className="inline-flex items-center justify-center text-muted-1 bg-white border border-line rounded-md p-1.5 hover:border-muted-2 hover:text-ink transition-colors"
+          className="inline-flex items-center justify-center text-muted-1 bg-white border border-line rounded-md w-10 h-10 hover:border-muted-2 hover:text-ink transition-colors tap"
         >
           <IconUpload size={14} />
         </button>
@@ -60,7 +61,7 @@ export function MobileHeader({ onBackHome, onSave, onLoad, onReset, onHowItWorks
           onClick={onReset}
           title="Clear all data"
           aria-label="Clear all data"
-          className="inline-flex items-center justify-center text-muted-2 bg-white border border-line rounded-md p-1.5 hover:border-danger-hover-border hover:text-danger transition-colors"
+          className="inline-flex items-center justify-center text-muted-2 bg-white border border-line rounded-md w-10 h-10 hover:border-danger-hover-border hover:text-danger transition-colors tap"
         >
           <IconX size={14} />
         </button>
@@ -68,7 +69,7 @@ export function MobileHeader({ onBackHome, onSave, onLoad, onReset, onHowItWorks
           onClick={onHowItWorks}
           title="How Drift works"
           aria-label="How it works"
-          className="inline-flex items-center justify-center text-info bg-info-bg border border-info-border rounded-md p-1.5 hover:bg-brand-100 transition-colors"
+          className="inline-flex items-center justify-center text-info bg-info-bg border border-info-border rounded-md w-10 h-10 hover:bg-brand-100 transition-colors tap"
         >
           <IconInfo size={14} />
         </button>
@@ -122,7 +123,7 @@ export function MobileTabBar({ activeTab, onSelect, unmappedCount, tradeCount }:
             tabIndex={active ? 0 : -1}
             onClick={() => onSelect(tab.id)}
             onKeyDown={e => handleKeyDown(e, i)}
-            className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0
+            className={`px-4 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0
               ${active
                 ? tab.id === 'results'
                   ? 'border-accent text-accent-ink'
@@ -162,7 +163,7 @@ export function ContextBar({ title, status, value, savedAt, syncBadge }: {
   syncBadge: ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 px-6 h-[46px] bg-white border-b border-line flex-none">
+    <div className="flex items-center justify-between gap-3 px-5 md:px-6 h-[46px] bg-white border-b border-line flex-none">
       <span className="flex items-baseline gap-2.5 min-w-0">
         <span className="text-[15px] font-semibold tracking-tight text-brand-ink truncate">{title}</span>
         <span className={`font-mono text-[10px] tracking-[.12em] uppercase truncate ${status.warn ? 'text-warn' : 'text-muted-3'}`}>
@@ -177,7 +178,8 @@ export function ContextBar({ title, status, value, savedAt, syncBadge }: {
         )}
         {savedAt && (
           <span
-            className="inline-flex items-center gap-1.5 font-mono text-[11px] text-muted-2 tabular-nums"
+            // Hidden on phones: the title and status need the room (#452).
+            className="hidden sm:inline-flex items-center gap-1.5 font-mono text-[11px] text-muted-2 tabular-nums"
             title={savedAt.title}
           >
             <span className="w-1.5 h-1.5 rounded-full bg-ok flex-none" />
@@ -190,17 +192,27 @@ export function ContextBar({ title, status, value, savedAt, syncBadge }: {
   );
 }
 
-/** App footer: privacy note, feedback link, disclaimer and build version. */
-export function AppFooter() {
+/** App footer: privacy note, feedback link, Report a problem (§5.9), disclaimer
+ *  and build version. */
+export function AppFooter({ onReportProblem }: { onReportProblem?: () => void }) {
   return (
-    <footer className="flex items-center justify-between gap-3 px-6 py-2.5 border-t border-line bg-white font-mono text-[10.5px] text-muted-3 flex-none">
+    <footer className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-5 md:px-6 py-2.5 border-t border-line bg-white font-mono text-[10.5px] text-muted-3 flex-none">
       <span>© {new Date().getFullYear()} Drift · <FooterPrivacyNote /></span>
-      <span className="flex items-center gap-4">
+      <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        {onReportProblem && (
+          <button
+            type="button"
+            onClick={onReportProblem}
+            className="min-h-[44px] md:min-h-0 underline underline-offset-2 hover:text-muted-1"
+          >
+            Report a problem
+          </button>
+        )}
         <a
           href={FEEDBACK_FORM_URL}
           target="_blank"
           rel="noopener noreferrer"
-          className="underline underline-offset-2 hover:text-muted-1"
+          className="tap underline underline-offset-2 hover:text-muted-1"
         >
           Share feedback
         </a>

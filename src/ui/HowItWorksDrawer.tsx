@@ -118,8 +118,10 @@ export function HowItWorksDrawer({ open, onClose }: Props) {
         aria-label="How it works"
         aria-hidden={open ? undefined : true}
         {...(open ? {} : { inert: '' })}
-        className={`fixed top-0 right-0 z-50 h-screen w-[min(560px,94vw)] bg-[#fbfcfd] border-l border-gray-200 shadow-[-30px_0_60px_-30px_rgba(17,22,29,0.45)] flex flex-col transition-transform duration-300 ease-out ${
-          open ? 'translate-x-0' : 'translate-x-full'
+        className={`fixed top-0 right-0 z-50 h-screen w-[min(560px,94vw)] bg-[#fbfcfd] border-l border-gray-200 shadow-[-30px_0_60px_-30px_rgba(17,22,29,0.45)] flex flex-col transition-[transform,visibility] duration-300 ease-out ${
+          // invisible once closed: the slid-away panel's shadow otherwise shows
+          // as a grey band down the right edge of a phone screen (#452).
+          open ? 'translate-x-0 visible' : 'translate-x-full invisible'
         }`}
       >
         {/* Header */}
@@ -131,7 +133,7 @@ export function HowItWorksDrawer({ open, onClose }: Props) {
           <button
             onClick={onClose}
             aria-label="Close"
-            className="w-8 h-8 rounded-lg border border-gray-200 bg-white text-gray-400 hover:text-gray-900 hover:border-gray-300 flex items-center justify-center transition"
+            className="tap w-8 h-8 rounded-lg border border-gray-200 bg-white text-gray-400 hover:text-gray-900 hover:border-gray-300 flex items-center justify-center transition"
           >
             <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
               <path d="M5 5l10 10M15 5L5 15" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />

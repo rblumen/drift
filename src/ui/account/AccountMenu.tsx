@@ -68,7 +68,7 @@ export function AccountMenu({ placement, onAlerts }: Props) {
 
   const rail = placement === 'rail';
   const itemCls =
-    'w-full text-left px-3 py-2 text-[13px] text-ink rounded-md hover:bg-tint focus:bg-tint focus:outline-none';
+    'w-full text-left px-3 py-3 md:py-2 text-[13px] text-ink rounded-md hover:bg-tint focus:bg-tint focus:outline-none';
 
   return (
     <div ref={wrapRef} className={rail ? 'relative' : 'relative flex-none'}>
@@ -87,7 +87,7 @@ export function AccountMenu({ placement, onAlerts }: Props) {
         className={
           rail
             ? 'w-full flex items-center gap-2 text-left text-[12px] text-muted-1 bg-white border border-line rounded-[7px] px-2.5 py-1.5 hover:border-muted-2 hover:text-ink transition-colors'
-            : 'inline-flex items-center justify-center text-brand bg-white border border-line rounded-md p-1.5 hover:border-muted-2 transition-colors'
+            : 'tap inline-flex items-center justify-center w-10 h-10 text-brand bg-white border border-line rounded-md hover:border-muted-2 transition-colors'
         }
       >
         <IconUser size={rail ? 13 : 14} className="flex-none" />

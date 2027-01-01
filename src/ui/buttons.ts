@@ -18,35 +18,44 @@
 // Tokens (tailwind.config.js): brand/brand-ink, accent/accent-ink, line,
 // muted-1/2, info, danger.
 
+/** Phones (below md): every boxed button is at least 44 px tall (spec §5.10).
+ *  Desktop keeps the kit's compact heights. */
+const PHONE_TAP = 'min-h-11 md:min-h-0';
+
 /** Primary action — solid brand, white text, weight 600. */
 export const btnPrimary =
   'inline-flex items-center gap-1.5 font-semibold text-[13px] text-white ' +
   'bg-brand-600 hover:bg-brand-700 rounded-lg px-4 py-2 transition-colors ' +
-  'disabled:opacity-40 disabled:cursor-not-allowed';
+  'disabled:opacity-40 disabled:cursor-not-allowed ' +
+  PHONE_TAP;
 
 /** Compact primary — same, 12px / tighter padding (inline table/form actions). */
 export const btnPrimaryCompact =
   'inline-flex items-center gap-1 font-semibold text-[12px] text-white ' +
   'bg-brand-600 hover:bg-brand-700 rounded-md px-3 py-1.5 transition-colors ' +
-  'disabled:opacity-40 disabled:cursor-not-allowed';
+  'disabled:opacity-40 disabled:cursor-not-allowed ' +
+  PHONE_TAP;
 
 /** Ghost — white, hairline border, weight 500 body ink. */
 export const btnGhost =
   'inline-flex items-center gap-1.5 font-medium text-[13px] text-ink ' +
   'bg-white border border-line hover:border-muted-2 rounded-lg px-3.5 py-2 ' +
-  'transition-colors';
+  'transition-colors ' +
+  PHONE_TAP;
 
 /** Compact ghost — 12px, tighter (secondary table/form actions, "Cancel"). */
 export const btnGhostCompact =
   'inline-flex items-center gap-1 font-medium text-[12px] text-muted-1 ' +
   'bg-white border border-line hover:border-muted-2 rounded-md px-3 py-1.5 ' +
-  'transition-colors';
+  'transition-colors ' +
+  PHONE_TAP;
 
 /** Tinted info — brand text on brand-50, brand-100 border. */
 export const btnTintedInfo =
   'inline-flex items-center gap-1.5 font-medium text-[12px] text-info ' +
   'bg-info-bg hover:bg-brand-100 border border-info-border rounded-lg px-3 py-1.5 ' +
-  'transition-colors';
+  'transition-colors ' +
+  PHONE_TAP;
 
 /**
  * Destructive-quiet — reads as a muted ghost until hover, where it turns
@@ -55,12 +64,14 @@ export const btnTintedInfo =
 export const btnDestructiveQuiet =
   'inline-flex items-center gap-1 font-medium text-[12px] text-muted-2 ' +
   'bg-white border border-line hover:border-danger-hover-border hover:text-danger ' +
-  'rounded-md px-3 py-1.5 transition-colors';
+  'rounded-md px-3 py-1.5 transition-colors ' +
+  PHONE_TAP;
 
 /** Solid danger — for the confirm side of a destructive dialog. */
 export const btnDanger =
   'inline-flex items-center gap-1.5 font-semibold text-[13px] text-white ' +
-  'bg-danger-solid hover:bg-danger-solid-hover rounded-lg px-4 py-2 transition-colors';
+  'bg-danger-solid hover:bg-danger-solid-hover rounded-lg px-4 py-2 transition-colors ' +
+  PHONE_TAP;
 
 /** Text link — quiet by default, darkens on hover. No box. */
 export const btnTextLink =

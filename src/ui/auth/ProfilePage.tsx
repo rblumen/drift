@@ -1,7 +1,7 @@
 // /profile (spec §5.1, #272): the signed-in email, sign out (this device or
 // everywhere), change password,
-// and Security → authenticator app (TOTP: enroll with a QR code or the secret,
-// confirm with a code; list and remove). Not signed in → /sign-in.
+// Security → authenticator app (TOTP: enroll with a QR code or the secret,
+// confirm with a code; list and remove), and deleting the profile (§5.8). Not signed in → /sign-in.
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { Factor } from '@supabase/supabase-js';
@@ -21,6 +21,7 @@ import { QrCode } from './QrCode';
 import { useTotpGate } from './useTotpGate';
 import { totpIssuer } from './mfa';
 import { SignOutDialog } from '../account/SignOutDialog';
+import { DeleteProfile } from './DeleteProfile';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -70,6 +71,9 @@ export default function ProfilePage() {
       </Section>
       <Section title="Security">
         <AuthenticatorApp />
+      </Section>
+      <Section title="Delete my Drift user profile">
+        <DeleteProfile />
       </Section>
     </AuthShell>
   );

@@ -19,7 +19,8 @@
     "db:lint": "npx --yes supabase@2.122.1 db lint --local --schema public,private,support --level warning --fail-on error",
     "db:test": "npx --yes supabase@2.122.1 test db --local",
     "admin:read": "node scripts/admin/support-read.mjs",
-    "lint": "eslint . --max-warnings 0"
+    "lint": "eslint . --max-warnings 0",
+    "test:phone": "playwright test"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.2.7",
@@ -36,6 +37,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
     "@types/jsdom": "^28.0.3",
     "@types/node": "^22.20.5",
     "@types/papaparse": "^5.3.14",
