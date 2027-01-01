@@ -79,6 +79,7 @@ A tool that rebalances investment holdings across multiple accounts (Empower, Sc
 - `npm run test:report` — write a static HTML report to `html/index.html` (default reporter still prints)
 - `npm run test:coverage` — write an engine coverage report to `coverage/index.html`
 - `npm run build` — production build
+- `npm run test:phone` — Playwright phone-viewport smoke tests (`e2e/`; first run `npx playwright install chromium webkit`)
 
 ## Preview server in worktrees
 - The dev-server launcher has been observed resolving `cwd` to the main repo checkout instead of the active worktree, silently serving stale/wrong-branch code while claiming success. A "flag doesn't render" bug that reproduces against a passing test suite is a symptom of this, not necessarily a code bug.
