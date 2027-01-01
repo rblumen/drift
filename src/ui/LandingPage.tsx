@@ -4,7 +4,7 @@
 // onDemo   — user clicked "Try the demo"  — loads sample + dismisses
 import { DriftWordmark } from './Logo';
 import { IconCoffee } from './icons';
-import { GuestOnly } from './privacyCopy';
+import { GuestOnly, useIsSignedInOrLoading } from './privacyCopy';
 import { navigate } from '../routes';
 import './LandingPage.css';
 
@@ -65,7 +65,42 @@ export const SHOW_SIGN_IN_DEFAULT = import.meta.env.VITE_SHOW_SIGN_IN === '1';
 const GUEST_ENTER_LABEL = 'Continue as guest — no signup, your data stays in this browser';
 
 // ── Component ─────────────────────────────────────────────────────────────────
+/** Guest mode vs signed-in mode, in plain words (spec §5.1, D22, #461). Signed-in
+ *  data lives on Drift's servers: never say it stays in the browser. */
+export function ModesSection() {
+  return (
+    <section className="lp-section" id="modes" data-modes>
+      <div className="lp-wrap">
+        <p className="lp-eyebrow">Two ways to use Drift</p>
+        <h2 className="lp-h2" style={{ maxWidth: '18em' }}>
+          Keep it in your browser, or keep it in sync.
+        </h2>
+        <div className="lp-feat lp-modes">
+          <div className="lp-card">
+            <h3>As a guest</h3>
+            <p>
+              No signup. Your holdings, accounts and targets stay in this browser, and Drift never
+              receives them. Save a portfolio file to keep a copy or open it on another device.
+            </p>
+          </div>
+          <div className="lp-card">
+            <h3>Signed in</h3>
+            <p>
+              Drift stores your portfolio, balances, account names and any linked holdings on its
+              servers, so they follow you across devices and you can share a portfolio with your
+              household. Brokerage linking is read-only, through SnapTrade; Drift never sees your
+              brokerage password. The people who maintain Drift can read stored data to debug and
+              support it, and each read is logged. <a href="/privacy">Privacy Notice</a>
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function LandingPage({ onEnter, onDemo, showSignIn = SHOW_SIGN_IN_DEFAULT }: LandingPageProps) {
+  const signedIn = useIsSignedInOrLoading();
   const signInLink = (
     <a
       className="lp-btn lp-btn-ghost"
@@ -286,6 +321,9 @@ export function LandingPage({ onEnter, onDemo, showSignIn = SHOW_SIGN_IN_DEFAULT
           </div>
         </div>
       </section>
+
+      {/* ── Two ways to use Drift (spec §5.1, #461) ── */}
+      {(showSignIn || signedIn) && <ModesSection />}
 
       {/* ── Trust strip ── */}
       <div className="lp-trust-strip">
