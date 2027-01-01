@@ -40,7 +40,7 @@ import { HttpError } from '../../_lib/errors.js';
 import { CURRENT_ENOUGH, closedReason, parsePortfolios, writeSnapshots } from '../../_lib/snapshots.js';
 import { handler, json, type RequestContext } from '../../_lib/handler.js';
 import { createSnapTradeApi, snaptradeMode, type SnapTradeApi, type SnapTradeMode } from '../../_lib/snaptrade.js';
-import { performSync } from '../snaptrade/sync.js';
+import { performSync } from '../../v1/snaptrade/sync.js';
 
 export interface AlertCronDeps {
   cronSecret(): string | undefined;
@@ -224,4 +224,3 @@ export const alertCronRoute = handler(
   createAlertCronHandler(defaultAlertCronDeps),
 );
 
-export default { fetch: alertCronRoute };

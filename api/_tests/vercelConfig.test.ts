@@ -39,6 +39,8 @@ describe('vercel.json', () => {
       // Weekdays at 22:00 UTC: after the US market close all year (5 pm EST, 6 pm EDT),
       // and once a day, which is all the Hobby plan allows.
       { path: '/api/v1/cron/alerts', schedule: '0 22 * * 1-5' },
+      // Daily retry of profile deletions that didn't finish (spec §5.8).
+      { path: '/api/v1/cron/deletions', schedule: '30 9 * * *' },
     ]);
     expect(cfg.regions).toEqual(['iad1']);
     expect(cfg.build.env).toEqual({ VITE_GIT_SHA: '$VERCEL_GIT_COMMIT_SHA' });

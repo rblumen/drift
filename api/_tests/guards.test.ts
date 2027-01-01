@@ -22,6 +22,8 @@ const ADMIN_IMPORT_ALLOWLIST = new Set<string>([
   'api/_lib/brokerageWriter.ts',
   // The alert cron has no user token; bound to the personal key's owner (D18, §5.13).
   'api/_lib/alertStore.ts',
+  // Profile deletion (D18, spec §5.8): the user ID comes from the verified token or deletion_requests.
+  'api/_lib/deletion.ts',
 ]);
 
 /** SnapTrade's order/trade surface. Read-only calls (positions, balances,
@@ -77,10 +79,10 @@ describe('API guardrails', () => {
     expect(using(/createClient\s*\(/, ['api/_lib/supabase.ts', 'api/_lib/supabaseAdmin.ts'])).toEqual([]);
     expect(using(/process\s*\.\s*env/, ['api/_lib/env.ts'])).toEqual([]);
     // Only linkingContext builds a writer, from the verified token's user ID.
-    expect(using(/brokerageWriter\s*\(/, ['api/_lib/brokerageWriter.ts', 'api/_lib/linking.ts', 'api/v1/cron/alerts.ts'])).toEqual([]);
+    expect(using(/brokerageWriter\s*\(/, ['api/_lib/brokerageWriter.ts', 'api/_lib/linking.ts', 'api/_lib/cron/alerts.ts'])).toEqual([]);
     // The cron's writer and store are for the configured owner, never a value from the request.
-    expect(code('api/v1/cron/alerts.ts').match(/deps\.(?:writer|store)\([^)]*\)/g)).toEqual(['deps.store(ownerId)', 'deps.writer(ownerId)']);
-    expect(using(/alertStore\s*\(/, ['api/_lib/alertStore.ts', 'api/v1/cron/alerts.ts', 'api/v1/snaptrade/sync.ts'])).toEqual([]);
+    expect(code('api/_lib/cron/alerts.ts').match(/deps\.(?:writer|store)\([^)]*\)/g)).toEqual(['deps.store(ownerId)', 'deps.writer(ownerId)']);
+    expect(using(/alertStore\s*\(/, ['api/_lib/alertStore.ts', 'api/_lib/cron/alerts.ts', 'api/v1/snaptrade/sync.ts'])).toEqual([]);
     // The sync route's snapshot store is for the verified caller, never a value from the request.
     expect(code('api/v1/snaptrade/sync.ts').match(/deps\.snapshot\([^,)]*/g)).toEqual(['deps.snapshot(link.userId']);
     expect(code('api/v1/snaptrade/sync.ts').match(/alertStore\([^)]*\)/g)).toEqual(['alertStore(userId)']);

@@ -8,7 +8,8 @@
   },
   "crons": [
     { "path": "/api/v1/health", "schedule": "0 9 * * *" },
-    { "path": "/api/v1/cron/alerts", "schedule": "0 22 * * 1-5" }
+    { "path": "/api/v1/cron/alerts", "schedule": "0 22 * * 1-5" },
+    { "path": "/api/v1/cron/deletions", "schedule": "30 9 * * *" }
   ],
   "headers": [
     {
