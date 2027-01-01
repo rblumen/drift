@@ -38,11 +38,15 @@ export class SyncApiError extends Error {
   readonly code: string;
   /** True for failures worth retrying (offline, timeout, expired token, 5xx). */
   readonly transient: boolean;
-  constructor(code: string, transient: boolean) {
+  /** The short error reference (§5.9) when a Drift API route answered: the
+   *  start of its request ID, which finds the request in logs and Sentry. */
+  readonly ref: string | null;
+  constructor(code: string, transient: boolean, ref: string | null = null) {
     super(`sync_${transient ? 'transient' : 'failed'}: ${code}`);
     this.name = 'SyncApiError';
     this.code = code;
     this.transient = transient;
+    this.ref = ref;
   }
 }
 

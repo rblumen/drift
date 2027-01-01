@@ -178,7 +178,7 @@ export function PlacementRulesCard({ strategy, setStrategy, accounts, heldOrTarg
       <div className="overflow-hidden border border-line rounded-xl shadow-[0_1px_2px_rgba(8,40,85,.04)]">
         <div className={`flex items-center gap-3 bg-tint ${placementCollapsed ? '' : 'border-b border-line'}`}>
           <button
-            className="flex-1 min-w-0 px-4 py-2 flex items-center gap-3 hover:bg-tint-cell transition-colors text-left"
+            className="flex-1 min-w-0 px-4 py-2 min-h-11 md:min-h-0 flex items-center gap-3 hover:bg-tint-cell transition-colors text-left"
             onClick={() => setPlacementCollapsed(c => !c)}
             aria-expanded={!placementCollapsed}
           >
@@ -190,22 +190,24 @@ export function PlacementRulesCard({ strategy, setStrategy, accounts, heldOrTarg
 
         {!placementCollapsed && (
           <>
-      <div className="px-4 pt-3 flex items-center justify-between gap-3">
+      <div className="px-4 pt-3 flex max-md:flex-col max-md:items-start items-center justify-between gap-x-3 gap-y-1">
         <p className="text-xs text-muted-1 max-w-xl">
           Preferred account home for each asset class. The engine fills the 1st choice first, then the 2nd. Stocks that fit in neither go wherever there is room: other tax-advantaged accounts first, then taxable. Tax-Advantaged can be left broad or drilled into Tax-Deferred (Traditional/401k) vs Tax-Free (Roth/HSA).
         </p>
         <button
           type="button"
           onClick={resetPlacementToRecommended}
-          className="text-xs text-brand-600 hover:text-brand-800 hover:underline whitespace-nowrap shrink-0"
+          className="min-h-11 md:min-h-0 text-xs text-brand-600 hover:text-brand-800 hover:underline whitespace-nowrap shrink-0"
           title="Overwrite every placement rule with the recommended asset-location defaults (growth → Roth, taxable-coupon bonds → Traditional). Your current selections will be replaced."
         >
           Reset to recommended placement
         </button>
       </div>
       <div className="px-4 py-3">
+        {/* Phones: each class reflows into a card (name, then its choices side by
+            side, each with its own label), so the selects show their values (§5.10). */}
         <div className="overflow-x-auto"><table className="w-full text-sm">
-          <thead className="font-mono text-[10px] text-muted-3 uppercase tracking-[.06em] border-b border-line-2">
+          <thead className="max-md:hidden font-mono text-[10px] text-muted-3 uppercase tracking-[.06em] border-b border-line-2">
             <tr>
               <th className="px-4 py-1.5 text-left font-normal">Asset class</th>
               <th className="px-2 py-1.5 text-left font-normal">
@@ -232,7 +234,7 @@ export function PlacementRulesCard({ strategy, setStrategy, accounts, heldOrTarg
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-line-3 text-[12.5px]">
+          <tbody className="max-md:block divide-y divide-line-3 text-[12.5px]">
             {TOP_LEVEL_CLASSES.flatMap(ac => {
               const renderRow = (cls: AssetClass, depth: 0 | 1) => {
                 const buckets = placementBuckets(cls);
@@ -242,8 +244,8 @@ export function PlacementRulesCard({ strategy, setStrategy, accounts, heldOrTarg
                 // A child with no explicit placement of its own inherits the parent's.
                 const inherits = isChild && !strategy.placement[cls];
                 return (
-                  <tr key={cls} className={`hover:bg-paper ${isChild ? 'bg-gray-50/40' : ''}`}>
-                    <td className={`py-1.5 ${isChild ? 'pl-10 pr-4' : 'px-4'}`}>
+                  <tr key={cls} className={`max-md:flex max-md:flex-wrap max-md:gap-x-3 max-md:py-2.5 hover:bg-paper ${isChild ? 'bg-gray-50/40 max-md:pl-4' : ''}`}>
+                    <td className={`max-md:block max-md:w-full max-md:px-0 max-md:pb-1 py-1.5 ${isChild ? 'pl-10 pr-4' : 'px-4'}`}>
                       <span className={isChild ? 'text-xs text-gray-500' : 'text-gray-700'}>
                         {AC_LABEL[cls]}
                       </span>
@@ -253,12 +255,13 @@ export function PlacementRulesCard({ strategy, setStrategy, accounts, heldOrTarg
                     </td>
 
                     {/* 1st choice — required; "No preference" relaxes placement entirely */}
-                    <td className="px-2 py-1.5">
+                    <td className="max-md:block max-md:w-full max-md:p-0 px-2 py-1.5">
+                      <span className="md:hidden block font-mono text-[10px] uppercase tracking-[.06em] text-muted-3 mb-1">1st choice</span>
                       <select
                         value={noPreference ? NO_PREF : (buckets[0] ?? 'TAX_ADVANTAGED')}
                         onChange={e => updatePlacement(cls, 0, e.target.value as PlacementTarget | typeof NO_PREF)}
                         aria-label={`${AC_LABEL[cls]} — 1st placement choice`}
-                        className="w-full max-w-[13rem] border border-gray-200 rounded px-2 py-1 text-[12.5px] bg-white hover:border-brand-400 focus:outline-none focus:ring-1 focus:ring-brand-400"
+                        className="w-full md:max-w-[13rem] min-h-11 md:min-h-0 border border-gray-200 rounded px-2 py-1 text-[12.5px] bg-white hover:border-brand-400 focus:outline-none focus:ring-1 focus:ring-brand-400"
                       >
                         <option value={NO_PREF}>No preference</option>
                         {renderPlacementOptions(placementGroups, buckets[0], accounts)}
@@ -268,7 +271,10 @@ export function PlacementRulesCard({ strategy, setStrategy, accounts, heldOrTarg
                     {/* Further choices — optional; "none" ends the list there. A choice
                         is offered only once the one before it is set. */}
                     {Array.from({ length: slotCount - 1 }, (_, k) => k + 1).map(k => (
-                      <td key={k} className="px-2 py-1.5">
+                      <td key={k} className={`max-md:w-full max-md:pt-2 max-md:p-0 px-2 py-1.5 ${noPreference && k > 1 || (!noPreference && k > buckets.length) ? 'max-md:hidden' : 'max-md:block'}`}>
+                        {!noPreference && k <= buckets.length && (
+                          <span className="md:hidden block font-mono text-[10px] uppercase tracking-[.06em] text-muted-3 mb-1">{ordinal(k)} choice</span>
+                        )}
                         {noPreference ? (
                           k === 1 && <span className="text-xs text-gray-400 italic">placed wherever capacity exists</span>
                         ) : k <= buckets.length && (
@@ -276,7 +282,7 @@ export function PlacementRulesCard({ strategy, setStrategy, accounts, heldOrTarg
                             value={buckets[k] ?? ''}
                             onChange={e => updatePlacement(cls, k, e.target.value as PlacementTarget | '')}
                             aria-label={`${AC_LABEL[cls]} — ${ordinal(k)} placement choice`}
-                            className="w-full max-w-[13rem] border border-gray-200 rounded px-2 py-1 text-[12.5px] bg-white hover:border-brand-400 focus:outline-none focus:ring-1 focus:ring-brand-400 text-gray-500"
+                            className="w-full md:max-w-[13rem] min-h-11 md:min-h-0 border border-gray-200 rounded px-2 py-1 text-[12.5px] bg-white hover:border-brand-400 focus:outline-none focus:ring-1 focus:ring-brand-400 text-gray-500"
                           >
                             <option value="">— none —</option>
                             {renderPlacementOptions(placementGroups, buckets[k], accounts)}

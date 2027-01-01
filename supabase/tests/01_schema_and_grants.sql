@@ -20,7 +20,7 @@ select tables_are(
     'linked_accounts', 'account_assignments', 'account_duplicates', 'holdings',
     'sync_runs', 'portfolio_snapshots', 'alert_checks', 'snaptrade_users',
     'waitlist', 'support_reports', 'support_access_log', 'referral_codes',
-    'rate_limits', 'removed_logins'
+    'rate_limits', 'removed_logins', 'deletion_requests'
   ],
   'public has exactly the spec §4 tables'
 );
@@ -43,7 +43,8 @@ select is_empty(
   $$ select tablename::text from pg_policies
      where schemaname = 'public'
        and tablename in ('household_invites', 'snaptrade_users', 'waitlist',
-                         'support_reports', 'support_access_log', 'rate_limits', 'removed_logins') $$,
+                         'support_reports', 'support_access_log', 'rate_limits', 'removed_logins',
+                         'deletion_requests') $$,
   'server-only tables have no policies'
 );
 
@@ -189,7 +190,7 @@ select set_eq(
     'public.map_account', 'public.set_account_owners',
     'public.begin_sync', 'public.require_session',
     'public.deletion_blockers', 'public.set_member_role', 'public.delete_household',
-    'public.accept_invite',
+    'public.accept_invite', 'public.submit_support_report',
     'private.household_role', 'private.visible_linked_account_ids', 'private.visible_login_ids',
     'private.mfa_satisfied', 'private.session_live'
   ],
@@ -200,8 +201,8 @@ select set_eq(
   $$ select fn from function_privs where role = 'service_role' $$,
   array['public.health_ping', 'public.check_rate_limit', 'public.prune_rate_limits',
         'public.upsert_brokerage_data', 'public.replace_holdings', 'public.delete_brokerage_login',
-        'public.finish_sync', 'public.begin_cron_sync'],
-  'service_role can execute only health_ping, the rate-limit functions, the brokerage writes, finish_sync and begin_cron_sync'
+        'public.finish_sync', 'public.begin_cron_sync', 'public.prepare_profile_deletion'],
+  'service_role can execute only health_ping, the rate-limit functions, the brokerage writes, finish_sync, begin_cron_sync and prepare_profile_deletion'
 );
 
 -- ---------------------------------------------------------------------------

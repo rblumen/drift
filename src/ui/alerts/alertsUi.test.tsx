@@ -18,7 +18,7 @@ const alert = (over: Partial<Alert> = {}): Alert => ({
   id: 'a1', portfolioId: P1, ...DEFAULT_ALERT, lastRunAt: null, lastNotifiedAt: null, lastResult: null, episodes: [], ...over,
 });
 const state = (over: Partial<AlertsState> = {}): AlertsState => ({
-  available: true, alert: null, busy: false, error: null,
+  available: true, alert: null, busy: false, error: null, errorRef: null,
   save: vi.fn(async () => true), remove: vi.fn(async () => true), ...over,
 });
 const click = async (el: Element | null | undefined) => { await act(async () => { (el as HTMLElement).click(); }); };
