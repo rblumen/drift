@@ -90,8 +90,24 @@
           { "text": "Link → assign → sync → map → rebalance works with your real brokerages", "owner": "you", "done": true }
         ]
       } },
-    { "id": "M6", "type": "milestone", "phase": "personal", "title": "Deletion, terms, support, AI summary", "status": "planned",
-      "summary": "Account deletion, logged admin scripts, problem reports, Copy summary for AI, terms gate, privacy notice." },
+    { "id": "M6", "type": "milestone", "phase": "personal", "title": "Deletion, terms, support, AI summary", "status": "active",
+      "summary": "Account deletion, logged admin scripts, problem reports, Copy summary for AI, terms gate, privacy notice.",
+      "links": [{ "label": "#463", "url": "/issues/463" }],
+      "work": [
+        { "text": "DELETE /api/v1/me and the Profile control", "done": true },
+        { "text": "Admin scripts: SnapTrade inactive-user report; logged data access", "done": false },
+        { "text": "Report a problem and error references", "done": false },
+        { "text": "Copy summary for AI", "done": false },
+        { "text": "Terms acceptance gate", "done": false },
+        { "text": "Privacy notice and beta terms drafted; you approve", "done": false },
+        { "text": "Landing and README copy for guest vs signed-in mode", "done": false },
+        { "text": "Breach-response note and key-rotation runbook drafted", "done": false }
+      ],
+      "exit": [
+        { "text": "Deleting a profile removes the auth user, rows, shares and SnapTrade connections", "done": false, "owner": "you" },
+        { "text": "A forced SnapTrade failure leaves the profile intact and retryable", "done": true },
+        { "text": "Terms and privacy notice approved and live", "done": false, "owner": "you" }
+      ] },
     { "id": "M6b", "type": "milestone", "phase": "personal", "title": "Mobile web pass", "status": "active",
       "summary": "Phone layouts for every screen, PWA manifest, phone-viewport smoke tests, real-device pass.",
       "links": [{ "label": "#455", "url": "/issues/455" }],
