@@ -271,3 +271,15 @@ export function IconCheck(props: IconProps) {
     </svg>
   );
 }
+
+// ── Copy to clipboard (⧉) ──────────────────────────────────────────────────────
+
+export function IconCopy(props: IconProps) {
+  // Not in the kit card; two offset sheets, drawn to the 14×14 grid (#459).
+  return (
+    <svg {...svgProps(props)}>
+      <rect x="4.6" y="4.6" width="7" height="7.6" rx="1" {...STROKE} strokeWidth={1.3} />
+      <path d="M9.4 4.6V2.8a1 1 0 0 0-1-1H3.4a1 1 0 0 0-1 1v5.6a1 1 0 0 0 1 1h1.2" {...STROKE} strokeWidth={1.3} />
+    </svg>
+  );
+}
