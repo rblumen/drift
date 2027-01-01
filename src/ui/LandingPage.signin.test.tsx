@@ -28,3 +28,21 @@ describe('LandingPage sign-in switch', () => {
     expect(html).not.toContain('Enter the app →');
   });
 });
+
+describe('LandingPage: guest vs signed-in mode (#461)', () => {
+  it('explains both modes once sign-in is listed, and never says signed-in data stays in the browser', () => {
+    const html = renderToStaticMarkup(<LandingPage onEnter={() => {}} showSignIn />);
+    expect(html).toContain('data-modes');
+    const modes = html.slice(html.indexOf('data-modes'));
+    const signedIn = modes.slice(modes.indexOf('Signed in'));
+    expect(signedIn.replace(/\s+/g, ' ')).toContain('on its servers');
+    expect(signedIn).toMatch(/Drift stores your portfolio/);
+    expect(signedIn).toMatch(/each read is logged/);
+    expect(signedIn).toContain('href="/privacy"');
+    expect(signedIn.slice(0, signedIn.indexOf('</div>'))).not.toMatch(/stays? in (this|your) browser|never leaves/);
+  });
+
+  it('is absent while sign-in is unlisted (the alpha)', () => {
+    expect(renderToStaticMarkup(<LandingPage onEnter={() => {}} />)).not.toContain('data-modes');
+  });
+});
