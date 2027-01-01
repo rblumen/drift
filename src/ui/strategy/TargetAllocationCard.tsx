@@ -156,7 +156,7 @@ export function TargetAllocationCard({
       <div className="overflow-hidden border border-line rounded-xl shadow-[0_1px_2px_rgba(8,40,85,.04)]">
         <div className={`flex items-center gap-3 bg-tint ${targetAllocCollapsed ? '' : 'border-b border-line'}`}>
           <button
-            className="flex-1 min-w-0 px-4 py-2 flex items-center gap-3 hover:bg-tint-cell transition-colors text-left"
+            className="flex-1 min-w-0 px-4 py-2 min-h-11 md:min-h-0 flex items-center gap-3 hover:bg-tint-cell transition-colors text-left"
             onClick={() => setTargetAllocCollapsed(c => !c)}
             aria-expanded={!targetAllocCollapsed}
           >
@@ -175,7 +175,8 @@ export function TargetAllocationCard({
 
         {!targetAllocCollapsed && (
           <>
-      <div className="flex items-stretch">
+      {/* Phones: the pie stacks under the table instead of sitting beside it (§5.10). */}
+      <div className="flex flex-col md:flex-row md:items-stretch">
 
         {/* ── Allocation table with inline compare bars ── */}
         <div className="flex-[1.15] min-w-0">
@@ -184,8 +185,9 @@ export function TargetAllocationCard({
               <tr className="font-mono text-[10px] tracking-[.06em] uppercase text-muted-3 border-b border-line-2">
                 <th className="py-1.5 text-left whitespace-nowrap font-normal">Asset class</th>
                 <th className="py-1.5 text-left whitespace-nowrap font-normal">Target %</th>
-                <th className="py-1.5 pl-3.5 text-left whitespace-nowrap font-normal">Current vs target</th>
-                <th className="py-1.5 text-right whitespace-nowrap font-normal">Current</th>
+                {/* Phones leave out the comparison bar; the Current column carries the number. */}
+                <th className="max-md:hidden py-1.5 pl-3.5 text-left whitespace-nowrap font-normal">Current vs target</th>
+                <th className="py-1.5 max-md:pl-2 text-right whitespace-nowrap font-normal">Current</th>
               </tr>
             </thead>
             <tbody>
@@ -197,7 +199,7 @@ export function TargetAllocationCard({
                   return [(
                     <tr key={ac} className="border-b border-line-3 hover:bg-paper">
                       <td className="py-1.5">
-                        <div className="flex items-center gap-2 whitespace-nowrap">
+                        <div className="flex items-center gap-2 md:whitespace-nowrap">
                           <span className="w-2 h-2 rounded-sm shrink-0" style={{ backgroundColor: AC_COLOR[ac] }} />
                           <span className="font-medium text-brand-ink">{AC_LABEL[ac]}</span>
                         </div>
@@ -213,12 +215,12 @@ export function TargetAllocationCard({
                             onChange={e => setWeights({ ...weights, [ac]: e.target.value })}
                             onBlur={commitWeights}
                             aria-label={`${AC_LABEL[ac]} target weight (%)`}
-                            className="w-14 border border-line rounded-[7px] bg-paper px-2 py-1 text-right font-mono text-[12px] text-brand-ink"
+                            className="w-14 min-h-11 md:min-h-0 border border-line rounded-[7px] bg-paper px-2 py-1 text-right font-mono text-[12px] text-brand-ink"
                           />
                           <span className="text-muted-3 text-xs">%</span>
                         </div>
                       </td>
-                      <td className="py-1.5 pl-3.5 pr-4"><CompareBar currentPct={curPct} targetPct={tgtPct} /></td>
+                      <td className="max-md:hidden py-1.5 pl-3.5 pr-4"><CompareBar currentPct={curPct} targetPct={tgtPct} /></td>
                       <td className="py-1.5 text-right font-mono text-[12px]" style={currentToneStyle(curPct, tgtPct)}>
                         {curPct.toFixed(1)}
                       </td>
@@ -246,7 +248,7 @@ export function TargetAllocationCard({
                 const parentRow = (
                   <tr key={ac} className="border-b border-line-3 hover:bg-paper">
                     <td className="py-1.5">
-                      <div className="flex items-center gap-2 whitespace-nowrap">
+                      <div className="flex flex-wrap md:flex-nowrap items-center gap-2 max-md:gap-x-3 md:whitespace-nowrap">
                         <span className="text-muted-2 inline-flex select-none">
                           {isExpanded ? <IconChevronDown size={10} /> : <IconChevronRight size={10} />}
                         </span>
@@ -263,7 +265,7 @@ export function TargetAllocationCard({
                               aria-label={isLinked
                                 ? `Unlock split: edit ${subs.map(s => AC_LABEL[s]).join(' / ')} independently`
                                 : 'Lock split: drive the sub-classes from a single total, keeping these proportions'}
-                              className={`inline-flex items-center px-1.5 py-0.5 rounded border transition-colors ${
+                              className={`tap inline-flex items-center px-1.5 py-0.5 rounded border transition-colors ${
                                 isLinked
                                   ? 'border-brand-300 text-brand-600 bg-brand-50 hover:bg-brand-100 [--knock:#e8f0f9] hover:[--knock:#ccdcf0]'
                                   : 'border-line text-muted-2 hover:border-brand-300 hover:text-brand-600 hover:bg-brand-50 [--knock:#ffffff] hover:[--knock:#e8f0f9]'
@@ -291,7 +293,7 @@ export function TargetAllocationCard({
                                 type="button"
                                 onClick={() => handleCollapse(ac)}
                                 title="Collapse: fold the sub-classes back into a single target"
-                                className="text-[10px] text-muted-3 underline hover:text-brand-600"
+                                className="tap max-md:ml-2 text-[10px] text-muted-3 underline hover:text-brand-600"
                               >
                                 merge
                               </button>
@@ -302,7 +304,7 @@ export function TargetAllocationCard({
                             type="button"
                             onClick={() => handleExpand(ac)}
                             title={`Split into ${subs.map(s => AC_LABEL[s]).join(' / ')}`}
-                            className="text-xs px-1.5 py-0.5 rounded border border-line text-muted-2 hover:border-brand-300 hover:text-brand-600 hover:bg-brand-50 transition-colors"
+                            className="tap text-xs px-1.5 py-0.5 rounded border border-line text-muted-2 hover:border-brand-300 hover:text-brand-600 hover:bg-brand-50 transition-colors"
                           >
                             split
                           </button>
@@ -321,7 +323,7 @@ export function TargetAllocationCard({
                             onChange={e => handleCompositeChange(ac, e.target.value)}
                             onBlur={commitWeights}
                             aria-label={`${AC_LABEL[ac]} combined target weight (%)`}
-                            className="w-14 border border-line rounded-[7px] bg-paper px-2 py-1 text-right font-mono text-[12px] text-brand-ink"
+                            className="w-14 min-h-11 md:min-h-0 border border-line rounded-[7px] bg-paper px-2 py-1 text-right font-mono text-[12px] text-brand-ink"
                           />
                         ) : isExpanded ? (
                           <input
@@ -331,7 +333,7 @@ export function TargetAllocationCard({
                             disabled
                             title={`Sum of ${subs.map(s => AC_LABEL[s]).join(' + ')} targets`}
                             aria-label={`${AC_LABEL[ac]} target weight, sum of sub-classes (%)`}
-                            className="w-14 border border-line-2 rounded-[7px] px-2 py-1 text-right font-mono text-[12px] text-muted-3 bg-transparent cursor-not-allowed"
+                            className="w-14 min-h-11 md:min-h-0 border border-line-2 rounded-[7px] px-2 py-1 text-right font-mono text-[12px] text-muted-3 bg-transparent cursor-not-allowed"
                           />
                         ) : (
                           <input
@@ -343,13 +345,13 @@ export function TargetAllocationCard({
                             onChange={e => setWeights({ ...weights, [ac]: e.target.value })}
                             onBlur={commitWeights}
                             aria-label={`${AC_LABEL[ac]} target weight (%)`}
-                            className="w-14 border border-line rounded-[7px] bg-paper px-2 py-1 text-right font-mono text-[12px] text-brand-ink"
+                            className="w-14 min-h-11 md:min-h-0 border border-line rounded-[7px] bg-paper px-2 py-1 text-right font-mono text-[12px] text-brand-ink"
                           />
                         )}
                         <span className="text-muted-3 text-xs">%</span>
                       </div>
                     </td>
-                    <td className="py-1.5 pl-3.5 pr-4"><CompareBar currentPct={curPct} targetPct={tgtPct} /></td>
+                    <td className="max-md:hidden py-1.5 pl-3.5 pr-4"><CompareBar currentPct={curPct} targetPct={tgtPct} /></td>
                     <td className="py-1.5 text-right font-mono text-[12px]" style={currentToneStyle(curPct, tgtPct)}>
                       {curPct.toFixed(1)}
                     </td>
@@ -367,7 +369,7 @@ export function TargetAllocationCard({
                   return (
                   <tr key={sub} className="border-b border-line-3">
                     <td className="pl-6 py-1">
-                      <span className="flex items-center gap-2 whitespace-nowrap">
+                      <span className="flex items-center gap-2 md:whitespace-nowrap">
                         <span className="w-1.5 h-1.5 rounded-sm shrink-0" style={{ backgroundColor: AC_COLOR[sub] }} />
                         <span className={`text-xs ${isLinked ? 'text-muted-3' : 'text-muted-1'}`}>{AC_LABEL[sub]}</span>
                       </span>
@@ -381,7 +383,7 @@ export function TargetAllocationCard({
                             readOnly
                             disabled
                             aria-label={`${AC_LABEL[sub]} target weight (%)`}
-                            className="w-14 border border-line-2 rounded-[7px] px-2 py-0.5 text-right font-mono text-[11.5px] text-muted-3 bg-transparent cursor-not-allowed"
+                            className="w-14 min-h-11 md:min-h-0 border border-line-2 rounded-[7px] px-2 py-0.5 text-right font-mono text-[11.5px] text-muted-3 bg-transparent cursor-not-allowed"
                           />
                         ) : (
                           <input
@@ -393,13 +395,13 @@ export function TargetAllocationCard({
                             onChange={e => setWeights({ ...weights, [sub]: e.target.value })}
                             onBlur={commitWeights}
                             aria-label={`${AC_LABEL[sub]} target weight (%)`}
-                            className="w-14 border border-line rounded-[7px] bg-paper px-2 py-0.5 text-right font-mono text-[11.5px]"
+                            className="w-14 min-h-11 md:min-h-0 border border-line rounded-[7px] bg-paper px-2 py-0.5 text-right font-mono text-[11.5px]"
                           />
                         )}
                         <span className={`text-xs ${isLinked ? 'text-faint' : 'text-muted-3'}`}>%</span>
                       </div>
                     </td>
-                    <td className="py-1 pl-3.5 pr-4 font-mono text-[10px] text-faint">
+                    <td className="max-md:hidden py-1 pl-3.5 pr-4 font-mono text-[10px] text-faint">
                       {splitCaption}
                     </td>
                     <td className="py-1 text-right font-mono text-[11.5px] text-muted-2">
@@ -415,16 +417,16 @@ export function TargetAllocationCard({
             <tfoot>
               <tr>
                 <td colSpan={4} className="pt-2.5">
-                  <div className="flex items-center justify-between border-t border-line-2 pt-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-2 pt-2.5">
                     <span className={`font-mono text-[11px] inline-flex items-center gap-1 ${sumOk ? 'text-ok' : 'text-danger'}`}>
                       Sum {sum.toFixed(1)}% {sumOk ? <IconCheck size={12} /> : '⚠'}
                     </span>
-                    <span className="flex gap-2">
+                    <span className="flex flex-wrap gap-2">
                       <button
                         type="button"
                         onClick={resetTargetsToDefaults}
                         title="Restore the built-in default target allocation"
-                        className="font-sans text-[12px] font-medium text-muted-1 bg-white border border-line rounded-[7px] px-2.5 py-1 hover:border-muted-2 transition-colors whitespace-nowrap"
+                        className="min-h-11 md:min-h-0 font-sans text-[12px] font-medium text-muted-1 bg-white border border-line rounded-[7px] px-2.5 py-1 hover:border-muted-2 transition-colors whitespace-nowrap"
                       >
                         Reset to defaults
                       </button>
@@ -432,7 +434,7 @@ export function TargetAllocationCard({
                         type="button"
                         onClick={normalizeToHundred}
                         title="Proportionally rescale every target so they sum to exactly 100%"
-                        className="font-sans text-[12px] font-semibold text-white bg-brand-600 border-none rounded-[7px] px-3 py-1 hover:bg-brand-700 transition-colors whitespace-nowrap"
+                        className="min-h-11 md:min-h-0 font-sans text-[12px] font-semibold text-white bg-brand-600 border-none rounded-[7px] px-3 py-1 hover:bg-brand-700 transition-colors whitespace-nowrap"
                       >
                         Normalize to 100%
                       </button>
@@ -445,7 +447,7 @@ export function TargetAllocationCard({
         </div>
 
         {/* ── Vertical divider ── */}
-        <div className="w-px self-stretch bg-line-2" />
+        <div className="h-px md:h-auto md:w-px md:self-stretch bg-line-2" />
 
         {/* ── Pie chart + risk profile — fills remaining space, vertically centred ── */}
         <div className="flex-[0.85] flex flex-col items-center justify-center gap-5 py-6 px-8">

@@ -63,6 +63,31 @@ test('Results: the allocation chart\'s view buttons and flags are easy to tap', 
   await expectTapTarget(page, page.getByRole('button', { name: 'Bar view' }));
 });
 
+for (const tab of ['Strategy', 'Classify'] as const) {
+  test(`${tab}: every table fits the screen`, async ({ page }) => {
+    await openTab(page, tab);
+    const wide = await page.locator('main table').evaluateAll(tables => tables
+      .map(t => t.parentElement!)
+      .filter(p => p.scrollWidth > p.clientWidth)
+      .map(p => `${(p.textContent ?? '').slice(0, 40)}: ${p.scrollWidth} > ${p.clientWidth}`));
+    expect(wide).toEqual([]);
+  });
+}
+
+test('Strategy: placement choices and switches are easy to tap', async ({ page }) => {
+  await openTab(page, 'Strategy');
+  await expectTapTarget(page, page.getByRole('combobox', { name: 'Cash — 1st placement choice' }));
+  await expectTapTarget(page, page.getByRole('spinbutton', { name: 'Cash target weight (%)' }));
+  await expectTapTarget(page, page.getByRole('button', { name: 'Normalize to 100%' }));
+});
+
+test('Classify: the class pickers are easy to tap', async ({ page }) => {
+  await openTab(page, 'Classify');
+  await expectTapTarget(page, page.getByRole('combobox', { name: 'Assign asset class to ZQXT' }));
+  await expectTapTarget(page, page.getByRole('combobox', { name: 'Asset class for VOO' }));
+  await expectTapTarget(page, page.getByRole('button', { name: 'Edit decomposition for FZILX' }));
+});
+
 test('every workflow tab is reachable', async ({ page }) => {
   const tabs = page.getByRole('tablist', { name: 'Workflow sections' }).getByRole('tab');
   await expect(tabs).toHaveCount(TABS.length);

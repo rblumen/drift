@@ -119,7 +119,7 @@ function TaxAdjustmentControl({
           role="switch"
           aria-checked={enabled}
           onClick={() => commit({ enabled: !enabled })}
-          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+          className={`tap relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
             enabled ? 'bg-brand-600' : 'bg-gray-300'
           }`}
         >
@@ -146,7 +146,7 @@ function TaxAdjustmentControl({
                 value={effStr}
                 onChange={e => setEffStr(e.target.value)}
                 onBlur={() => commit({ effPct: effStr })}
-                className="w-20 border rounded px-2 py-1.5 text-sm text-right"
+                className="w-20 border rounded px-2 py-1.5 min-h-11 md:min-h-0 text-sm text-right"
               />
               <span className="text-gray-400 text-xs">%</span>
             </div>
@@ -168,7 +168,7 @@ function TaxAdjustmentControl({
                 value={ltcgStr}
                 onChange={e => setLtcgStr(e.target.value)}
                 onBlur={() => commit({ ltcgPct: ltcgStr })}
-                className="w-20 border rounded px-2 py-1.5 text-sm text-right"
+                className="w-20 border rounded px-2 py-1.5 min-h-11 md:min-h-0 text-sm text-right"
               />
               <span className="text-gray-400 text-xs">%</span>
             </div>
@@ -229,7 +229,7 @@ export function RebalanceParams({
         <span className="font-mono text-brand-ink">±25% relative</span> from target. Classes inside
         their band are left alone — no churn, no dust trades.
       </p>
-      <div className="grid grid-cols-3 gap-4 max-w-2xl">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 max-w-2xl">
         <div>
           <label className="block text-xs text-gray-500 mb-1">
             Absolute tolerance
@@ -249,7 +249,7 @@ export function RebalanceParams({
               onChange={e => setTolerance(e.target.value)}
               onBlur={commitWeights}
               aria-label="Absolute tolerance (percentage points)"
-              className="w-20 border rounded px-2 py-1.5 text-sm text-right"
+              className="w-20 border rounded px-2 py-1.5 min-h-11 md:min-h-0 text-sm text-right"
             />
             <span className="text-gray-400 text-xs">pp</span>
           </div>
@@ -277,7 +277,7 @@ export function RebalanceParams({
               onChange={e => setToleranceRel(e.target.value)}
               onBlur={commitWeights}
               aria-label="Relative tolerance (percent of target)"
-              className="w-20 border rounded px-2 py-1.5 text-sm text-right"
+              className="w-20 border rounded px-2 py-1.5 min-h-11 md:min-h-0 text-sm text-right"
             />
             <span className="text-gray-400 text-xs">%</span>
           </div>
@@ -304,7 +304,7 @@ export function RebalanceParams({
               onChange={e => setMinTrade(e.target.value)}
               onBlur={commitWeights}
               aria-label="Minimum trade size (dollars)"
-              className="w-24 border rounded px-2 py-1.5 text-sm text-right"
+              className="w-24 border rounded px-2 py-1.5 min-h-11 md:min-h-0 text-sm text-right"
             />
           </div>
           <p className="text-xs text-gray-400 mt-1">
@@ -333,7 +333,7 @@ export function RebalanceParams({
               onChange={e => setTargetFraction(e.target.value)}
               onBlur={commitWeights}
               aria-label="Rebalance target band (percent of tolerance)"
-              className="w-20 border rounded px-2 py-1.5 text-sm text-right"
+              className="w-20 border rounded px-2 py-1.5 min-h-11 md:min-h-0 text-sm text-right"
             />
             <span className="text-gray-400 text-xs">%</span>
           </div>
@@ -361,7 +361,7 @@ export function RebalanceParams({
             ...strategy,
             preferTaxAdvantagedRebalance: !strategy.preferTaxAdvantagedRebalance,
           })}
-          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+          className={`tap relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
             strategy.preferTaxAdvantagedRebalance ? 'bg-brand-600' : 'bg-gray-300'
           }`}
         >
@@ -392,7 +392,7 @@ export function RebalanceParams({
             ...strategy,
             preferCompositeBuys: !strategy.preferCompositeBuys,
           })}
-          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+          className={`tap relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
             strategy.preferCompositeBuys ? 'bg-brand-600' : 'bg-gray-300'
           }`}
         >
