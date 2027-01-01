@@ -248,13 +248,13 @@ function depositFieldsFromForm(form: FormState): Pick<Account, 'acceptsDeposits'
 function DepositToggle({ open, onChange }: { open: boolean; onChange: (open: boolean) => void }) {
   const opts: [string, boolean][] = [['Open', true], ['Closed', false]];
   return (
-    <div className="inline-flex rounded-full border border-line overflow-hidden text-[11px] font-medium">
+    <div className="inline-flex rounded-lg md:rounded-full border border-line overflow-hidden text-[11px] font-medium">
       {opts.map(([label, val], i) => (
         <button
           key={label}
           type="button"
           onClick={() => onChange(val)}
-          className={`px-2.5 py-0.5 transition-colors ${i > 0 ? 'border-l border-line' : ''} ${
+          className={`min-h-11 md:min-h-0 px-3 md:px-2.5 py-0.5 transition-colors ${i > 0 ? 'border-l border-line' : ''} ${
             open === val
               ? (val ? 'bg-ok-bg text-ok' : 'bg-danger-bg text-danger')
               : 'bg-white text-faint hover:bg-paper'
@@ -290,13 +290,13 @@ function WithdrawalControl({
   };
   return (
     <div className="inline-flex flex-col items-start gap-1">
-      <div className="inline-flex rounded-full border border-line overflow-hidden text-[11px] font-medium">
+      <div className="inline-flex rounded-lg md:rounded-full border border-line overflow-hidden text-[11px] font-medium">
         {WITHDRAWAL_OPTS.map((opt, i) => (
           <button
             key={opt.value}
             type="button"
             onClick={() => onPolicyChange(opt.value)}
-            className={`px-2.5 py-0.5 transition-colors ${i > 0 ? 'border-l border-line' : ''} ${
+            className={`min-h-11 md:min-h-0 px-3 md:px-2.5 py-0.5 transition-colors ${i > 0 ? 'border-l border-line' : ''} ${
               policy === opt.value ? active[opt.value] : 'bg-white text-faint hover:bg-paper'
             }`}
           >
@@ -919,7 +919,7 @@ export function AccountsPanel({
                       onClick={() => toggleCollapsed(acct.id)}
                       aria-expanded={open}
                       aria-label={`${open ? 'Hide' : 'Show'} details for ${acct.name}`}
-                      className="inline-flex text-muted-2 hover:text-brand-600 transition-colors"
+                      className="tap inline-flex text-muted-2 hover:text-brand-600 transition-colors"
                     >
                       {open ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
                     </button>
@@ -956,14 +956,15 @@ export function AccountsPanel({
                           </span>
                         </>
                       )}
-                      <span className="flex gap-2 items-center w-[58px] justify-end">
+                      {/* Phones: 30 px gaps so each icon's 44 px touch target (.tap) stands alone. */}
+                      <span className="flex gap-[30px] md:gap-2 items-center md:w-[58px] justify-end">
                         <button
                           onClick={() => setAccounts(accounts.map(a =>
                             a.id === acct.id ? { ...a, locked: !a.locked } : a
                           ))}
                           title={acct.locked ? 'Unlock account (allow trades)' : 'Lock account (exclude from trades)'}
                           aria-label={acct.locked ? 'Unlock account (allow trades)' : 'Lock account (exclude from trades)'}
-                          className={`inline-flex transition-colors ${acct.locked ? 'text-warn hover:text-faint' : 'text-faint-2 hover:text-warn'}`}
+                          className={`tap inline-flex transition-colors ${acct.locked ? 'text-warn hover:text-faint' : 'text-faint-2 hover:text-warn'}`}
                         >
                           {acct.locked ? <IconLock size={14} /> : <IconLockOpen size={14} />}
                         </button>
@@ -971,13 +972,13 @@ export function AccountsPanel({
                           onClick={() => startEdit(acct)}
                           title="Edit account"
                           aria-label={`Edit ${acct.name}`}
-                          className="inline-flex text-muted-2 hover:text-brand-600 transition-colors"
+                          className="tap inline-flex text-muted-2 hover:text-brand-600 transition-colors"
                         ><IconPencil size={14} /></button>
                         <button
                           onClick={() => setRemoveTarget(acct)}
                           title="Remove account"
                           aria-label={`Remove ${acct.name}`}
-                          className="inline-flex text-faint-2 hover:text-danger transition-colors"
+                          className="tap inline-flex text-faint-2 hover:text-danger transition-colors"
                         ><IconX size={14} /></button>
                       </span>
                     </span>
@@ -986,7 +987,8 @@ export function AccountsPanel({
                   {open && (
                     <div className="pb-2">
                       {/* Rules strip: the account's cash and eligibility settings. */}
-                      <div className="flex flex-wrap items-start gap-x-6 gap-y-2 pl-8 pr-2 pb-1.5">
+                      {/* pt-2 on phones keeps these toggles clear of the header icons' touch targets. */}
+                      <div className="flex flex-wrap items-start gap-x-6 gap-y-2 pl-8 pr-2 pt-2 md:pt-0 pb-1.5">
                         <span className="flex items-center gap-1.5">
                           <span className={RULE_LABEL}>New cash</span>
                           <span className={`font-mono text-[12px] tabular-nums ${acct.newCash ? 'text-brand-ink' : 'text-faint'}`}>
@@ -1042,7 +1044,7 @@ export function AccountsPanel({
               <button
                 type="button"
                 onClick={() => { setShowAdd(true); setEditingId(null); }}
-                className="mt-1 pl-[22px] py-1 text-[12px] italic text-muted-3 hover:text-brand-600 transition-colors"
+                className="mt-1 pl-[22px] py-1 min-h-11 md:min-h-0 text-[12px] italic text-muted-3 hover:text-brand-600 transition-colors"
               >
                 + add account
               </button>
@@ -1151,7 +1153,7 @@ export function AccountsPanel({
                 }}
                 placeholder="0"
                 aria-label="Planned deposits (dollars)"
-                className="w-full bg-transparent font-mono text-[13px] text-brand-ink outline-none"
+                className="w-full min-h-10 md:min-h-0 bg-transparent font-mono text-[13px] text-brand-ink outline-none"
               />
             </div>
             {freeCash > 0 && (
@@ -1189,7 +1191,7 @@ export function AccountsPanel({
                 }}
                 placeholder="0"
                 aria-label="Additional withdrawal (dollars)"
-                className="w-full bg-transparent font-mono text-[13px] text-brand-ink outline-none"
+                className="w-full min-h-10 md:min-h-0 bg-transparent font-mono text-[13px] text-brand-ink outline-none"
               />
             </div>
           </div>

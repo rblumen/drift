@@ -27,6 +27,7 @@ import { ConfirmDialog } from './ui/ConfirmDialog';
 import { LandingPage } from './ui/LandingPage';
 import { WorkflowRail, type RailStep } from './ui/WorkflowRail';
 import { AppBanners } from './ui/shell/AppBanners';
+import { ReportProblemDialog } from './ui/support/ReportProblemDialog';
 import { AppFooter, ContextBar, MobileHeader, MobileTabBar, TABS, type Tab } from './ui/shell/AppChrome';
 import {
   buildState, clearState, DEFAULT_APP_STATE, saveJson, loadJson,
@@ -95,6 +96,7 @@ export default function App() {
   const [linkReturn, setLinkReturn] = useState(_linkedReturn);
   if (linkReturn && activeTab !== 'accounts') setLinkReturn(false);
   const [howItWorksOpen,    setHowItWorksOpen]    = useState(false);
+  const [reportOpen,        setReportOpen]        = useState(false);
   const [resetConfirmOpen,  setResetConfirmOpen]  = useState(false);
   const [loadError,         setLoadError]         = useState<string | null>(null);
   const [isDemoMode,        setIsDemoMode]        = useState<boolean>(_isDemoInit);
@@ -463,6 +465,14 @@ export default function App() {
     setPositions(prev => prev.filter(p => p.accountId !== id));
   }
 
+  // The portfolio as shown, for a problem report's optional snapshot (§5.9):
+  // the same contents as a saved file. Null while linked holdings are loading,
+  // so a snapshot never misses them.
+  const reportPortfolio = useCallback(
+    () => (linked.withheld ? null : exportState(buildState(state), enginePositions)),
+    [linked.withheld, state, enginePositions],
+  );
+
   function handleSave() {
     // The file holds what the app shows, so wait for linked holdings (#401).
     if (linked.withheld) {
@@ -714,8 +724,16 @@ export default function App() {
           )}
         </main>
 
-        <AppFooter />
+        <AppFooter onReportProblem={() => setReportOpen(true)} />
       </div>
+
+      <ReportProblemDialog
+        open={reportOpen}
+        onClose={() => setReportOpen(false)}
+        userId={signedIn && session.status === 'signedIn' && !isDemoMode ? session.userId : null}
+        tab={activeTab}
+        portfolio={reportPortfolio}
+      />
 
       <HowItWorksDrawer open={howItWorksOpen} onClose={() => setHowItWorksOpen(false)} />
 

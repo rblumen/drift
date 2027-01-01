@@ -183,7 +183,7 @@ export function ReminderPanel({ reminder, setReminder }: Props) {
           <button
             key={p.months}
             onClick={() => handlePreset(p.months)}
-            className={`text-xs px-2 py-1 rounded border transition-colors
+            className={`min-h-11 md:min-h-0 text-xs px-3 md:px-2 py-1 rounded border transition-colors
               ${reminder.intervalMonths === p.months && due
                 ? 'border-brand-300 bg-brand-50 text-brand-700'
                 : 'border-info-border bg-white text-gray-600 hover:border-brand-200 hover:bg-white'}`}
@@ -202,7 +202,7 @@ export function ReminderPanel({ reminder, setReminder }: Props) {
           value={due ? toDateInputValue(due) : ''}
           min={toDateInputValue(now)}
           onChange={e => handleDateChange(e.target.value)}
-          className="text-xs border border-info-border bg-white rounded px-2 py-1 text-gray-700"
+          className="min-h-11 md:min-h-0 text-xs border border-info-border bg-white rounded px-2 py-1 text-gray-700"
         />
       </div>
 

@@ -1,0 +1,251 @@
+{
+  "_note": "SYNTHETIC FIXTURE: all values are fictional. The bundled sample portfolio plus one unclassified ticker (ZQXT), so Classify has work to show. Used by the phone smoke tests (e2e/) and for M6b screenshots. Load via the ↑ Load button.",
+  "version": 1,
+  "accounts": [
+    {
+      "id": "schwab-taxable",
+      "name": "Schwab Joint Taxable",
+      "institution": "Schwab",
+      "type": "TAXABLE"
+    },
+    {
+      "id": "fidelity-ira",
+      "name": "Fidelity Trad IRA",
+      "institution": "Fidelity",
+      "type": "TRADITIONAL_IRA",
+      "newCash": 1500
+    },
+    {
+      "id": "empower-401k",
+      "name": "Empower 401k",
+      "institution": "Empower",
+      "type": "FOUR_OH_ONE_K",
+      "allowedAssetClasses": [
+        "US_LARGE_CAP",
+        "US_MID_CAP",
+        "US_SMALL_CAP",
+        "DEVELOPED_INTL",
+        "EMERGING_INTL",
+        "FIXED_INCOME",
+        "CASH"
+      ]
+    },
+    {
+      "id": "fidelity-roth",
+      "name": "Fidelity Roth IRA",
+      "institution": "Fidelity",
+      "type": "ROTH_IRA",
+      "concentrateClasses": [
+        "ALTERNATIVES"
+      ],
+      "acceptsDeposits": false
+    },
+    {
+      "id": "fidelity-hsa",
+      "name": "Fidelity HSA",
+      "institution": "Fidelity",
+      "type": "HSA"
+    }
+  ],
+  "positions": [
+    {
+      "_account": "Schwab Joint Taxable — $25k",
+      "_note": "Muni bonds (FI) are correctly placed in taxable for tax-exempt income.",
+      "accountId": "schwab-taxable",
+      "ticker": "MUNY",
+      "description": "VanEck Short Muni ETF",
+      "marketValue": 12000,
+      "price": 52.1
+    },
+    {
+      "accountId": "schwab-taxable",
+      "ticker": "VMFXX",
+      "description": "Vanguard Federal Money Market",
+      "marketValue": 2000,
+      "price": 1
+    },
+    {
+      "_note": "Equity that drifted in during a bull run. Locked — large unrealised long-term gain.",
+      "accountId": "schwab-taxable",
+      "ticker": "VOO",
+      "description": "Vanguard S&P 500 ETF",
+      "marketValue": 10000,
+      "price": 530,
+      "locked": true
+    },
+    {
+      "_note": "Not in built-in map — classified via tickerOverride below (US_LARGE_CAP).",
+      "accountId": "schwab-taxable",
+      "ticker": "RSP",
+      "description": "Invesco Equal Weight S&P 500 ETF",
+      "marketValue": 1000,
+      "price": 165
+    },
+    {
+      "_account": "Fidelity Trad IRA — $27k positions + $1.5k newCash",
+      "accountId": "fidelity-ira",
+      "ticker": "FZROX",
+      "description": "Fidelity ZERO Total Market Index",
+      "marketValue": 18000,
+      "price": 18.5
+    },
+    {
+      "accountId": "fidelity-ira",
+      "ticker": "FZILX",
+      "description": "Fidelity ZERO International Index",
+      "marketValue": 5500,
+      "price": 13.1
+    },
+    {
+      "accountId": "fidelity-ira",
+      "ticker": "FPADX",
+      "description": "Fidelity Emerging Markets Index",
+      "marketValue": 3000,
+      "price": 10.85
+    },
+    {
+      "_note": "Inherited position — locked pending estate review.",
+      "accountId": "fidelity-ira",
+      "ticker": "IAU",
+      "description": "iShares Gold Trust",
+      "marketValue": 500,
+      "price": 45.2,
+      "locked": true
+    },
+    {
+      "_account": "Empower 401k — $36.5k. allowedAssetClasses excludes ALTERNATIVES (standard fund menu).",
+      "accountId": "empower-401k",
+      "ticker": "FSKAX",
+      "description": "Fidelity Total Market Index Fund",
+      "marketValue": 25500
+    },
+    {
+      "accountId": "empower-401k",
+      "ticker": "FITFX",
+      "description": "Fidelity International Index Fund",
+      "marketValue": 8500,
+      "price": 43
+    },
+    {
+      "accountId": "empower-401k",
+      "ticker": "FPADX",
+      "description": "Fidelity Emerging Markets Index",
+      "marketValue": 2000,
+      "price": 10.85
+    },
+    {
+      "_note": "Blended fund (target-date) — decomposed in 'decompositions' below. Engine treats the composition as fixed but the total as tradeable: sold proportionally when household drift requires it, with compensating buys routed to non-blended tickers.",
+      "accountId": "empower-401k",
+      "ticker": "FDKLX",
+      "description": "Fidelity Freedom Index 2060",
+      "marketValue": 500,
+      "price": 24.8
+    },
+    {
+      "_account": "Fidelity Roth IRA — $8k. concentrateClasses: [ALTERNATIVES].",
+      "accountId": "fidelity-roth",
+      "ticker": "VOO",
+      "description": "Vanguard S&P 500 ETF",
+      "marketValue": 6000,
+      "price": 530
+    },
+    {
+      "accountId": "fidelity-roth",
+      "ticker": "VEA",
+      "description": "Vanguard FTSE Developed Markets ETF",
+      "marketValue": 1500,
+      "price": 50.8
+    },
+    {
+      "accountId": "fidelity-roth",
+      "ticker": "GLD",
+      "description": "SPDR Gold Shares",
+      "marketValue": 500,
+      "price": 230
+    },
+    {
+      "_account": "Fidelity HSA — $1.5k invested long-term.",
+      "accountId": "fidelity-hsa",
+      "ticker": "FZROX",
+      "description": "Fidelity ZERO Total Market Index",
+      "marketValue": 1200,
+      "price": 18.5
+    },
+    {
+      "accountId": "fidelity-hsa",
+      "ticker": "SPAXX",
+      "description": "Fidelity Government Money Market",
+      "marketValue": 300,
+      "price": 1
+    },
+    {
+      "accountId": "fidelity-hsa",
+      "ticker": "ZQXT",
+      "description": "Sample unclassified fund",
+      "marketValue": 1500,
+      "price": 15
+    }
+  ],
+  "strategy": {
+    "targets": {
+      "US_TOTAL_MARKET": 0,
+      "US_LARGE_CAP": 0.385,
+      "US_MID_CAP": 0.144,
+      "US_SMALL_CAP": 0.046,
+      "DEVELOPED_INTL": 0.17,
+      "EMERGING_INTL": 0.03,
+      "FIXED_INCOME": 0.2,
+      "ALTERNATIVES": 0.025,
+      "CASH": 0
+    },
+    "placement": {
+      "FIXED_INCOME": [
+        "TAXABLE"
+      ],
+      "ALTERNATIVES": [
+        "TAX_ADVANTAGED"
+      ],
+      "EMERGING_INTL": [
+        "TAX_ADVANTAGED",
+        "TAXABLE"
+      ],
+      "DEVELOPED_INTL": [
+        "TAX_ADVANTAGED",
+        "TAXABLE"
+      ],
+      "US_TOTAL_MARKET": [
+        "TAX_ADVANTAGED",
+        "TAXABLE"
+      ],
+      "US_LARGE_CAP": [
+        "TAX_ADVANTAGED",
+        "TAXABLE"
+      ],
+      "US_MID_CAP": [
+        "TAX_ADVANTAGED",
+        "TAXABLE"
+      ],
+      "US_SMALL_CAP": [
+        "TAX_ADVANTAGED",
+        "TAXABLE"
+      ],
+      "CASH": [
+        "TAXABLE",
+        "TAX_ADVANTAGED"
+      ]
+    },
+    "toleranceAbs": 0.05,
+    "minTradeUsd": 100
+  },
+  "tickerOverrides": {
+    "RSP": "US_LARGE_CAP"
+  },
+  "decompositions": {
+    "FDKLX": {
+      "US_TOTAL_MARKET": 0.54,
+      "DEVELOPED_INTL": 0.37,
+      "FIXED_INCOME": 0.09
+    }
+  },
+  "freeCash": 500
+}

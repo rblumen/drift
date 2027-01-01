@@ -15,7 +15,7 @@ import { HttpError } from '../_lib/errors.js';
 import { handler } from '../_lib/handler.js';
 import type { SnapTradeApi } from '../_lib/snaptrade.js';
 import { snapshotAfterSync } from '../_lib/snapshots.js';
-import { createAlertCronHandler, FAILURE_EMAIL_EVERY_MS, type AlertCronDeps } from '../v1/cron/alerts.js';
+import { createAlertCronHandler, FAILURE_EMAIL_EVERY_MS, type AlertCronDeps } from '../_lib/cron/alerts.js';
 
 const OWNER = 'a0000000-0000-4000-8000-000000000001';
 const SECRET = 'cron-secret-for-tests';

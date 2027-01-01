@@ -1048,20 +1048,24 @@ export function AccountHoldings({ account, positions, setPositions }: AccountHol
           No positions yet. Add them one at a time here, or bring them in with Add holdings.
         </p>
       )}
-                  <div className="overflow-x-auto"><table className="w-full text-[12.5px]">
+                  {/* relative: the sr-only header cells are absolute; without a positioned
+                      scroll container they escape it and widen the page (§5.10, #452). */}
+                  <div className="relative overflow-x-auto"><table className="w-full text-[12.5px]">
                     {rows.length > 0 && (
                       <thead>
                         <tr className="font-mono text-[10px] tracking-[.06em] uppercase text-muted-3">
-                          <th scope="col" className="pl-3 pr-0 py-1 w-6"><span className="sr-only">Status</span></th>
+                          <th scope="col" className="pl-1 md:pl-3 pr-0 py-1 md:w-6"><span className="sr-only">Status</span></th>
                           <th scope="col" className="px-2 py-1 font-normal text-left">Ticker</th>
-                          <th scope="col" className="px-2 py-1 font-normal text-left">Description</th>
+                          {/* Phones: the description moves under the ticker (§5.10, #452). */}
+                          <th scope="col" className="hidden sm:table-cell px-2 py-1 font-normal text-left">Description</th>
                           <th scope="col" className="px-2 py-1 font-normal text-right">Market value</th>
-                          <th scope="col" className="px-2 py-1 font-normal text-right">Price</th>
-                          <th scope="col" className="px-2 py-1 font-normal text-right">
+                          {/* Price is optional (market value is what counts), so phones leave it out. */}
+                          <th scope="col" className="hidden sm:table-cell px-2 py-1 font-normal text-right">Price</th>
+                          <th scope="col" className={`${account.type === 'TAXABLE' ? '' : 'hidden sm:table-cell '}px-2 py-1 font-normal text-right`}>
                             {account.type === 'TAXABLE' ? 'Cost basis' : <span className="sr-only">Cost basis (taxable accounts only)</span>}
                           </th>
-                          <th scope="col" className="px-2 py-1 font-normal text-center">Lock</th>
-                          <th scope="col" className="px-3 py-1"><span className="sr-only">Remove</span></th>
+                          <th scope="col" className="px-3 md:px-2 py-1 font-normal text-center">Lock</th>
+                          <th scope="col" className="pl-5 md:pl-3 pr-4 md:pr-3 py-1"><span className="sr-only">Remove</span></th>
                         </tr>
                       </thead>
                     )}
@@ -1069,7 +1073,7 @@ export function AccountHoldings({ account, positions, setPositions }: AccountHol
                       {rows.map(({ pos: p, posIdx }, n) => (
                         <tr key={keys[n]} className={`hover:bg-paper ${p.locked ? 'opacity-60' : ''}`}>
                           {/* Status indicators: stale-lag dot (issue #212) + manual-edit pencil */}
-                          <td className="pl-3 pr-0 py-1.5 w-6">
+                          <td className="pl-1 md:pl-3 pr-0 py-1.5 md:w-6">
                             <span className="inline-flex items-center gap-1">
                               {isLagging(positionFreshness(p), freshest) && (
                                 <span
@@ -1083,7 +1087,7 @@ export function AccountHoldings({ account, positions, setPositions }: AccountHol
                             </span>
                           </td>
                           {/* Ticker */}
-                          <td className="px-2 py-1.5 font-mono font-medium w-28">
+                          <td className="px-2 py-1.5 font-mono font-medium sm:w-28">
                             <EditableCell
                               value={p.ticker}
                               uppercase
@@ -1094,9 +1098,12 @@ export function AccountHoldings({ account, positions, setPositions }: AccountHol
                                 updatePositionByIdx(posIdx, { ticker: next }, true);
                               }}
                             />
+                            {p.description && (
+                              <div className="sm:hidden font-sans font-normal text-[11px] leading-tight text-gray-500 truncate max-w-[6rem]">{p.description}</div>
+                            )}
                           </td>
                           {/* Description */}
-                          <td className="px-2 py-1.5 text-gray-500 max-w-xs">
+                          <td className="hidden sm:table-cell px-2 py-1.5 text-gray-500 max-w-xs">
                             <EditableCell
                               value={p.description ?? ''}
                               onCommit={v => {
@@ -1123,7 +1130,7 @@ export function AccountHoldings({ account, positions, setPositions }: AccountHol
                             />
                           </td>
                           {/* Price (optional) */}
-                          <td className="px-2 py-1.5 text-right tabular-nums text-gray-500 w-24">
+                          <td className="hidden sm:table-cell px-2 py-1.5 text-right tabular-nums text-gray-500 w-24">
                             <EditableCell
                               value={p.price != null ? String(p.price) : ''}
                               type="number"
@@ -1146,7 +1153,7 @@ export function AccountHoldings({ account, positions, setPositions }: AccountHol
                             />
                           </td>
                           {/* Cost basis (taxable accounts only — feeds tax-adjusted allocation, issue #7) */}
-                          <td className="px-2 py-1.5 text-right tabular-nums text-gray-500 w-28">
+                          <td className={`${account.type === 'TAXABLE' ? '' : 'hidden sm:table-cell '}px-2 py-1.5 text-right tabular-nums text-gray-500 w-28`}>
                             {account.type === 'TAXABLE' ? (
                               <EditableCell
                                 value={p.costBasis != null ? String(p.costBasis) : ''}
@@ -1173,21 +1180,23 @@ export function AccountHoldings({ account, positions, setPositions }: AccountHol
                             )}
                           </td>
                           {/* Lock toggle */}
-                          <td className="px-2 py-1.5 text-center w-8">
+                          {/* Lock and Remove sit 44 px apart, centre to centre, so their touch
+                              targets (.tap) don't overlap. */}
+                          <td className="px-3 md:px-2 py-1.5 text-center w-8">
                             <button
                               onClick={() => updatePositionByIdx(posIdx, { locked: !p.locked }, false)}
                               title={p.locked ? 'Unlock position (allow trades)' : 'Lock position (exclude from trades)'}
                               aria-label={p.locked ? 'Unlock position (allow trades)' : 'Lock position (exclude from trades)'}
-                              className={`inline-flex transition-colors ${p.locked ? 'text-warn hover:text-gray-400' : 'text-gray-300 hover:text-warn'}`}
+                              className={`tap inline-flex transition-colors ${p.locked ? 'text-warn hover:text-gray-400' : 'text-gray-300 hover:text-warn'}`}
                             >
                               {p.locked ? <IconLock size={15} /> : <IconLockOpen size={15} />}
                             </button>
                           </td>
                           {/* Remove */}
-                          <td className="px-3 py-1.5 text-right w-8">
+                          <td className="pl-5 md:pl-3 pr-4 md:pr-3 py-1.5 text-right w-8">
                             <button
                               onClick={() => setPositions(positions.filter((_, idx) => idx !== posIdx))}
-                              className="inline-flex text-muted-2 hover:text-danger"
+                              className="tap inline-flex text-muted-2 hover:text-danger"
                               title="Remove"
                               aria-label={`Remove ${p.ticker}`}
                             ><IconX size={13} /></button>
@@ -1269,14 +1278,14 @@ export function AccountHoldings({ account, positions, setPositions }: AccountHol
                       )}
                     </tbody>
                   </table></div>
-      <div className="flex items-center gap-4 pl-8 py-1.5">
+      <div className="flex items-center gap-8 md:gap-4 pl-8 py-3 md:py-1.5">
         <span
           role="button"
           tabIndex={0}
           aria-label={`Add position to ${account.name}`}
           onClick={() => openInlineAdd(account.id)}
           onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openInlineAdd(account.id); } }}
-          className="text-xs text-muted-2 hover:text-brand-600 hover:underline cursor-pointer whitespace-nowrap"
+          className="tap text-xs text-muted-2 hover:text-brand-600 hover:underline cursor-pointer whitespace-nowrap"
         >
           + Position
         </span>
@@ -1287,7 +1296,7 @@ export function AccountHoldings({ account, positions, setPositions }: AccountHol
             aria-label={`Clear positions in ${account.name}`}
             onClick={() => setPositions(positions.filter(p => p.accountId !== account.id))}
             onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPositions(positions.filter(p => p.accountId !== account.id)); } }}
-            className="text-xs text-muted-2 hover:text-danger hover:underline cursor-pointer"
+            className="tap text-xs text-muted-2 hover:text-danger hover:underline cursor-pointer"
           >
             Clear
           </span>

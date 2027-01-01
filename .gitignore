@@ -8,6 +8,9 @@ dist
 /rebalance-report-*.html
 /html/
 coverage/
+/test-results/
+/playwright-report/
+/blob-report/
 *.xlsx
 *.tsbuildinfo
 
