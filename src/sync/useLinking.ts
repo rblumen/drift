@@ -8,6 +8,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Position } from '../engine/types';
 import type { AppState } from '../ingest/schema';
 import { toSyncError } from './api';
+import { withErrorRef } from '../support/diagnostics';
 import {
   assignAccount, connectUrl, fetchOwnAccounts, listConnections, removeConnection, syncNow, unassignAccount,
   type Connection, type OwnAccount,
@@ -113,7 +114,7 @@ export function useLinking(o: Options): Linking {
       if (said !== null && at === scopeRef.current) setMessage(typeof said === 'string' ? { text: said, tone: 'ok' } : said);
       return true;
     } catch (err) {
-      const text = err instanceof PartlyDone ? err.text : errorText(toSyncError(err).code);
+      const text = err instanceof PartlyDone ? err.text : withErrorRef(errorText(toSyncError(err).code), err);
       if (at === scopeRef.current) setMessage({ text, tone: 'warn' });
       return false;
     } finally {
@@ -224,7 +225,7 @@ export function useLinking(o: Options): Linking {
         try {
           await removeConnection(client, connectionId);
         } catch (err) {
-          if (unlinked) throw new PartlyDone(removeFailedText(toSyncError(err).code));
+          if (unlinked) throw new PartlyDone(withErrorRef(removeFailedText(toSyncError(err).code), err));
           throw err;
         }
       } finally {

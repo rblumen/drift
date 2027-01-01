@@ -190,7 +190,7 @@ select set_eq(
     'public.map_account', 'public.set_account_owners',
     'public.begin_sync', 'public.require_session',
     'public.deletion_blockers', 'public.set_member_role', 'public.delete_household',
-    'public.accept_invite',
+    'public.accept_invite', 'public.submit_support_report',
     'private.household_role', 'private.visible_linked_account_ids', 'private.visible_login_ids',
     'private.mfa_satisfied', 'private.session_live'
   ],

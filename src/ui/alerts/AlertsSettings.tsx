@@ -188,7 +188,12 @@ export function AlertsSettings({ alerts }: { alerts: AlertsState }) {
             </div>
           </>
         )}
-        {error && <p role="alert" className="text-[13px] text-danger">{ERRORS[error] ?? "That didn't save. Try again in a minute."}</p>}
+        {error && (
+          <p role="alert" className="text-[13px] text-danger">
+            {ERRORS[error] ?? "That didn't save. Try again in a minute."}
+            {alerts.errorRef && <> Error ref <span className="font-mono">{alerts.errorRef}</span>.</>}
+          </p>
+        )}
       </div>
   );
 }

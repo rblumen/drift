@@ -16,6 +16,8 @@ export interface AlertsState {
   busy: boolean;
   /** A fixed error code from the last failed action, or null. */
   error: string | null;
+  /** The error reference (§5.9) for that failure, when the server answered. */
+  errorRef: string | null;
   save: (input: AlertSettingsInput) => Promise<boolean>;
   remove: () => Promise<boolean>;
 }
@@ -24,6 +26,7 @@ export function useAlerts(portfolioId: string | null): AlertsState {
   const [loaded, setLoaded] = useState<{ portfolioId: string; alert: Alert | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [ref, setRef] = useState<string | null>(null);
   const current = useRef(portfolioId);
   current.current = portfolioId;
 
@@ -48,12 +51,17 @@ export function useAlerts(portfolioId: string | null): AlertsState {
     if (id === null) return false;
     setBusy(true);
     setError(null);
+    setRef(null);
     try {
       const alert = await run(id);
       if (current.current === id) setLoaded({ portfolioId: id, alert });
       return true;
     } catch (err) {
-      if (current.current === id) setError(toSyncError(err).code);
+      if (current.current === id) {
+        const e = toSyncError(err);
+        setError(e.code);
+        setRef(e.ref);
+      }
       return false;
     } finally {
       setBusy(false);
@@ -66,5 +74,5 @@ export function useAlerts(portfolioId: string | null): AlertsState {
     act(async id => { await deleteAlert(await getSupabase(), id); return null; }), [act]);
 
   const mine = loaded !== null && loaded.portfolioId === portfolioId ? loaded : null;
-  return { available: mine !== null, alert: mine?.alert ?? null, busy, error, save, remove };
+  return { available: mine !== null, alert: mine?.alert ?? null, busy, error, errorRef: ref, save, remove };
 }

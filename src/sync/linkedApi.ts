@@ -7,6 +7,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { syncTimes, type LinkedHolding } from '../ingest/compose';
 import { SyncApiError, toSyncError } from './api';
+import { callServer } from './serverApi';
 
 /** A linked account assigned to the portfolio. */
 export interface AssignedAccount {
@@ -171,51 +172,11 @@ interface SyncResult {
   accounts: SyncedAccount[] | null;
 }
 
-const CODE = /^[a-z][a-z_]{0,63}$/;
 /** The server stops writing at 80 s; leave room for the reply. */
 const API_TIMEOUT_MS = 120_000;
 
-async function call(client: SupabaseClient, method: string, path: string, body?: unknown): Promise<Record<string, unknown>> {
-  let token: string | undefined;
-  try {
-    const { data, error } = await client.auth.getSession();
-    if (error) throw error;
-    token = data.session?.access_token;
-  } catch {
-    throw new SyncApiError('session_unavailable', true);
-  }
-  if (!token) throw new SyncApiError('not_authenticated', false);
-
-  let res: Response;
-  let json: unknown = null;
-  try {
-    res = await fetch(`/api/v1/snaptrade/${path}`, {
-      method,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(API_TIMEOUT_MS),
-    });
-  } catch {
-    throw new SyncApiError('network', true);
-  }
-  try {
-    json = await res.json();
-  } catch {
-    // Not JSON (a proxy error page, or a cut-off reply): handled below.
-  }
-  if (!res.ok) {
-    const error = (json as { error?: unknown } | null)?.error;
-    throw new SyncApiError(
-      typeof error === 'string' && CODE.test(error) ? error : `http_${res.status}`,
-      res.status >= 500 || res.status === 429 || res.status === 409,
-    );
-  }
-  if (typeof json !== 'object' || json === null) throw unexpected();
-  return json as Record<string, unknown>;
-}
+const call = (client: SupabaseClient, method: string, path: string, body?: unknown) =>
+  callServer(client, method, `snaptrade/${path}`, { body, timeoutMs: API_TIMEOUT_MS, retry409: true });
 
 /** A one-time SnapTrade portal link. Open it as a top-level navigation; never log it. */
 export async function connectUrl(client: SupabaseClient, reconnect?: string): Promise<string> {

@@ -19,6 +19,7 @@ import {
 } from '../../sync/meApi';
 import { clearLocalPortfolio } from '../../sync/localData';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { withErrorRef } from '../../support/diagnostics';
 import { Field, FormError, Loading, secondaryButtonClass } from './controls';
 
 /** Where the app goes after the profile is deleted. Tests replace it. */
@@ -35,6 +36,10 @@ const dangerButtonClass =
 const CONFIRM_WORD = 'DELETE';
 
 export function deletionErrorMessage(err: unknown): string {
+  return withErrorRef(deletionErrorText(err), err);
+}
+
+function deletionErrorText(err: unknown): string {
   const code = err instanceof SyncApiError ? err.code : '';
   if (code === 'deletion_blocked') return 'A household still needs another owner. Choose one below, then try again.';
   if (code === 'mfa_required') return 'Enter your authenticator code first: reload this page and sign in again.';
