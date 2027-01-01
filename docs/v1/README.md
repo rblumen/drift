@@ -15,6 +15,9 @@ experience forward into v1.0.
 | [`spec-households.md`](spec-households.md) | Household requirements and the shared vocabulary |
 | [`build-plan-account-linking.md`](build-plan-account-linking.md) | Milestones, gates, and who does each step (agent vs. you) |
 | [`runbook-m3-setup.md`](runbook-m3-setup.md) | M3 vendor setup, step by step: Supabase, Resend, Sentry, Cloudflare DNS, Vercel env vars, GitHub environments |
+| [`runbook-key-rotation.md`](runbook-key-rotation.md) | Rotating `TOKEN_ENC_KEYS`, `TICKER_REF_KEY`, `CRON_SECRET` and vendor keys (draft, M6) |
+| [`breach-response.md`](breach-response.md) | What to do if user data may be exposed: contain, investigate, notify (draft, M6) |
+| [`../legal/`](../legal/) | Beta Terms and Privacy Notice (drafts, M6; the app renders these files) |
 
 Read in this order: spec, then households, then build plan. Go to the study
 when you want the "why".
