@@ -17,4 +17,5 @@ experience forward into v1.0.
 | [`runbook-m3-setup.md`](runbook-m3-setup.md) | M3 vendor setup, step by step: Supabase, Resend, Sentry, Cloudflare DNS, Vercel env vars, GitHub environments |
 
 Read in this order: spec, then households, then build plan. Go to the study
-when you want the "why".
+when you want the "why". For why the system is built this way, and what would
+change that, see spec §3.1.
