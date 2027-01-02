@@ -138,6 +138,51 @@ Supabase Postgres + Auth            SnapTrade API           Resend
 - Everything involving SnapTrade, invites, or other secrets goes through
   `api/v1/`.
 
+### 3.1 Why this shape, and when to revisit it
+
+Recorded 2027-01-01. This collects the reasoning behind D1, D2, D7, D9 and D18
+in one place. It changes no decision.
+
+**In one line:** serverless, but not backend-free. Vercel serves the static app
+and runs short-lived functions; no always-on server exists, and Vercel keeps no
+user session. Supabase Auth issues the session, the browser stores it, and each
+signed-in call to `api/v1/` carries the access token, which the function verifies.
+
+**Why it fits a small product with one maintainer:**
+- **Guest mode's promise is structural.** The engine runs in the browser (D9), so
+  guest mode needs no server to compute anything.
+- **Each path does what it is good at.** Ordinary reads and writes go straight to
+  Supabase. Functions handle what the browser can't: using secrets, calling
+  third parties, and running on a schedule when no one has Drift open.
+- **Little to operate.** There are no servers to patch or scale, and usage is
+  light and bursty.
+- **It can be moved.** The engine and ingest code don't import React, Supabase
+  or `api/`, and the data is standard Postgres.
+
+**What it costs, and what contains the cost:**
+
+| Cost | Containment |
+|---|---|
+| The browser talks to the database, so RLS and the checks inside the §4.3 functions are the security boundary. A mistake there can expose a household's data | pgTAP tests in `supabase/tests/`, run in CI. Any policy, grant or function change needs tests for who is refused as well as who is allowed |
+| There are two access models: code using the secret key bypasses RLS and must check ownership itself | The D18 list, enforced by `api/_tests/guards.test.ts`. Treat each addition to its allowlist as a security decision |
+| The browser depends on table and function shapes, and an open tab can be running an older bundle | Migrations must work with the code already live (`CLAUDE.md`, "Deploys and migration safety") |
+| Functions are time-limited and hold no state between requests | Time budgets and the sync lease (§6.2) |
+
+**What would change this.** Revisit when one of these happens, or is about to be
+built. Growth in users alone is not a reason.
+
+| Trigger | Why it strains the design | Likely move |
+|---|---|---|
+| **Scheduled work outgrows one function run.** The likeliest: alerts or scheduled syncs for more than the owner (§10, Gate 3), or the daily run nearing its time limit | The daily check handles one owner in one run. With more users, run time grows with each one, and one slow brokerage can delay everyone after it | A job queue: one job per user, with retries, safe to run twice. Settle this before opening alerts to others. Still no dedicated server; consider one only if a queue isn't enough |
+| **Trading** (a non-goal today, D4) | Orders need durable multi-step workflows, protection against duplicate submission, an audit trail and reconciliation with the broker. A request that times out midway is not acceptable | Design the order backend first, as its own decision with its own security review |
+| **A public API, or a native app with its own client code** | Clients that can't be updated at once would pin the table and function shapes | Put those clients behind the versioned `/api/v1/` (D14) instead of direct database access. M8's Capacitor app reuses the web code, so it needs no redesign, but if it ships its own bundle, installed copies can lag: decide at the start of M8 how long old versions are supported before a table or function shape is removed |
+
+Not triggers for a redesign: paid plans and the backup-restore drill. Both are
+already scheduled for M7 (build plan), before the open beta.
+
+The study (§3) suggested moving to a dedicated service if jobs and queues grow.
+This section replaces that: try a queue first.
+
 ---
 
 ## 4. Data model
